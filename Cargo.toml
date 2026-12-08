@@ -1,0 +1,79 @@
+[workspace]
+members = ["crates/*"]
+default-members = [".", "crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/ml-rust/scadar"
+publish = true
+
+[workspace.dependencies]
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "2"
+serde_json = "1"
+sha2 = { version = "0.11.1", default-features = false }
+thiserror = "2.0"
+scadar-worm = { path = "crates/scadar-worm", version = "=0.1.0" }
+scadar-core = { path = "crates/scadar-core", version = "=0.1.0" }
+scadar-store = { path = "crates/scadar-store", version = "=0.1.0" }
+scadar-hmi = { path = "crates/scadar-hmi", version = "=0.1.0" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+
+[package]
+name = "scadar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust open-source SCADA runtime, ISA-18.2 alarm engine, cryptographic WORM audit chain, embedded SQLite historian (SDT), and browser-first ISA-101 HMI"
+license.workspace = true
+repository.workspace = true
+homepage = "https://github.com/ml-rust/scadar"
+readme = "README.md"
+keywords = ["scada", "hmi", "historian", "iiot", "isa-18-2"]
+categories = ["embedded", "database", "cryptography"]
+publish.workspace = true
+exclude = [".agents/", ".claude/", "resource/", ".github/", "crates/"]
+
+[dependencies]
+scadar-worm = { workspace = true }
+scadar-core = { workspace = true }
+scadar-store = { workspace = true }
+scadar-hmi = { workspace = true, optional = true }
+serde_json = { workspace = true }
+
+[features]
+default = ["hmi"]
+hmi = ["dep:scadar-hmi"]
+
+[[bin]]
+name = "scadar-verify"
+path = "src/bin/scadar-verify.rs"
+
+[lints]
+workspace = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

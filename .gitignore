@@ -1,0 +1,33 @@
+# Rust build output and lockfile
+/target/
+/Cargo.lock
+
+# Local dependency overrides
+/.cargo/config.toml
+/.ci-dependencies/
+
+# Agent session state, internal plans, research, and scratch
+/.agents/prep/
+/.codex/prep/
+/.claude/prep/
+/research/
+/plans/
+/devlog/
+/tmp-artifacts/
+/resource/
+
+# Local datasets and runtime databases
+/data/
+/output/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Credentials and machine-local files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+*~

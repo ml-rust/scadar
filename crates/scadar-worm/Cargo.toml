@@ -1,0 +1,17 @@
+[package]
+name = "scadar-worm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Zero-SQLite pure-Rust cryptographic WORM audit chain, Merkle root builder, TPM key trust store, and offline manifest verifier"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

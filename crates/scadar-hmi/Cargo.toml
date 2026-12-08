@@ -1,0 +1,17 @@
+[package]
+name = "scadar-hmi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Browser-first SCADA HMI contract: SVG data-tag/data-bind/data-faceplate validator and 13-byte binary WebSocket delta codec"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+scadar-core = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+# Local build overrides. Copy to `.cargo/config.toml`, which is gitignored.
+# NEVER commit a Cargo.lock generated with local path overrides.
+#
+# Uncomment when developing against local sibling protocol or symbol crates:
+# [patch.crates-io]
+# fieldr = { path = "../fieldr" }
+# symblr = { path = "../symblr" }

@@ -1,0 +1,18 @@
+[package]
+name = "scadar-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Deterministic SCADA core: VTQ Current Value Table, versioned YAML/JSON tag catalog, ISA-18.2 alarm state machine, and two-tier bounded ingest policy"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde-saphyr = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
