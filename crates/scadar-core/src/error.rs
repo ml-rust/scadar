@@ -256,4 +256,60 @@ pub enum CoreError {
         /// Conflicting operator identifier.
         operator: String,
     },
+
+    /// Invalid authentication configuration parameter.
+    #[error("invalid auth config: {reason}")]
+    InvalidAuthConfig {
+        /// Description of the invalid configuration value.
+        reason: String,
+    },
+
+    /// Password or break-glass salt length is below the required minimum.
+    #[error("invalid password salt length {found_len} bytes; minimum is {min_len} bytes")]
+    InvalidPasswordSalt {
+        /// Minimum required salt length in bytes.
+        min_len: usize,
+        /// Actual salt length supplied in bytes.
+        found_len: usize,
+    },
+
+    /// Supplied username, password, or account status failed authentication.
+    #[error("invalid username or password")]
+    InvalidCredentials,
+
+    /// Remote login is temporarily locked due to consecutive failed authentication attempts.
+    #[error(
+        "remote login locked for user '{username}' until {locked_until_ms} ms (retry after {retry_after_ms} ms)"
+    )]
+    RemoteAccountLocked {
+        /// Target username subject to remote exponential backoff.
+        username: String,
+        /// Unix millisecond timestamp when remote authentication may resume.
+        locked_until_ms: i64,
+        /// Remaining backoff wait time in milliseconds.
+        retry_after_ms: i64,
+    },
+
+    /// Active session lacks the RBAC permission required for the requested operation.
+    #[error("permission '{permission}' denied for actor '{actor}' with effective role '{role}'")]
+    PermissionDenied {
+        /// Authenticated actor or break-glass identity.
+        actor: String,
+        /// Effective RBAC role at evaluation time.
+        role: &'static str,
+        /// Required RBAC permission name.
+        permission: &'static str,
+    },
+
+    /// Emergency break-glass token identifier or secret is unknown, disabled, or invalid.
+    #[error("unknown or invalid break-glass emergency token")]
+    UnknownBreakGlassToken,
+
+    /// An emergency break-glass override session is already active.
+    #[error("break-glass emergency override is already active")]
+    BreakGlassAlreadyActive,
+
+    /// Break-glass emergency sessions cannot extend lifetime via password reauthentication.
+    #[error("break-glass session cannot reauthenticate; start a standard user session")]
+    BreakGlassCannotReauthenticate,
 }
