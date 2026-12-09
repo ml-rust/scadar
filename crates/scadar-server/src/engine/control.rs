@@ -178,7 +178,7 @@ impl Engine {
         }
     }
 
-    fn seal_sbo(
+    pub(super) fn seal_sbo(
         &mut self,
         now: i64,
         payload: &SboAuditPayload,

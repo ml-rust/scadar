@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::mem;
 
 use crate::error::{CoreError, CoreResult, require_non_empty};
 use crate::sbo::config::{SboAction, SboConfig};
@@ -294,6 +295,25 @@ impl SboGate {
             }
         }
         payloads
+    }
+
+    /// Cancel every open reservation in [`TagId`] order and return one `sbo.cancel` payload each.
+    ///
+    /// The cancelling actor is `"system"`; `reason_code` is attached to every payload. Expired
+    /// reservations still held are cancelled too, so none survives a shutdown.
+    pub fn cancel_all(&mut self, reason_code: &str, now_ms: i64) -> Vec<SboAuditPayload> {
+        mem::take(&mut self.reservations)
+            .into_values()
+            .map(|res| {
+                build_audit_payload(
+                    &res,
+                    SboAction::Cancel,
+                    "system".to_owned(),
+                    reason_code.to_owned(),
+                    now_ms,
+                )
+            })
+            .collect()
     }
 
     /// Return the map of all currently in-flight reservations ordered by [`TagId`].

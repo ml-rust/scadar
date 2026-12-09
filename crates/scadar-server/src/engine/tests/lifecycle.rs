@@ -2,8 +2,10 @@ use scadar_core::TagValue;
 use scadar_worm::{HashChain, WormRecord};
 
 use super::support::{
-    TestResult, VALVE, engine, leading_engine, level, ok_reply, op, records, session,
+    PUMP, TestResult, VALVE, engine, event_types, leading_engine, level, ok_reply, op, records,
+    session,
 };
+use crate::engine::lifecycle::SHUTDOWN_CANCEL_REASON;
 use crate::engine::{EngineError, EngineInput, OperatorAction, SERVER_START, SERVER_STOP};
 
 fn shutdown() -> EngineInput {
@@ -81,5 +83,35 @@ fn shutdown_withdraws_writes_and_refuses_later_control() -> TestResult {
     );
     let later = e.step(1_300, vec![op(&operator, 3, set_valve(3, 42.0))]);
     assert!(later.driver_writes.is_empty());
+    Ok(())
+}
+
+#[test]
+fn shutdown_cancels_open_selections_before_stop() -> TestResult {
+    let (mut e, warm) = leading_engine()?;
+    let operator = session("op.amina")?;
+    let select = OperatorAction::Select {
+        tag_id: PUMP,
+        command_id: "p1".to_owned(),
+        value: TagValue::Bool(true),
+        reason: "START".to_owned(),
+    };
+    let selected = e.step(1_200, vec![op(&operator, 1, select)]);
+    ok_reply(&selected, 1)?;
+    let out = e.step(1_300, vec![shutdown()]);
+    assert_eq!(event_types(&out), vec!["sbo.cancel", SERVER_STOP]);
+    let mut all: Vec<WormRecord> = Vec::new();
+    for step in [&warm, &selected, &out] {
+        all.extend(records(step).into_iter().cloned());
+    }
+    HashChain::verify_slice(&all)?;
+    let recs = records(&out);
+    let cancel = recs.first().ok_or("no cancel record")?;
+    assert!(cancel.payload.contains("\"command_id\":\"p1\""));
+    assert!(cancel.payload.contains("\"operator\":\"system\""));
+    assert!(cancel.payload.contains(SHUTDOWN_CANCEL_REASON));
+    let stop = recs.last().ok_or("no stop record")?;
+    assert!(stop.payload.contains("\"cancelled_selections\":[{"));
+    assert!(stop.payload.contains("\"command_id\":\"p1\""));
     Ok(())
 }

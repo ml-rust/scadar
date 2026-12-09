@@ -167,6 +167,7 @@ mod tests {
         let tail = w.flush()?;
         assert_eq!(tail.len(), 1);
         assert_eq!(tail.first().map(|s| s.timestamp_ms), Some(99_000));
+        assert!(w.flush()?.is_empty(), "a second flush emits nothing");
         Ok(())
     }
 

@@ -353,3 +353,29 @@ fn legacy_payload_without_four_eyes_deserializes() -> CoreResult<()> {
     assert!(back.contains("\"four_eyes\":false"));
     Ok(())
 }
+
+#[test]
+fn cancel_all_clears_every_reservation_in_tag_order() -> CoreResult<()> {
+    let mut gate = SboGate::new(SboConfig::default())?;
+    for (tag, cmd) in [(7_u32, "c7"), (3, "c3")] {
+        gate.select(
+            TagId(tag),
+            cmd,
+            TagValue::Bool(true),
+            "op.amina",
+            "START",
+            1_000,
+        )?;
+    }
+    let cancelled = gate.cancel_all("SHUTDOWN", 2_000);
+    let tags: Vec<u32> = cancelled.iter().map(|p| p.tag_id.0).collect();
+    assert_eq!(tags, vec![3, 7]);
+    assert!(cancelled.iter().all(|p| p.event_type() == "sbo.cancel"
+        && p.operator == "system"
+        && p.requester == "op.amina"
+        && p.reason_code == "SHUTDOWN"
+        && p.timestamp_ms == 2_000));
+    assert!(gate.in_flight().is_empty());
+    assert!(gate.cancel_all("SHUTDOWN", 2_001).is_empty());
+    Ok(())
+}
