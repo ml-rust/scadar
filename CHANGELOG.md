@@ -7,9 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 ### Added
 
 - `drivers`: OPC UA servers can feed tags through a subscription, with signed and encrypted sessions, user name login, automatic reconnect, and control writes to nodes marked writable. Build with `--features opcua` and describe the server as a `kind: opcua` driver, as shown in the operations guide.
+
+### Changed
+
+- `drivers`: Modbus TCP drivers still need `unit_id`, and configs load unchanged; OPC UA drivers leave it out. Rust users: `DriverSpec.unit_id` is now optional.
 
 ### Fixed
 
@@ -106,7 +112,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ml-rust/scadar/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ml-rust/scadar/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ml-rust/scadar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ml-rust/scadar/compare/v0.2.0...v0.3.0
