@@ -5,7 +5,8 @@
 //! runtime engine turns driver, operator, and clock inputs into CVT deltas, historian samples,
 //! sealed audit records, alarm annunciations, and gated writes; a host runs the engine, storage,
 //! and driver threads with orderly shutdown and health reporting; and an HTTP/1.1 API serves
-//! health, metrics, login, CVT, control, audit export, and a WebSocket binary delta feed.
+//! health, metrics, login, CVT, control, audit export, and a WebSocket binary delta feed;
+//! a blocking HTTP and WebSocket client lets external tools drive that API.
 
 mod config;
 mod driver;
@@ -38,8 +39,9 @@ pub use host::{
     StorageHealth, StorageSummary, add_user,
 };
 pub use http::{
-    ApiBackend, ApiError, ControlVerb, DEFAULT_AUDIT_LIMIT, HA_LEASE_PATH, HA_MAC_HEADER,
-    HealthView, HttpHandle, HttpLimits, HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD,
-    MAX_TOKEN_LEN, OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken,
-    SignedLease,
+    ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,
+    DEFAULT_AUDIT_LIMIT, HA_LEASE_PATH, HA_MAC_HEADER, HealthView, HttpHandle, HttpLimits,
+    HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD, MAX_SERVER_PAYLOAD, MAX_TOKEN_LEN,
+    OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken, SignedLease,
+    WsClient, WsMessage, decode_deltas, encode_masked_frame, parse_server_frame, send_request,
 };

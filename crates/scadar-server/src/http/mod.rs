@@ -11,9 +11,11 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod ws;
+mod ws_client;
 
 pub use auth::SESSION_COOKIE;
-pub(crate) use client::{ClientResponse, get};
+pub(crate) use client::get;
+pub use client::{ClientError, ClientRequest, ClientResponse, send_request};
 pub use error::ApiError;
 pub use routes::{DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT};
 pub use server::{HttpHandle, HttpLimits, HttpServer};
@@ -22,3 +24,6 @@ pub use state::{
     OperatorRequest, OperatorResponse, SessionInfo, SessionToken, SignedLease,
 };
 pub use ws::MAX_CLIENT_PAYLOAD;
+pub use ws_client::{
+    MAX_SERVER_PAYLOAD, WsClient, WsMessage, decode_deltas, encode_masked_frame, parse_server_frame,
+};

@@ -202,4 +202,15 @@ mod tests {
         assert!(cvt.mark_stale(1_501, &limits).is_empty());
         Ok(())
     }
+
+    #[test]
+    fn json_round_trip_keeps_every_float_bit() -> Result<(), Box<dyn std::error::Error>> {
+        // 2031 * 0.1 is one ULP above 203.1; a lossy parser returns 203.1.
+        for value in [2_031.0 * 0.1, 373.0 * 0.1, 0.1 + 0.2, 1e-300, f64::MAX] {
+            let sample = VtqSample::new(TagId(1), TagValue::Float(value), 5, Quality::Good);
+            let back: VtqSample = serde_json::from_str(&serde_json::to_string(&sample)?)?;
+            assert_eq!(back.value.as_f64().to_bits(), value.to_bits(), "{value}");
+        }
+        Ok(())
+    }
 }
