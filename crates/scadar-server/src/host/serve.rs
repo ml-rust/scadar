@@ -13,12 +13,12 @@ use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
 use super::incident::IncidentParts;
 use super::options::HostOptions;
+use super::reload::ReloadService;
 use super::secrets;
 use super::user_book::UserBook;
 use crate::config::LoadedConfig;
 use crate::engine::EngineInput;
 use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer};
-use crate::incident::IncidentContext;
 
 /// Host state the HTTP backend reads and drives.
 pub(super) struct ServeParts {
@@ -36,6 +36,8 @@ pub(super) struct ServeParts {
     pub(super) ha_secret: Option<PairSecret>,
     /// Loaded user store.
     pub(super) users: Arc<UserBook>,
+    /// Configuration reload service.
+    pub(super) reload: Arc<ReloadService>,
 }
 
 /// Bind the HTTP server on `http.bind` or the override.
@@ -57,7 +59,6 @@ pub(super) fn start_http(
         .map(|t| (t.name.clone(), (t.id, t.data_type)))
         .collect();
     let incident = IncidentParts {
-        ctx: IncidentContext::from_loaded(loaded),
         signer: secrets::signer(&cfg.audit)?,
     };
     let backend: Arc<dyn ApiBackend> = Arc::new(HostApi::new(ApiParts {
@@ -74,6 +75,7 @@ pub(super) fn start_http(
         tick_ms: parts.tick_ms,
         ha_secret: parts.ha_secret,
         incident,
+        reload: parts.reload,
     })?);
     let limits = HttpLimits {
         max_clients: usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),

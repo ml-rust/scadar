@@ -16,6 +16,7 @@ Rust 1.95 or newer is needed to build. Check the install with `scadar` (no argum
 | Command | Purpose |
 | --- | --- |
 | `scadar check-config <path>` | Load and validate a configuration and its tag catalog. |
+| `scadar config diff --config <current> --new <new> [--json]` | Validate a new configuration and list its changes, each marked safe or sensitive. |
 | `scadar print-default-config` | Print an annotated example configuration. |
 | `scadar print-default-catalog` | Print the example tag catalog the example configuration refers to. |
 | `scadar add-user --config <path> --user <name> --role <role>` | Create or replace a login. The password is the first line of stdin. |
@@ -275,6 +276,9 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `scadar_ha_peer_up` | gauge | 1 while the last peer lease poll was verified. 0 otherwise or when standalone. |
 | `scadar_opcua_server_up` | gauge | 1 while the OPC UA server accepts connections. |
 | `scadar_opcua_server_sessions` | gauge | Open OPC UA sessions. |
+| `scadar_config_info{sha,catalog_sha}` | gauge | Always 1; labels carry the SHA-256 of the running configuration and catalog. |
+| `scadar_config_reloads_total` | counter | Reloads and rollbacks applied since start. |
+| `scadar_config_last_reload_timestamp_ms` | gauge | Time of the last applied reload, Unix ms. 0 before the first. |
 | `scadar_sessions_active` | gauge | Sessions held. |
 | `scadar_ws_subscribers` | gauge | WebSocket subscribers. |
 | `scadar_ws_dropped_total` | counter | Subscribers dropped for falling behind. |
@@ -341,6 +345,10 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/api/history/agg` | session with telemetry view | Interval aggregates of one tag. See History Queries. |
 | POST | `/api/incident/export` | session with audit export | Signed incident bundle. Body `{"from","to"}`, each Unix milliseconds or an RFC 3339 string. See [Incident Bundle](#incident-bundle). |
 | GET | `/ws` | session (header, cookie, or `token` query) | WebSocket live feed. |
+| POST | `/api/config/stage` | session with config edit | Body is the new configuration YAML (`application/yaml`). See Config Reload. |
+| POST | `/api/config/approve/<id>` | session with config edit | Second-engineer approval of a staged configuration. |
+| POST | `/api/config/apply/<id>` | session with config edit | Make a staged configuration live. |
+| POST | `/api/config/rollback` | session with config edit | Make the previous configuration live again. |
 
 `POST /api/control` body fields:
 
@@ -367,7 +375,7 @@ Status codes:
 | 408 | Request not received within 10 s. |
 | 409 | The engine refused the request in its current state. |
 | 413 / 431 | Body above 64 KiB / head above 8 KiB. |
-| 415 | POST body is not `application/json`. |
+| 415 | POST body is not `application/json` (`application/yaml` for `/api/config/stage`). |
 | 429 | Too many attempts. |
 | 503 | Too many clients, session limit, engine busy or stopped, or engine reply timed out. |
 
@@ -398,6 +406,53 @@ Aggregates: `GET /api/history/agg?tag=LEVEL&start=<ms>&end=<ms>&step_ms=<ms>&fn=
 Between stored samples, `float` tags are drawn as straight lines and `int` and `bool` tags hold their value until the next sample. Swinging-door compression stores exactly the points where the line bends, so the line between them is the recorded signal. The sample before `start` and the first one at or after `end` shape the interval edges. Time after the last stored sample has no data.
 
 Interval `quality` is `Good` when good data covers the whole interval and every sample used is `Good`, `Bad` when the interval has no good data, and `Uncertain` otherwise. Samples with bad, stale, or configuration-error quality are left out of the values.
+
+## Config Reload
+
+A running node takes a new configuration without a restart in three steps: stage, approve, apply. Every step, refusal, and rollback is sealed in the audit chain as `config.stage`, `config.approve`, `config.apply`, `config.rollback`, or `config.refuse`, with the actor, the stager, the approver, and the SHA-256 of the running and the new configuration.
+
+Check a change offline first:
+
+```sh
+scadar config diff --config site.yaml --new site-new.yaml
+scadar config diff --config site.yaml --new site-new.yaml --json
+```
+
+The new file gets the same checks as `check-config`. Each change is listed under `tag`, `alarm`, `driver`, `write-policy`, or `other`, and marked `safe` or `sensitive`:
+
+| Change | Class | Running node |
+| --- | --- | --- |
+| Tag `unit`, `faceplate`, `max_age_ms` | safe | applied in place |
+| Tag `historian` settings | safe | restart needed |
+| Tag added or removed, `name`, `data_type`, `class` | sensitive | restart needed |
+| Tag `write_policy` | sensitive | applied in place |
+| Alarm added or removed, `hi`, `lo`, `deadband`, `priority` | sensitive | applied in place |
+| Alarm `flood_group` | safe | applied in place |
+| Driver `poll_ms`, `timeout_ms`, `watchdog_timeout_ms`, OPC UA `sampling_ms` | safe | that driver restarts |
+| Driver `kind`, `endpoint`, `unit_id`, `fence_register`, OPC UA settings, point added or removed, point `area`, `address`, `scale`, `offset`, `word_order`, `data`, `node`, `writable` | sensitive | that driver restarts |
+| Driver added or removed | sensitive | restart needed |
+| `sbo` | sensitive | restart needed |
+| `node`, `mode`, `http`, `audit`, `ha`, `auth`, `security`, `opcua_server` | sensitive | restart needed |
+| `storage`, `siem` | safe | restart needed |
+| `catalog` path | safe | applied in place |
+
+On a running node, with an `engineer` session:
+
+1. `POST /api/config/stage` with the new YAML as an `application/yaml` body. The node validates it, reads the catalog it names relative to the running configuration's directory, and replies with `id`, `sha`, `catalog_sha`, `current_sha`, `sensitive`, `expires_at_ms`, the `diff`, and a text `report`. Compare `sha` with `sha256sum site-new.yaml`. A change that needs a restart is refused with 409 and the list of such changes.
+2. When `sensitive` is true, a different engineer sends `POST /api/config/approve/<id>`. The stager cannot approve their own change.
+3. `POST /api/config/apply/<id>`. Sensitive changes without an approval are refused with 409.
+
+Staged configurations expire after 15 minutes. At most 8 are held. Applying one discards the others, because their diffs no longer match the running configuration.
+
+Apply is all or nothing. The node builds the new engine tables and starts the changed drivers first; if any build fails, nothing changes. The engine then swaps in the new tables in one step. Only then do the replaced drivers stop, so the old and new runner of a changed driver poll side by side for a moment. Drivers without changes keep running. Values of a restarted driver keep their last value until its next poll. A write in flight on a replaced driver times out and is reported as failed.
+
+Alarms whose tag still has an alarm keep their state, acknowledgement, and shelve; new limits apply from the next reading. New alarms start normal. Removed alarms are cleared, and the `config.apply` record lists each one with its last state.
+
+`POST /api/config/rollback` makes the previous configuration live again, through the same swap and with the same record. Only one step back is kept, in memory. Rollback goes back to the previous live configuration without a second approval, because it was already approved. Every rollback is audited. A request from a session without config edit is refused with 403 and sealed as `config.refuse` with the actor, the route, and the reason `forbidden`. A staged `catalog` path must be relative and stay inside the config directory.
+
+The applied configuration is not written to disk. Copy the approved file over the configuration path, so a restart loads it, and check `config.sha` in `/healthz` against `sha256sum` of the file.
+
+`/healthz` reports `config.sha`, `config.catalog_sha`, `config.reloads`, and `config.last_reload_ms`.
 
 ## WebSocket Feed
 

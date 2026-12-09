@@ -14,16 +14,15 @@ use crate::incident::{
     ExportRequest, ExportedBundle, IncidentContext, IncidentError, LiveView, build_bundle,
 };
 
-/// What a running node needs to export incident bundles.
+/// What a running node needs to export incident bundles; the node facts come from the
+/// live configuration at export time, so a reload shows in the next bundle.
 pub(super) struct IncidentParts {
-    pub(super) ctx: IncidentContext,
     pub(super) signer: Ed25519SoftwareSigner,
 }
 
 impl fmt::Debug for IncidentParts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IncidentParts")
-            .field("node_id", &self.ctx.node_id)
             .field("kid", &self.signer.kid())
             .finish_non_exhaustive()
     }
@@ -63,6 +62,7 @@ fn redact_health(health: &mut serde_json::Value) {
 /// Build a bundle for `actor` over `from_ms..=to_ms` from the store at `db_path`.
 pub(super) fn export_live(
     parts: &IncidentParts,
+    ctx: &IncidentContext,
     db_path: &Path,
     probe: &HealthProbe,
     actor: &str,
@@ -91,7 +91,7 @@ pub(super) fn export_live(
     };
     Ok(build_bundle(
         &store,
-        &parts.ctx,
+        ctx,
         &request,
         &parts.signer,
         Some(&live),

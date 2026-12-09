@@ -21,6 +21,8 @@ use super::ha_poll::{PEER_QUEUE_DEPTH, PeerPoller, pair_setup};
 use super::ha_state::HaCell;
 use super::health::{HealthProbe, HealthState};
 use super::options::{EngineSummary, HostOptions, StorageSummary};
+use super::reload::{ReloadParts, ReloadService};
+use super::reload_drivers::{SharedRunners, lock_runners};
 use super::secrets;
 use super::serve::{ServeParts, start_http};
 use super::shutdown::spawn;
@@ -40,7 +42,7 @@ use crate::http::HttpHandle;
 /// dropping a host signals every thread to stop without waiting for it.
 pub struct Host {
     pub(super) clock: Arc<dyn Clock>,
-    pub(super) runners: Vec<DriverRunner>,
+    pub(super) runners: SharedRunners,
     pub(super) engine: Option<JoinHandle<EngineSummary>>,
     pub(super) storage: Option<JoinHandle<StorageSummary>>,
     pub(super) engine_stop: Arc<AtomicBool>,
@@ -202,7 +204,7 @@ impl Host {
         let shutdown_timeout = Duration::from_millis(options.shutdown_timeout_ms);
         let mut host = Self {
             clock: Arc::clone(&options.clock),
-            runners: Vec::new(),
+            runners: Arc::new(Mutex::new(Vec::new())),
             engine: None,
             storage: None,
             engine_stop: Arc::new(AtomicBool::new(false)),
@@ -223,6 +225,7 @@ impl Host {
             opcua: None,
         };
         let (api_tx, api_rx) = sync_channel(API_QUEUE_DEPTH);
+        let (event_tx, event_rx) = sync_channel(options.event_capacity.max(1));
         let (auth_tx, auth_rx) = sync_channel(AUTH_QUEUE_DEPTH);
         let (peer_tx, peer_rx) = sync_channel(PEER_QUEUE_DEPTH);
         let fanout = Arc::new(Fanout::new(
@@ -235,6 +238,14 @@ impl Host {
             let auth_dropped = Arc::new(AtomicU64::new(0));
             #[cfg(feature = "opcua")]
             let (ua_users, ua_auth) = (Arc::clone(&users), auth_tx.clone());
+            let reload = Arc::new(ReloadService::new(ReloadParts {
+                current: loaded.clone(),
+                events: event_tx.clone(),
+                clock: Arc::clone(&options.clock),
+                calls: api_tx.clone(),
+                state: Arc::clone(&state),
+                wait: Duration::from_millis(tick_ms.saturating_mul(8)).max(Duration::from_secs(5)),
+            }));
             host.http = Some(start_http(
                 loaded,
                 &options,
@@ -250,6 +261,7 @@ impl Host {
                     stop: Arc::clone(&host.http_stop),
                     ha_secret: pair.as_ref().map(|p| Arc::clone(&p.secret)),
                     users,
+                    reload,
                 },
             )?);
             #[cfg(feature = "opcua")]
@@ -294,7 +306,6 @@ impl Host {
             drain_timeout: shutdown_timeout,
         };
         host.storage = Some(spawn("scadar-storage", move || storage.run())?);
-        let (event_tx, event_rx) = sync_channel(options.event_capacity.max(1));
         let mut commands = BTreeMap::new();
         for driver in drivers {
             let id = driver.id().to_owned();
@@ -310,7 +321,7 @@ impl Host {
                 event_tx.clone(),
             )?;
             commands.insert(id, runner.commands());
-            host.runners.push(runner);
+            lock_runners(&host.runners).push(runner);
         }
         drop(event_tx);
         let worker = EngineWorker {
@@ -329,6 +340,7 @@ impl Host {
             auth: auth_rx,
             peer: peer_rx,
             fanout,
+            runners: Arc::clone(&host.runners),
         };
         host.engine = Some(spawn("scadar-engine", move || worker.run())?);
         if let Some(setup) = pair {

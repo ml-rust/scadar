@@ -11,10 +11,12 @@ use scadar_store::IngestItem;
 use super::bridge::{ApiCall, Fanout};
 use super::health::{CommState, DriverCell, HealthState, add, add_usize};
 use super::options::EngineSummary;
+use super::reload_drivers::SharedRunners;
+use super::reload_handoff::SwapHandoff;
 use super::siem::SiemWriter;
 use super::storage::{SharedQueue, lock};
 use crate::driver::{Clock, DriverEvent, WriteCommand};
-use crate::engine::{DriverWrite, Engine, EngineInput, OperatorReply, Outputs};
+use crate::engine::{DriverWrite, Engine, EngineInput, OperatorReply, Outputs, ReloadOutcome};
 
 /// Latest CVT value per tag id, published by the engine thread after every step.
 pub type CvtSnapshot = Arc<RwLock<BTreeMap<u32, VtqSample>>>;
@@ -51,6 +53,8 @@ pub(super) struct EngineWorker {
     pub(super) peer: Receiver<EngineInput>,
     /// WebSocket delta fan-out fed with each step's CVT changes.
     pub(super) fanout: Arc<Fanout>,
+    /// Driver runners of the host; a held configuration swap replaces some of them.
+    pub(super) runners: SharedRunners,
 }
 
 struct Loop {
@@ -60,6 +64,8 @@ struct Loop {
     steps: u64,
     /// Reply slots of operator inputs, by correlation id.
     waiting: BTreeMap<u64, SyncSender<OperatorReply>>,
+    /// Configuration swaps awaiting their outcome, with the runners they start.
+    handoff: SwapHandoff,
 }
 
 impl EngineWorker {
@@ -70,11 +76,13 @@ impl EngineWorker {
     pub(super) fn run(self) -> EngineSummary {
         let state = Arc::clone(&self.state);
         let _alive = super::health::AliveGuard::new(&state.engine_alive);
+        let handoff = SwapHandoff::new(Arc::clone(&self.runners));
         let mut l = Loop {
             w: self,
             carry: vec![EngineInput::Startup],
             steps: 0,
             waiting: BTreeMap::new(),
+            handoff,
         };
         let tick = l.w.tick_ms.max(1);
         let mut next_tick = l.w.clock.now_ms();
@@ -90,6 +98,7 @@ impl EngineWorker {
         let inputs = l.drain_now();
         let now = l.w.clock.now_ms();
         let writes_abandoned = l.step(now, inputs, false);
+        l.handoff.close();
         EngineSummary {
             steps: l.steps,
             audit_next_sequence: l.w.engine.audit_head().next_sequence(),
@@ -142,6 +151,9 @@ impl Loop {
             };
             if let (EngineInput::Operator(cmd), Some(reply)) = (&call.input, call.reply) {
                 self.waiting.insert(cmd.correlation_id, reply);
+            }
+            if let (EngineInput::ConfigSwap(swap), Some(slot)) = (&call.input, call.reload) {
+                self.handoff.hold(swap.correlation_id(), slot);
             }
             inputs.push(call.input);
         }
@@ -237,12 +249,14 @@ impl Loop {
             conditions,
             faults,
             replies,
+            reloads,
             ..
         } = out;
         // Grant before write: the step's sealed grant records enter the ingest queue (FIFO
         // with the spill) before any write of the same step reaches a driver queue, so a
         // field write is never issued ahead of the audit record that authorized it.
         self.submit(ingest);
+        self.finish_reloads(reloads);
         let abandoned = if dispatch {
             self.dispatch(driver_writes);
             abandoned_writes.len()
@@ -326,6 +340,15 @@ impl Loop {
             }
             state.record_stats(&queue.stats());
         }
+    }
+
+    /// Act on each swap outcome and relay it to its caller; a held swap switches the
+    /// restarted drivers' write queues before this step's writes go out.
+    fn finish_reloads(&mut self, reloads: Vec<ReloadOutcome>) {
+        for outcome in reloads {
+            self.handoff.finish(outcome, &mut self.w.commands);
+        }
+        self.handoff.reap();
     }
 
     /// Hand writes to their driver queues; a refusal is fed back as a failed write result.

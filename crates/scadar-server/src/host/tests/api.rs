@@ -232,16 +232,17 @@ fn history_queries_read_stored_samples() -> TestResult {
         let reply = login(addr, "op", "op-pass-1")?;
         (reply.status == 200).then(|| token_of(&reply)).transpose()
     })?;
-    // FLOW is a compliance tag, stored raw on every poll.
+    // FLOW is a compliance tag, stored raw on every poll. An average needs two
+    // stored samples (one segment), so wait for both before aggregating.
     let raw = "/api/history/raw?tag=FLOW&start=0&end=9000000000000&limit=5";
-    let samples = eventually("stored FLOW samples", || {
+    let samples = eventually("two stored FLOW samples", || {
         let json = json_of(&request(addr, "GET", raw, Some(&token), None)?)?;
         let samples = json
             .get("samples")
             .and_then(serde_json::Value::as_array)
             .cloned()
             .unwrap_or_default();
-        Ok((!samples.is_empty()).then_some(samples))
+        Ok((samples.len() >= 2).then_some(samples))
     })?;
     assert!(samples.len() <= 5);
     let first = samples.first().ok_or("no sample")?;

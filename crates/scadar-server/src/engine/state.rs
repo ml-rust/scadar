@@ -10,7 +10,8 @@ use scadar_worm::ChainHead;
 use super::audit::{AuditSetup, Auditor};
 use super::error::EngineError;
 use super::pair::Pair;
-use crate::config::{DriverArea, HaMode, LoadedConfig, RunMode};
+use super::runtime::RuntimeParts;
+use crate::config::{HaMode, LoadedConfig, RunMode};
 
 /// Engine tuning not carried by the configuration file.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,13 +51,13 @@ pub(super) struct DriverLink {
     pub(super) comm: Comm,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct WriteTarget {
     pub(super) driver_id: String,
     pub(super) policy: WritePolicy,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct AlarmBinding {
     pub(super) limits: AlarmLimits,
     pub(super) priority: AlarmPriority,
@@ -110,16 +111,6 @@ pub struct Engine {
     pub(super) certs: CertWatcher,
 }
 
-fn tag_id(loaded: &LoadedConfig, name: &str) -> Result<TagId, EngineError> {
-    loaded
-        .catalog
-        .find_by_name(name)
-        .map(|t| TagId(t.id))
-        .ok_or_else(|| EngineError::UnknownTagName {
-            name: name.to_owned(),
-        })
-}
-
 /// HA controller and pair state. A pair node mints terms in its own slot of two (the lower
 /// HA node id takes even terms, the higher odd), so the two nodes never lead at one term.
 fn ha_parts(loaded: &LoadedConfig) -> Result<(HaController, Option<Pair>), EngineError> {
@@ -159,60 +150,22 @@ impl Engine {
             });
         }
         let cfg = &loaded.config;
-        let catalog = &loaded.catalog;
-        let mut drivers = BTreeMap::new();
-        let mut tag_driver = BTreeMap::new();
-        let mut write_targets = BTreeMap::new();
-        for spec in &cfg.drivers {
-            let mut tags = BTreeSet::new();
-            for point in &spec.points {
-                let id = tag_id(loaded, &point.tag)?;
-                tags.insert(id);
-                tag_driver.entry(id).or_insert_with(|| spec.id.clone());
-                if matches!(point.area, DriverArea::Holding | DriverArea::Coil) {
-                    let policy = catalog
-                        .find_by_id(id.0)
-                        .map(|t| t.write_policy)
-                        .unwrap_or_default();
-                    write_targets.entry(id).or_insert_with(|| WriteTarget {
-                        driver_id: spec.id.clone(),
-                        policy,
-                    });
-                }
-            }
-            drivers.insert(
-                spec.id.clone(),
-                DriverLink {
+        let parts = RuntimeParts::build(loaded)?;
+        let mut alarms = AlarmManager::new(AlarmPolicy::default())?;
+        for (id, binding) in &parts.bindings {
+            alarms.insert(AlarmMachine::new(*id).with_priority(binding.priority))?;
+        }
+        let drivers = parts
+            .drivers
+            .into_iter()
+            .map(|(id, tags)| {
+                let link = DriverLink {
                     tags,
                     comm: Comm::Unknown,
-                },
-            );
-        }
-        let mut alarms = AlarmManager::new(AlarmPolicy::default())?;
-        let mut bindings = BTreeMap::new();
-        for spec in &cfg.alarms {
-            let id = tag_id(loaded, &spec.tag)?;
-            let limits = AlarmLimits {
-                hi: spec.hi,
-                lo: spec.lo,
-                deadband: spec.deadband,
-            };
-            limits.validate()?;
-            if bindings.contains_key(&id) {
-                return Err(EngineError::DuplicateAlarm {
-                    tag: spec.tag.clone(),
-                });
-            }
-            alarms.insert(AlarmMachine::new(id).with_priority(spec.priority))?;
-            bindings.insert(
-                id,
-                AlarmBinding {
-                    limits,
-                    priority: spec.priority,
-                    flood_group: spec.flood_group.clone(),
-                },
-            );
-        }
+                };
+                (id, link)
+            })
+            .collect();
         let sec = &cfg.security;
         let (ha, pair) = ha_parts(loaded)?;
         Ok(Self {
@@ -224,28 +177,20 @@ impl Engine {
             stopping: false,
             audit: Auditor::new(audit)?,
             cvt: Cvt::new(),
-            names: catalog
-                .tags
-                .iter()
-                .map(|t| (TagId(t.id), t.name.clone()))
-                .collect(),
-            max_age: catalog.max_age_map(),
-            classes: catalog.class_map(),
-            data_types: catalog
-                .tags
-                .iter()
-                .map(|t| (TagId(t.id), t.data_type))
-                .collect(),
+            names: parts.names,
+            max_age: parts.max_age,
+            classes: parts.classes,
+            data_types: parts.data_types,
             drivers,
-            tag_driver,
+            tag_driver: parts.tag_driver,
             alarms,
-            bindings,
+            bindings: parts.bindings,
             sbo: SboGate::new(cfg.sbo)?,
             fence: FencingGuard::new(),
             ha,
             pair,
             witness: false,
-            write_targets,
+            write_targets: parts.write_targets,
             pending: BTreeMap::new(),
             next_request_id: 1,
             readback: ReadbackMonitor::new(options.readback_tolerance)?,

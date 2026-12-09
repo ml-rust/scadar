@@ -210,6 +210,33 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
         "Open OPC UA client sessions.",
         report.opcua_server.sessions,
     );
+    let cfg = &report.config;
+    head(
+        &mut out,
+        "scadar_config_info",
+        "gauge",
+        "SHA-256 of the running configuration and tag catalog bytes.",
+    );
+    let _ = writeln!(
+        out,
+        "scadar_config_info{{sha=\"{}\",catalog_sha=\"{}\"}} 1",
+        escape(&cfg.sha),
+        escape(&cfg.catalog_sha)
+    );
+    single(
+        &mut out,
+        "scadar_config_reloads_total",
+        "counter",
+        "Configuration reloads and rollbacks applied since start.",
+        cfg.reloads,
+    );
+    single(
+        &mut out,
+        "scadar_config_last_reload_timestamp_ms",
+        "gauge",
+        "Time of the last applied reload or rollback, Unix ms; 0 before the first.",
+        cfg.last_reload_ms.unwrap_or(0),
+    );
     single(
         &mut out,
         "scadar_sessions_active",

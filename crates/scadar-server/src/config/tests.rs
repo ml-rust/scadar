@@ -382,3 +382,25 @@ fn pair_peer_secret_must_be_a_source() {
     let yaml = format!("{BASE}{}", PAIR.replace("'env:PAIR_SECRET'", "plain-text"));
     assert!(parse(&yaml).is_err());
 }
+
+#[test]
+fn scoped_load_refuses_catalog_outside_config_dir() -> TestResult {
+    let dir = temp_dir("scope")?;
+    fs::write(dir.join("catalog.yaml"), CATALOG)?;
+    for bad in ["../catalog.yaml", "/etc/catalog.yaml", "a/../catalog.yaml"] {
+        let text = BASE.replace("catalog.yaml", bad);
+        match load_text_scoped(&text, &dir) {
+            Err(ServerError::CatalogScope) => {}
+            other => return Err(format!("{bad}: unexpected {other:?}").into()),
+        }
+    }
+    assert!(load_text_scoped(BASE, &dir).is_ok());
+    // Startup load of a trusted file keeps resolving any path.
+    let outside = BASE.replace("catalog.yaml", "../catalog.yaml");
+    assert!(!matches!(
+        load_text(&outside, &dir),
+        Err(ServerError::CatalogScope)
+    ));
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

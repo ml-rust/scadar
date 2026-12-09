@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `config`: `scadar config diff --config site.yaml --new site-new.yaml` validates a new configuration and lists each change by tag, alarm, driver, write policy, and other section, marked safe or sensitive. Run it before every change; add `--json` for tooling.
+- `config`: a running node takes a new configuration without a restart: stage it, have a second engineer approve sensitive changes, and apply. Alarms keep their state, only changed drivers restart, every step is in the audit chain, and the previous configuration can be rolled back. Follow Config Reload in the operations guide. Rust users: `LoadedConfig`, `HealthReport`, `Outputs` and `EngineInput` gain reload fields.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

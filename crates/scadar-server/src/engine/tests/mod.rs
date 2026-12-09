@@ -4,5 +4,6 @@ mod determinism;
 mod lifecycle;
 mod pair;
 mod process;
+mod reload;
 mod security;
 mod support;

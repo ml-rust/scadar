@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use scadar_core::Role;
 use scadar_server::{
-    Clock, Host, HostOptions, ShutdownHandle, SystemClock, add_user, export_incident_offline, load,
-    parse_time_ms,
+    Clock, ConfigDiff, Host, HostOptions, ShutdownHandle, SystemClock, add_user,
+    export_incident_offline, load, parse_time_ms,
 };
 use zeroize::Zeroize;
 
@@ -20,6 +20,9 @@ const EXAMPLE_CATALOG: &str = include_str!("../../examples/server/catalog.yaml")
 
 const USAGE: &str = "usage: scadar <command>
   check-config <path>       load and validate a server configuration
+  config diff --config <current> --new <new> [--json]
+                            validate <new> like check-config and list its changes
+                            against <current>, each marked safe or sensitive
   print-default-config      print an annotated example configuration
   print-default-catalog     print the example tag catalog it refers to
   add-user --config <path> --user <name> --role <role>
@@ -231,6 +234,43 @@ fn check_config(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn config_diff(args: &[&str]) -> Result<(), String> {
+    let (mut current, mut new, mut as_json) = (None, None, false);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match *arg {
+            "--config" => current = it.next().copied(),
+            "--new" => new = it.next().copied(),
+            "--json" => as_json = true,
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    let (Some(current), Some(new)) = (current, new) else {
+        return Err(USAGE.to_owned());
+    };
+    let old = load(Path::new(current)).map_err(|e| format!("{current}: {e}"))?;
+    let next = load(Path::new(new)).map_err(|e| format!("{new}: {e}"))?;
+    let diff = ConfigDiff::between(&old, &next);
+    if as_json {
+        let report = serde_json::json!({
+            "current_sha": old.source.config_sha,
+            "current_catalog_sha": old.source.catalog_sha,
+            "new_sha": next.source.config_sha,
+            "new_catalog_sha": next.source.catalog_sha,
+            "sensitive": diff.sensitive(),
+            "requires_restart": diff.needs_node_restart().count() > 0,
+            "changes": diff.changes,
+        });
+        let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        println!("{text}");
+    } else {
+        println!("current {current} sha256 {}", old.source.config_sha);
+        println!("new     {new} sha256 {}", next.source.config_sha);
+        print!("{}", diff.render());
+    }
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     match args
         .iter()
@@ -239,6 +279,7 @@ fn run(args: &[String]) -> Result<(), String> {
         .as_slice()
     {
         ["check-config", path] => check_config(path),
+        ["config", "diff", rest @ ..] => config_diff(rest),
         ["print-default-config"] => {
             print!("{EXAMPLE_CONFIG}");
             Ok(())

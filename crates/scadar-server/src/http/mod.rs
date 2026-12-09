@@ -7,6 +7,7 @@ mod history;
 mod request;
 mod response;
 mod routes;
+mod routes_config;
 mod server;
 mod state;
 #[cfg(test)]

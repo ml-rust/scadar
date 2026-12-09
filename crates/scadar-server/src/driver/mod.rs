@@ -10,6 +10,8 @@ mod sim;
 mod tests;
 #[cfg(test)]
 mod tests_io;
+#[cfg(test)]
+mod tests_retire;
 mod traits;
 mod transport;
 

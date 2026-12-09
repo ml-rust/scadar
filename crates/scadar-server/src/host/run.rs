@@ -8,6 +8,7 @@ use super::build::Host;
 use super::engine_loop::CvtSnapshot;
 use super::health::{HealthProbe, HealthReport};
 use super::options::HostReport;
+use super::reload_drivers::lock_runners;
 use super::shutdown::{ShutdownHandle, join_bounded, spawn};
 use crate::driver::DriverRunner;
 
@@ -98,10 +99,10 @@ impl Host {
             // The poller checks the flag between polls; one poll is bounded by its timeout.
             let _ = join_bounded(poller, timeout);
         }
-        for runner in &self.runners {
+        let runners = mem::take(&mut *lock_runners(&self.runners));
+        for runner in &runners {
             runner.stop();
         }
-        let runners = mem::take(&mut self.runners);
         let count = runners.len();
         let drivers_unjoined = spawn("scadar-driver-join", move || {
             runners
@@ -135,7 +136,7 @@ impl Host {
 
     fn refresh_watchdogs(&self) {
         let now = self.clock.now_ms();
-        for runner in &self.runners {
+        for runner in lock_runners(&self.runners).iter() {
             if let Some(cell) = self.probe.state.drivers.get(runner.driver_id()) {
                 cell.set_watchdog(runner.last_ok_ms(), runner.watchdog_expired(now));
             }

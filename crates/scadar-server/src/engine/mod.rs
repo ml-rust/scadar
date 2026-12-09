@@ -7,6 +7,8 @@ mod io;
 mod lifecycle;
 mod pair;
 mod process;
+mod reload;
+mod runtime;
 mod security;
 mod state;
 mod step;
@@ -24,4 +26,7 @@ pub use lifecycle::{
     AUDIT_EXPORT, INCIDENT_EXPORT, IncidentExportRecord, SERVER_START, SERVER_STOP,
 };
 pub use pair::PeerView;
+pub use reload::{
+    ConfigAction, ConfigEvent, ConfigSwap, ReloadOutcome, ReloadSummary, RemovedAlarm,
+};
 pub use state::{Engine, EngineOptions};

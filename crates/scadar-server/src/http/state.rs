@@ -88,6 +88,36 @@ pub trait ApiBackend: Send + Sync {
         let _ = (token, from_ms, to_ms);
         Err(ApiError::NotFound)
     }
+    /// Validate and stage a new configuration (YAML bytes); replies with its diff, id,
+    /// and SHA-256. The default refuses with [`ApiError::NotFound`].
+    fn config_stage(
+        &self,
+        token: &SessionToken,
+        yaml: &[u8],
+    ) -> Result<serde_json::Value, ApiError> {
+        let _ = (token, yaml);
+        Err(ApiError::NotFound)
+    }
+    /// Approve staged configuration `id` as a second engineer.
+    fn config_approve(&self, token: &SessionToken, id: u64) -> Result<serde_json::Value, ApiError> {
+        let _ = (token, id);
+        Err(ApiError::NotFound)
+    }
+    /// Make staged configuration `id` live.
+    fn config_apply(&self, token: &SessionToken, id: u64) -> Result<serde_json::Value, ApiError> {
+        let _ = (token, id);
+        Err(ApiError::NotFound)
+    }
+    /// Record that the session behind `token` was refused `route` for lacking
+    /// `edit_config`. The default records nothing.
+    fn config_forbidden(&self, token: &SessionToken, route: &str) {
+        let _ = (token, route);
+    }
+    /// Make the previous configuration live again.
+    fn config_rollback(&self, token: &SessionToken) -> Result<serde_json::Value, ApiError> {
+        let _ = token;
+        Err(ApiError::NotFound)
+    }
     /// This node's HA lease view echoing `nonce`, signed with the pair secret.
     ///
     /// The default, for a node outside an HA pair, is [`ApiError::NotFound`].

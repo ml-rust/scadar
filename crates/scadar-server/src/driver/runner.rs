@@ -16,6 +16,9 @@ use crate::config::DriverSpec;
 /// Longest single wait, bounding write latency and stop response.
 const WAIT_SLICE_MS: u64 = 10;
 
+/// Attempts, 1 ms apart, to queue each refusal of a retired runner on a full event channel.
+const RETIRE_SEND_ATTEMPTS: u32 = 1_000;
+
 /// Event from a driver runner to the engine.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DriverEvent {
@@ -127,6 +130,7 @@ struct Worker {
     events: SyncSender<DriverEvent>,
     commands: Receiver<WriteCommand>,
     stop: Arc<AtomicBool>,
+    retired: Arc<AtomicBool>,
     last_ok_ms: Arc<AtomicU64>,
     poll_ms: u64,
     comm: CommTracker,
@@ -174,7 +178,41 @@ impl Worker {
         }
     }
 
+    /// Answer every queued write with [`DriverError::Reconfigured`] instead of running it.
+    fn refuse_queued(&self) {
+        let driver_id = self.driver.id().to_owned();
+        while let Ok(cmd) = self.commands.try_recv() {
+            let mut event = DriverEvent::WriteResult {
+                driver_id: driver_id.clone(),
+                request_id: cmd.request_id,
+                result: Err(DriverError::Reconfigured),
+            };
+            let mut attempts = 0_u32;
+            loop {
+                match self.events.try_send(event) {
+                    Ok(()) => break,
+                    Err(TrySendError::Disconnected(_)) => return,
+                    Err(TrySendError::Full(back)) => {
+                        attempts = attempts.saturating_add(1);
+                        if attempts >= RETIRE_SEND_ATTEMPTS {
+                            return;
+                        }
+                        event = back;
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                }
+            }
+        }
+    }
+
     fn run(mut self) {
+        self.poll_loop();
+        if self.retired.load(Ordering::Acquire) {
+            self.refuse_queued();
+        }
+    }
+
+    fn poll_loop(&mut self) {
         let mut next_poll = self.clock.now_ms();
         while !self.stopped() {
             if !self.drain_commands() {
@@ -213,6 +251,7 @@ impl Worker {
 pub struct DriverRunner {
     driver_id: String,
     stop: Arc<AtomicBool>,
+    retired: Arc<AtomicBool>,
     last_ok_ms: Arc<AtomicU64>,
     watchdog_timeout_ms: u64,
     commands: SyncSender<WriteCommand>,
@@ -233,6 +272,7 @@ impl DriverRunner {
     ) -> Result<Self, DriverError> {
         let driver_id = driver.id().to_owned();
         let stop = Arc::new(AtomicBool::new(false));
+        let retired = Arc::new(AtomicBool::new(false));
         let last_ok_ms = Arc::new(AtomicU64::new(clock.now_ms()));
         let (tx, rx) = sync_channel(config.command_capacity.max(1));
         let worker = Worker {
@@ -241,6 +281,7 @@ impl DriverRunner {
             events,
             commands: rx,
             stop: Arc::clone(&stop),
+            retired: Arc::clone(&retired),
             last_ok_ms: Arc::clone(&last_ok_ms),
             poll_ms: config.poll_ms.max(1),
             comm: CommTracker::default(),
@@ -252,6 +293,7 @@ impl DriverRunner {
         Ok(Self {
             driver_id,
             stop,
+            retired,
             last_ok_ms,
             watchdog_timeout_ms: config.watchdog_timeout_ms,
             commands: tx,
@@ -283,9 +325,22 @@ impl DriverRunner {
         now_ms.saturating_sub(self.last_ok_ms()) > self.watchdog_timeout_ms
     }
 
+    /// True once the poll thread has ended.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Ask the thread to stop after its current step.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
+    }
+
+    /// Stop because a configuration reload replaced this driver: writes still queued are
+    /// answered with [`DriverError::Reconfigured`] instead of running.
+    pub fn retire(&self) {
+        self.retired.store(true, Ordering::Release);
+        self.stop();
     }
 
     /// Stop and wait for the thread.

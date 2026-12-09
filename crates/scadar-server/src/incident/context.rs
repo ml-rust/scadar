@@ -106,8 +106,8 @@ impl IncidentContext {
                 RunMode::Shadow => "shadow",
             }
             .to_owned(),
-            config_sha256: loaded.config_sha256.clone(),
-            catalog_sha256: loaded.catalog_sha256.clone(),
+            config_sha256: loaded.source.config_sha.clone(),
+            catalog_sha256: loaded.source.catalog_sha.clone(),
             tag_count: loaded.catalog.tags.len(),
             assets: cfg.drivers.iter().map(asset).collect(),
             max_records: cfg.incident.max_records,

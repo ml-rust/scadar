@@ -140,6 +140,9 @@ pub enum DriverError {
         /// Status code name or failure text.
         message: String,
     },
+    /// A configuration reload replaced the driver before this queued write ran.
+    #[error("driver reconfigured")]
+    Reconfigured,
     /// Runner thread could not start or ended abnormally.
     #[error("runner thread: {0}")]
     Thread(String),

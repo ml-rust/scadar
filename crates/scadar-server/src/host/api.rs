@@ -9,8 +9,10 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use scadar_core::{AuthSession, CoreError, Permission, TagDataType, VtqSample};
-use scadar_store::{AggregateSpec, AuditStore, HistorianSample, IntervalAggregate, SqliteStore};
+use scadar_store::{AggregateSpec, HistorianSample, IntervalAggregate};
+use serde_json::Value;
 
+use super::audit_read::read_audit;
 use super::bridge::{ApiCall, Fanout, send_within};
 use super::coerce::coerce;
 use super::engine_loop::CvtSnapshot;
@@ -21,13 +23,14 @@ use super::health::HealthProbe;
 use super::history::HistoryReader;
 use super::incident::{IncidentParts, export_live};
 use super::metrics::{ApiCounts, render};
+use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
 use crate::driver::Clock;
 use crate::engine::{EngineInput, OperatorCommand, OperatorReply};
 use crate::http::{
-    ApiBackend, ApiError, HealthView, MAX_AUDIT_LIMIT, OperatorRequest, OperatorResponse,
-    SessionInfo, SessionToken, SignedLease,
+    ApiBackend, ApiError, HealthView, OperatorRequest, OperatorResponse, SessionInfo, SessionToken,
+    SignedLease,
 };
 
 /// Operator and export inputs buffered for the engine.
@@ -55,6 +58,7 @@ pub(super) struct ApiParts {
     pub(super) tick_ms: u64,
     pub(super) ha_secret: Option<PairSecret>,
     pub(super) incident: IncidentParts,
+    pub(super) reload: Arc<ReloadService>,
 }
 
 /// HTTP backend bound to one host.
@@ -77,6 +81,8 @@ pub(super) struct HostApi {
     ha_secret: Option<PairSecret>,
     /// Incident export context and the audit signing key.
     incident: IncidentParts,
+    /// Configuration stage, approve, apply, and rollback.
+    reload: Arc<ReloadService>,
 }
 
 impl HostApi {
@@ -99,6 +105,7 @@ impl HostApi {
             reply_wait,
             ha_secret: parts.ha_secret,
             incident: parts.incident,
+            reload: parts.reload,
         })
     }
 
@@ -112,7 +119,12 @@ impl HostApi {
         input: EngineInput,
         reply: Option<SyncSender<OperatorReply>>,
     ) -> Result<(), ApiError> {
-        send_within(&self.calls, ApiCall { input, reply }, self.reply_wait)
+        let call = ApiCall {
+            input,
+            reply,
+            reload: None,
+        };
+        send_within(&self.calls, call, self.reply_wait)
     }
 
     /// Queue a failed login's audit input without waiting; a full queue drops and counts it,
@@ -186,40 +198,37 @@ impl HostApi {
         }
     }
 
-    /// Live session holding [`Permission::ExportAudit`].
-    fn exporter(&self, token: &SessionToken) -> Result<AuthSession, ApiError> {
+    /// Live session behind `token` whose role holds `permission`.
+    fn permitted(
+        &self,
+        token: &SessionToken,
+        permission: Permission,
+    ) -> Result<AuthSession, ApiError> {
         let session = self
             .sessions
             .get(token, self.now())
             .ok_or(ApiError::Unauthorized)?;
         let role = session.effective_role();
-        if role.has_permission(Permission::ExportAudit) {
+        if role.has_permission(permission) {
             Ok(session)
         } else {
             Err(ApiError::Forbidden(format!(
                 "role '{}' lacks '{}'",
                 role.as_str(),
-                Permission::ExportAudit.as_str()
+                permission.as_str()
             )))
         }
     }
 
-    fn read_audit(&self, from_seq: u64, limit: u32) -> Result<(Vec<u8>, u64), ApiError> {
-        let unavailable = |e: scadar_store::StoreError| ApiError::Unavailable(e.to_string());
-        let store = SqliteStore::open(&self.db_path).map_err(unavailable)?;
-        let mut lines = Vec::new();
-        let mut count = 0_u64;
-        // The route already bounds `limit`; keep the bound where the data is read.
-        let limit = limit.min(MAX_AUDIT_LIMIT);
-        for sequence in from_seq..from_seq.saturating_add(u64::from(limit)) {
-            let Some(record) = store.audit_by_sequence(sequence).map_err(unavailable)? else {
-                break;
-            };
-            serde_json::to_writer(&mut lines, &record).map_err(|e| ApiError::Io(e.to_string()))?;
-            lines.push(b'\n');
-            count = count.saturating_add(1);
-        }
-        Ok((lines, count))
+    /// Live session holding [`Permission::ExportAudit`].
+    fn exporter(&self, token: &SessionToken) -> Result<AuthSession, ApiError> {
+        self.permitted(token, Permission::ExportAudit)
+    }
+
+    /// Username of the session behind `token` when its role may change the configuration.
+    fn config_actor(&self, token: &SessionToken) -> Result<String, ApiError> {
+        self.permitted(token, Permission::EditConfig)
+            .map(|s| s.username().to_owned())
     }
 }
 
@@ -311,7 +320,7 @@ impl ApiBackend for HostApi {
         limit: u32,
     ) -> Result<Vec<u8>, ApiError> {
         let session = self.exporter(token)?;
-        let (lines, records) = self.read_audit(from_seq, limit)?;
+        let (lines, records) = read_audit(&self.db_path, from_seq, limit)?;
         // The export is handed out only once its audit record is queued.
         self.submit(
             EngineInput::AuditExport {
@@ -351,6 +360,7 @@ impl ApiBackend for HostApi {
         let session = self.exporter(token)?;
         let exported = export_live(
             &self.incident,
+            &self.reload.incident_context(),
             &self.db_path,
             &self.probe,
             session.username(),
@@ -360,6 +370,32 @@ impl ApiBackend for HostApi {
         // The bundle is handed out only once its audit record is queued.
         self.submit(EngineInput::IncidentExport(exported.record), None)?;
         Ok(exported.json)
+    }
+
+    fn config_stage(&self, token: &SessionToken, yaml: &[u8]) -> Result<Value, ApiError> {
+        let actor = self.config_actor(token)?;
+        Ok(self.reload.stage(&actor, yaml, self.now())?)
+    }
+
+    fn config_approve(&self, token: &SessionToken, id: u64) -> Result<Value, ApiError> {
+        let actor = self.config_actor(token)?;
+        Ok(self.reload.approve(&actor, id, self.now())?)
+    }
+
+    fn config_apply(&self, token: &SessionToken, id: u64) -> Result<Value, ApiError> {
+        let actor = self.config_actor(token)?;
+        Ok(self.reload.apply(&actor, id, self.now())?)
+    }
+
+    fn config_forbidden(&self, token: &SessionToken, route: &str) {
+        if let Some(session) = self.sessions.get(token, self.now()) {
+            self.reload.refuse_forbidden(session.username(), route);
+        }
+    }
+
+    fn config_rollback(&self, token: &SessionToken) -> Result<Value, ApiError> {
+        let actor = self.config_actor(token)?;
+        Ok(self.reload.rollback(&actor)?)
     }
 
     /// Lease view of this node for its pair peer, signed with the pair secret.

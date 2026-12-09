@@ -26,6 +26,18 @@ pub(super) fn request(
     token: Option<&str>,
     body: Option<&str>,
 ) -> Result<Reply, Box<dyn Error>> {
+    request_typed(addr, method, path, token, body, "application/json")
+}
+
+/// [`request`] with a POST body of `content_type`.
+pub(super) fn request_typed(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&str>,
+    content_type: &str,
+) -> Result<Reply, Box<dyn Error>> {
     let mut stream = connect(addr)?;
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
     if let Some(token) = token {
@@ -34,7 +46,7 @@ pub(super) fn request(
     let body = body.unwrap_or_default();
     if method == "POST" {
         req.push_str(&format!(
-            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
             body.len()
         ));
     }

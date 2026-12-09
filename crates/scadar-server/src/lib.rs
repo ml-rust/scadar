@@ -18,14 +18,15 @@ mod incident;
 
 pub use config::node_id_is_valid;
 pub use config::{
-    AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DEFAULT_HA_POLL_MS,
+    AlarmSpec, ApplyMode, AuditConfig, AuthSection, CertSpec, ChangeClass, ChangeGroup, ChangeKind,
+    ConfigChange, ConfigDiff, ConfigIssue, ConfigSource, DEFAULT_HA_POLL_MS,
     DEFAULT_INCIDENT_DEADLINE_MS, DEFAULT_INCIDENT_MAX_RECORDS, DriverArea, DriverKind, DriverSpec,
     EpochSource, HaMode, HaSection, HttpConfig, IncidentConfig, LoadedConfig, NodeConfig,
     OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy,
     OpcUaServerConfig, OpcUaServerSecurity, OpcUaSpec, OpcUaUserAuth, PointDataKind, PointSpec,
     RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource, SecuritySection, ServerConfig,
     ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
-    SyncSpec, WordOrder, load, parse, validate,
+    SyncSpec, WordOrder, load, load_text, parse, sha256_hex, validate,
 };
 #[cfg(feature = "opcua")]
 pub use driver::OpcUaDriver;
@@ -36,15 +37,17 @@ pub use driver::{
     backoff_delay_ms, build_driver,
 };
 pub use engine::{
-    AUDIT_EXPORT, Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine,
-    EngineError, EngineInput, EngineOptions, HA_ROLE, INCIDENT_EXPORT, IncidentExportRecord,
-    OperatorAction, OperatorCommand, OperatorReply, Outputs, PeerView, SCADA_COMM_LOSS,
-    SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP,
+    AUDIT_EXPORT, Annunciation, AuditHead, AuditSetup, ConditionChange, ConfigAction, ConfigEvent,
+    ConfigSwap, DriverWrite, Engine, EngineError, EngineInput, EngineOptions, HA_ROLE,
+    INCIDENT_EXPORT, IncidentExportRecord, OperatorAction, OperatorCommand, OperatorReply, Outputs,
+    PeerView, ReloadOutcome, ReloadSummary, RemovedAlarm, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
+    SERVER_START, SERVER_STOP,
 };
 pub use host::{
-    CommState, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe, HealthReport, Host,
-    HostError, HostOptions, HostReport, OpcUaServerHealth, PeerHealth, PeerOverride, PeerState,
-    ShutdownHandle, StorageHealth, StorageSummary, add_user, export_incident_offline,
+    CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe,
+    HealthReport, Host, HostError, HostOptions, HostReport, OpcUaServerHealth, PeerHealth,
+    PeerOverride, PeerState, ShutdownHandle, StorageHealth, StorageSummary, add_user,
+    export_incident_offline,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,

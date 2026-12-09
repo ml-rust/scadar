@@ -70,8 +70,7 @@ pub(super) fn loaded(mode: &str) -> Result<LoadedConfig, Box<dyn Error>> {
         config: parse(&config_yaml(mode))?,
         catalog: TagCatalogConfig::from_yaml_str(CATALOG)?,
         catalog_path: PathBuf::from("catalog.yaml"),
-        config_sha256: String::new(),
-        catalog_sha256: String::new(),
+        source: crate::config::ConfigSource::default(),
     })
 }
 

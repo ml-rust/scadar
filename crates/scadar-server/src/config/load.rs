@@ -1,13 +1,24 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use scadar_core::TagCatalogConfig;
-use scadar_worm::sha256_hex;
+pub use scadar_worm::sha256_hex;
 use serde::Deserialize;
 
 use super::error::{ServerError, ServerResult};
 use super::model::{SERVER_SCHEMA_VERSION, ServerConfig};
 use super::validate::validate;
+
+/// Where a loaded configuration came from and the digests of its exact bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConfigSource {
+    /// Directory a relative `catalog` path resolves against.
+    pub dir: PathBuf,
+    /// Lowercase hex SHA-256 of the configuration bytes.
+    pub config_sha: String,
+    /// Lowercase hex SHA-256 of the tag catalog bytes.
+    pub catalog_sha: String,
+}
 
 /// A validated configuration together with its resolved tag catalog.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,10 +29,8 @@ pub struct LoadedConfig {
     pub catalog: TagCatalogConfig,
     /// Catalog path after resolving against the config file's directory.
     pub catalog_path: PathBuf,
-    /// Lowercase hex SHA-256 of the configuration file bytes as loaded.
-    pub config_sha256: String,
-    /// Lowercase hex SHA-256 of the tag catalog file bytes as loaded.
-    pub catalog_sha256: String,
+    /// Origin and digests of the configuration and catalog bytes.
+    pub source: ConfigSource,
 }
 
 #[derive(Deserialize)]
@@ -57,10 +66,36 @@ fn read(path: &Path) -> ServerResult<String> {
 /// A relative `catalog` path resolves against the directory of `path`. All validation
 /// findings are returned together in [`ServerError::Validation`].
 pub fn load(path: &Path) -> ServerResult<LoadedConfig> {
-    let text = read(path)?;
-    let config = parse(&text)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
-    let catalog_path = base.join(&config.catalog);
+    load_text(&read(path)?, base)
+}
+
+/// [`load`] for configuration text already in memory; a relative `catalog` path resolves
+/// against `dir`. Runs the same checks as `scadar check-config`.
+pub fn load_text(text: &str, dir: &Path) -> ServerResult<LoadedConfig> {
+    load_parsed(text, dir, false)
+}
+
+/// [`load_text`] for configuration text submitted over the API: the `catalog` path must
+/// be relative, free of `..`, and stay under `dir`, and the file is not read otherwise.
+pub fn load_text_scoped(text: &str, dir: &Path) -> ServerResult<LoadedConfig> {
+    load_parsed(text, dir, true)
+}
+
+/// True when `catalog` joined onto `dir` cannot leave `dir`.
+fn stays_inside(catalog: &Path, dir: &Path) -> bool {
+    let plain = catalog
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    plain && !catalog.has_root() && dir.join(catalog).starts_with(dir)
+}
+
+fn load_parsed(text: &str, dir: &Path, scoped: bool) -> ServerResult<LoadedConfig> {
+    let config = parse(text)?;
+    if scoped && !stays_inside(&config.catalog, dir) {
+        return Err(ServerError::CatalogScope);
+    }
+    let catalog_path = dir.join(&config.catalog);
     let catalog_text = read(&catalog_path)?;
     let catalog =
         TagCatalogConfig::from_yaml_str(&catalog_text).map_err(|source| ServerError::Catalog {
@@ -75,7 +110,10 @@ pub fn load(path: &Path) -> ServerResult<LoadedConfig> {
         config,
         catalog,
         catalog_path,
-        config_sha256: sha256_hex(text.as_bytes()),
-        catalog_sha256: sha256_hex(catalog_text.as_bytes()),
+        source: ConfigSource {
+            dir: dir.to_path_buf(),
+            config_sha: sha256_hex(text.as_bytes()),
+            catalog_sha: sha256_hex(catalog_text.as_bytes()),
+        },
     })
 }

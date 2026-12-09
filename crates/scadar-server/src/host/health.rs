@@ -122,6 +122,8 @@ pub struct HealthReport {
     pub ha: HaHealth,
     /// OPC UA server state.
     pub opcua_server: OpcUaServerHealth,
+    /// Running configuration and reload history.
+    pub config: ConfigHealth,
 }
 
 #[derive(Debug, Default)]
@@ -179,6 +181,7 @@ pub(super) struct HealthState {
     pub(super) opcua_enabled: AtomicBool,
     pub(super) opcua_up: AtomicBool,
     pub(super) opcua_sessions: AtomicU64,
+    pub(super) config: Mutex<ConfigHealth>,
 }
 
 pub(super) fn add(counter: &AtomicU64, n: u64) {
@@ -230,6 +233,19 @@ impl HealthState {
             set.remove(&key);
         }
     }
+}
+
+/// Running configuration identity and reload history.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ConfigHealth {
+    /// SHA-256 of the running configuration's bytes.
+    pub sha: String,
+    /// SHA-256 of the running tag catalog's bytes.
+    pub catalog_sha: String,
+    /// Reloads and rollbacks applied since start.
+    pub reloads: u64,
+    /// Time of the last applied reload or rollback, Unix milliseconds.
+    pub last_reload_ms: Option<u64>,
 }
 
 /// Cloneable read-only view of host health, usable while [`super::Host::run_until`] blocks.
@@ -301,6 +317,11 @@ impl HealthProbe {
                 up: s.opcua_up.load(Ordering::Acquire),
                 sessions: load(&s.opcua_sessions),
             },
+            config: s
+                .config
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
         }
     }
 }

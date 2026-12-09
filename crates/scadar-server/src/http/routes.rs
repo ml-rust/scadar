@@ -8,6 +8,7 @@ use super::error::ApiError;
 use super::history::{self, HISTORY_AGG_PATH, HISTORY_RAW_PATH};
 use super::request::Request;
 use super::response::{JSON, NDJSON, PROMETHEUS, Response};
+use super::routes_config;
 use super::state::{ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, OperatorRequest};
 
 /// Default `limit` of `GET /api/audit`.
@@ -24,6 +25,8 @@ const NONCE_HEX_LEN: std::ops::RangeInclusive<usize> = 32..=64;
 
 /// Path of the incident bundle export.
 const INCIDENT_PATH: &str = "/api/incident/export";
+/// Prefix of the configuration reload routes.
+const CONFIG_PREFIX: &str = "/api/config/";
 
 const KNOWN_PATHS: [&str; 12] = [
     "/healthz",
@@ -56,6 +59,9 @@ pub(super) fn handle(backend: &dyn ApiBackend, req: &mut Request, peer: &str) ->
         ("GET", HISTORY_AGG_PATH) => history::aggregates(backend, req),
         ("POST", INCIDENT_PATH) => incident(backend, req),
         ("GET", HA_LEASE_PATH) => ha_lease(backend, req),
+        (_, path) if path.starts_with(CONFIG_PREFIX) => {
+            routes_config::handle(backend, req, path.trim_start_matches(CONFIG_PREFIX))
+        }
         (_, path) if KNOWN_PATHS.contains(&path) => Err(ApiError::MethodNotAllowed),
         _ => Err(ApiError::NotFound),
     };

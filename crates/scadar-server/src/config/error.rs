@@ -67,6 +67,10 @@ pub enum ServerError {
         source: CoreError,
     },
 
+    /// A submitted configuration names a catalog outside the config directory.
+    #[error("catalog path must stay inside the config directory")]
+    CatalogScope,
+
     /// One or more cross-validation rules failed.
     #[error("{} configuration error(s):\n{}", .issues.len(), format_issues(.issues))]
     Validation {

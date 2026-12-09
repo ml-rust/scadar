@@ -88,6 +88,14 @@ impl AlarmManager {
         Ok(())
     }
 
+    /// Remove the machine for `tag`, with any suppression it carries, and return it.
+    ///
+    /// Used when a configuration reload drops the alarm; the caller records its last state.
+    pub fn remove(&mut self, tag: TagId) -> Option<AlarmMachine> {
+        self.suppressed.remove(&tag);
+        self.machines.remove(&tag)
+    }
+
     /// Register a designed suppression group.
     pub fn add_group(&mut self, group: SuppressionGroup) -> CoreResult<()> {
         group.validate()?;

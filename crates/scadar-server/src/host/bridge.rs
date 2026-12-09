@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use scadar_core::VtqSample;
 
-use crate::engine::{EngineInput, OperatorReply};
+use crate::driver::DriverRunner;
+use crate::engine::{EngineInput, OperatorReply, ReloadOutcome};
 use crate::http::ApiError;
 
 /// First pause while an engine queue is full; doubles up to [`MAX_BACKOFF`].
@@ -25,6 +26,18 @@ pub(super) struct ApiCall {
     pub(super) input: EngineInput,
     /// Receives the [`OperatorReply`] of an [`EngineInput::Operator`] input.
     pub(super) reply: Option<SyncSender<OperatorReply>>,
+    /// Reply slot and new driver runners of an [`EngineInput::ConfigSwap`] input.
+    pub(super) reload: Option<ReloadSlot>,
+}
+
+/// Where the engine thread answers a configuration swap, and the driver runners started
+/// for it, owned by the engine thread from then on: they replace the old ones only when
+/// the swap holds, and stop otherwise.
+pub(super) struct ReloadSlot {
+    /// Receives the engine's [`ReloadOutcome`].
+    pub(super) reply: SyncSender<ReloadOutcome>,
+    /// Runners of the restarted drivers.
+    pub(super) runners: Vec<DriverRunner>,
 }
 
 /// Queue `item` on `tx`, waiting at most `wait` for room with a doubling backoff.

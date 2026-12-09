@@ -69,6 +69,13 @@ pub enum EngineError {
     #[error("engine is stopping; control actions are refused")]
     Stopping,
 
+    /// A configuration swap reached the engine after its deadline; nothing changed.
+    #[error("configuration swap expired at {deadline_ms} ms before the engine received it")]
+    SwapExpired {
+        /// Deadline carried by the swap, in engine clock milliseconds.
+        deadline_ms: u64,
+    },
+
     /// No further write request id can be issued.
     #[error("write request ids exhausted")]
     RequestIdsExhausted,

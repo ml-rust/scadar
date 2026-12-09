@@ -1,4 +1,5 @@
 mod api;
+mod audit_read;
 mod bridge;
 mod build;
 mod coerce;
@@ -15,6 +16,11 @@ mod metrics;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod options;
+mod reload;
+mod reload_drivers;
+mod reload_error;
+mod reload_handoff;
+mod reload_swap;
 mod run;
 mod secrets;
 mod serve;
@@ -32,7 +38,8 @@ pub use engine_loop::CvtSnapshot;
 pub use error::HostError;
 pub use ha_state::{HaHealth, PeerHealth, PeerState};
 pub use health::{
-    CommState, DriverHealth, HealthProbe, HealthReport, OpcUaServerHealth, StorageHealth,
+    CommState, ConfigHealth, DriverHealth, HealthProbe, HealthReport, OpcUaServerHealth,
+    StorageHealth,
 };
 pub use incident_offline::export_incident_offline;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};

@@ -6,6 +6,7 @@ use scadar_store::IngestItem;
 
 use super::error::EngineError;
 use super::pair::PeerView;
+use super::reload::{ConfigEvent, ConfigSwap, ReloadOutcome};
 
 /// Condition code raised while a driver has lost communications.
 pub const SCADA_COMM_LOSS: &str = "SCADA_COMM_LOSS";
@@ -197,6 +198,10 @@ pub enum EngineInput {
     },
     /// An incident bundle was exported: seals one `incident.export` record.
     IncidentExport(super::lifecycle::IncidentExportRecord),
+    /// A configuration reload step: seals one `config.<step>` record.
+    Config(ConfigEvent),
+    /// Swap in the tables of a new configuration; answered in [`Outputs::reloads`].
+    ConfigSwap(Box<ConfigSwap>),
     /// Host clock observation.
     TimeSample(TimeSample),
     /// Current certificate validity ends.
@@ -297,4 +302,6 @@ pub struct Outputs {
     pub replies: Vec<OperatorReply>,
     /// Errors not tied to an operator reply.
     pub faults: Vec<EngineError>,
+    /// Replies to configuration swaps.
+    pub reloads: Vec<ReloadOutcome>,
 }
