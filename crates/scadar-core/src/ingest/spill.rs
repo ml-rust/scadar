@@ -8,6 +8,16 @@ pub trait CriticalSpill<T> {
     fn append(&mut self, item: &T) -> CoreResult<()>;
     /// Return a copy of the front item without removing it.
     fn peek_front(&mut self) -> CoreResult<Option<T>>;
+    /// Return copies of up to `max` front items in FIFO order without removing them.
+    ///
+    /// The default returns at most the front item; override it to let a batch claim read
+    /// deeper into the spill.
+    fn peek_front_n(&mut self, max: usize) -> CoreResult<Vec<T>> {
+        if max == 0 {
+            return Ok(Vec::new());
+        }
+        Ok(self.peek_front()?.into_iter().collect())
+    }
     /// Remove the front item after it was consumed.
     fn ack_front(&mut self) -> CoreResult<()>;
     /// Number of stored items.

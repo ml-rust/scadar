@@ -83,6 +83,10 @@ pub enum CoreError {
     #[error("critical ingest claim still open; commit or requeue it first")]
     IngestClaimOpen,
 
+    /// A spilled claim was committed out of delivery order; it stays in the spill.
+    #[error("spilled ingest claim committed out of delivery order; it stays in the spill")]
+    IngestClaimOutOfOrder,
+
     /// Configuration parse error (YAML or JSON).
     #[error("config parse error: {0}")]
     ConfigParse(String),

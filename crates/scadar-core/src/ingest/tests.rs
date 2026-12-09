@@ -7,14 +7,14 @@ use crate::alarm::AlarmPriority;
 use crate::error::{CoreError, CoreResult};
 use crate::vtq::TagId;
 
-struct VecSpill {
+pub(super) struct VecSpill {
     items: VecDeque<u32>,
     limit: usize,
     fail_peek: Rc<Cell<bool>>,
 }
 
 impl VecSpill {
-    fn new(limit: usize) -> (Self, Rc<Cell<bool>>) {
+    pub(super) fn new(limit: usize) -> (Self, Rc<Cell<bool>>) {
         let flag = Rc::new(Cell::new(false));
         let spill = Self {
             items: VecDeque::new(),
@@ -43,6 +43,15 @@ impl CriticalSpill<u32> for VecSpill {
             });
         }
         Ok(self.items.front().copied())
+    }
+
+    fn peek_front_n(&mut self, max: usize) -> CoreResult<Vec<u32>> {
+        if self.fail_peek.get() {
+            return Err(CoreError::CriticalSpillFailed {
+                reason: "peek failed".to_owned(),
+            });
+        }
+        Ok(self.items.iter().take(max).copied().collect())
     }
 
     fn ack_front(&mut self) -> CoreResult<()> {

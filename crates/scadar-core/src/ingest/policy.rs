@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
+use super::claim::ClaimRound;
 use super::degraded::{DegradedMonitor, SystemCondition};
 use super::spill::{CriticalSpill, NoSpill};
 use super::tier::IngestTier;
@@ -46,28 +47,6 @@ impl<T> std::fmt::Display for CriticalRejected<T> {
 
 impl<T: std::fmt::Debug> std::error::Error for CriticalRejected<T> {}
 
-/// Where a claimed item is held until it is settled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ClaimSource {
-    Memory,
-    Spill,
-    Telemetry,
-}
-
-/// Item handed out by [`TwoTierIngestPolicy::claim_next`], not yet settled.
-///
-/// Settle it with [`TwoTierIngestPolicy::commit_claim`] after delivery or
-/// [`TwoTierIngestPolicy::requeue_claim`] after a failed delivery.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[must_use = "settle the claim with commit_claim or requeue_claim"]
-pub struct Claim<T> {
-    /// Tier the item was queued in.
-    pub tier: IngestTier,
-    /// The claimed item.
-    pub item: T,
-    source: ClaimSource,
-}
-
 /// Runtime counters for [`TwoTierIngestPolicy`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IngestStats {
@@ -95,19 +74,19 @@ pub struct IngestStats {
 /// every new critical item is appended to it. [`Self::pop_next`] serves critical before telemetry.
 #[derive(Debug, Clone)]
 pub struct TwoTierIngestPolicy<T, S: CriticalSpill<T> = NoSpill> {
-    telemetry_cap: usize,
+    pub(super) telemetry_cap: usize,
     critical_cap: usize,
-    telemetry: BTreeMap<TagId, T>,
-    telemetry_order: VecDeque<TagId>,
-    critical: VecDeque<T>,
-    spill: S,
+    pub(super) telemetry: BTreeMap<TagId, T>,
+    pub(super) telemetry_order: VecDeque<TagId>,
+    pub(super) critical: VecDeque<T>,
+    pub(super) spill: S,
     monitor: DegradedMonitor,
     reported_degraded: bool,
-    telemetry_coalesced: u64,
-    telemetry_evicted: u64,
+    pub(super) telemetry_coalesced: u64,
+    pub(super) telemetry_evicted: u64,
     critical_spilled: u64,
     critical_spill_failed: u64,
-    claim_open: bool,
+    pub(super) claims: ClaimRound,
 }
 
 impl<T> TwoTierIngestPolicy<T, NoSpill> {
@@ -136,7 +115,7 @@ impl<T, S: CriticalSpill<T>> TwoTierIngestPolicy<T, S> {
             telemetry_evicted: 0,
             critical_spilled: 0,
             critical_spill_failed: 0,
-            claim_open: false,
+            claims: ClaimRound::default(),
         })
     }
 
@@ -198,7 +177,7 @@ impl<T, S: CriticalSpill<T>> TwoTierIngestPolicy<T, S> {
     /// Spilled items are acknowledged as they move into memory, so a crash loses them;
     /// use [`Self::claim_next`] for at-least-once delivery. Refused while a claim is open.
     pub fn pop_next(&mut self) -> CoreResult<Option<(IngestTier, T)>> {
-        if self.claim_open {
+        if self.claims.is_open() {
             return Err(CoreError::IngestClaimOpen);
         }
         if self.critical.is_empty()
@@ -220,87 +199,6 @@ impl<T, S: CriticalSpill<T>> TwoTierIngestPolicy<T, S> {
         });
         self.evaluate();
         Ok(next)
-    }
-
-    /// Claim the next item in [`Self::pop_next`] order without acknowledging the spill.
-    ///
-    /// A spilled item stays in the spill until [`Self::commit_claim`], so a crash before the
-    /// commit replays it. Memory is not refilled from the spill: once memory drains, critical
-    /// items are served from the spill front. One critical claim may be open at a time;
-    /// claiming again before settling it returns [`CoreError::IngestClaimOpen`].
-    pub fn claim_next(&mut self) -> CoreResult<Option<Claim<T>>> {
-        if self.claim_open {
-            return Err(CoreError::IngestClaimOpen);
-        }
-        if let Some(item) = self.critical.pop_front() {
-            self.claim_open = true;
-            self.evaluate();
-            return Ok(Some(Claim {
-                tier: IngestTier::Critical,
-                item,
-                source: ClaimSource::Memory,
-            }));
-        }
-        match self.spill.peek_front() {
-            Ok(Some(item)) => {
-                self.claim_open = true;
-                return Ok(Some(Claim {
-                    tier: IngestTier::Critical,
-                    item,
-                    source: ClaimSource::Spill,
-                }));
-            }
-            Ok(None) => {}
-            Err(err) => {
-                self.note_spill_failure();
-                self.evaluate();
-                return Err(err);
-            }
-        }
-        let next = self.telemetry_order.pop_front().and_then(|tag| {
-            self.telemetry.remove(&tag).map(|item| Claim {
-                tier: IngestTier::Telemetry,
-                item,
-                source: ClaimSource::Telemetry,
-            })
-        });
-        self.evaluate();
-        Ok(next)
-    }
-
-    /// Settle a delivered claim; a spilled item is acknowledged in the spill.
-    ///
-    /// On an acknowledge failure the claim is closed but the item stays at the spill front
-    /// and is claimed again, so delivery is at-least-once.
-    pub fn commit_claim(&mut self, claim: Claim<T>) -> CoreResult<()> {
-        let result = match claim.source {
-            ClaimSource::Spill => self.spill.ack_front(),
-            ClaimSource::Memory | ClaimSource::Telemetry => Ok(()),
-        };
-        if claim.source != ClaimSource::Telemetry {
-            self.claim_open = false;
-        }
-        if result.is_err() {
-            self.note_spill_failure();
-        }
-        self.evaluate();
-        result
-    }
-
-    /// Return an undelivered claim to the front of its queue.
-    ///
-    /// A memory item goes back to the memory front, which may exceed the critical capacity
-    /// by at most one. A spilled item never left the spill. Telemetry is dropped.
-    pub fn requeue_claim(&mut self, claim: Claim<T>) {
-        match claim.source {
-            ClaimSource::Memory => {
-                self.critical.push_front(claim.item);
-                self.claim_open = false;
-            }
-            ClaimSource::Spill => self.claim_open = false,
-            ClaimSource::Telemetry => {}
-        }
-        self.evaluate();
     }
 
     /// Return the edge-triggered degraded condition change since the last call.
@@ -328,12 +226,12 @@ impl<T, S: CriticalSpill<T>> TwoTierIngestPolicy<T, S> {
         }
     }
 
-    fn note_spill_failure(&mut self) {
+    pub(super) fn note_spill_failure(&mut self) {
         self.critical_spill_failed = self.critical_spill_failed.saturating_add(1);
         self.monitor.record_spill_failure();
     }
 
-    fn evaluate(&mut self) {
+    pub(super) fn evaluate(&mut self) {
         let backlog = self.critical.len().saturating_add(self.spill.len());
         self.monitor.evaluate(backlog, self.critical_cap);
     }

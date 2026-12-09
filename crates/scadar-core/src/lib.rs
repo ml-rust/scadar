@@ -53,7 +53,7 @@ pub use handover::{
 };
 pub use ingest::{
     Claim, CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction, IngestStats, IngestTier,
-    NoSpill, SCADA_STORAGE_DEGRADED, SystemCondition, TwoTierIngestPolicy,
+    MAX_CLAIM_BATCH, NoSpill, SCADA_STORAGE_DEGRADED, SystemCondition, TwoTierIngestPolicy,
 };
 pub use quality::Quality;
 pub use runtime::{
