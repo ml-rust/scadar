@@ -73,4 +73,187 @@ pub enum CoreError {
     /// Configuration parse error (YAML or JSON).
     #[error("config parse error: {0}")]
     ConfigParse(String),
+
+    /// Canonical JSON serialization error.
+    #[error("serialization error: {0}")]
+    Serialization(String),
+
+    /// SBO time-to-live must be greater than zero milliseconds.
+    #[error("invalid SBO TTL {ttl_ms} ms; must be greater than zero")]
+    InvalidSboTtl {
+        /// Configured TTL in milliseconds.
+        ttl_ms: i64,
+    },
+
+    /// An active non-expired SBO reservation already holds the target tag.
+    #[error(
+        "SBO lock already active for tag {tag_id} (command '{command_id}', expires at {expires_at_ms} ms)"
+    )]
+    SboLockActive {
+        /// Locked numeric tag identifier.
+        tag_id: u32,
+        /// Existing reservation command identifier.
+        command_id: String,
+        /// Expiration timestamp of the active lock in Unix milliseconds.
+        expires_at_ms: i64,
+    },
+
+    /// No SBO reservation exists for the target tag.
+    #[error("no active SBO reservation found for tag {tag_id}")]
+    SboNotFound {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+    },
+
+    /// Provided SBO command identifier does not match the active reservation.
+    #[error("SBO command mismatch for tag {tag_id}: expected '{expected}', found '{found}'")]
+    SboCommandMismatch {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+        /// Command identifier bound to the active reservation.
+        expected: String,
+        /// Command identifier supplied by the caller.
+        found: String,
+    },
+
+    /// SBO reservation expired before approval, operation, or cancellation.
+    #[error(
+        "SBO reservation expired for tag {tag_id} (command '{command_id}', expired at {expires_at_ms} ms, now {now_ms} ms)"
+    )]
+    SboExpired {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+        /// Reservation command identifier.
+        command_id: String,
+        /// Expiration timestamp in Unix milliseconds.
+        expires_at_ms: i64,
+        /// Current timestamp in Unix milliseconds.
+        now_ms: i64,
+    },
+
+    /// Two-person approval is required before operating this SBO reservation.
+    #[error(
+        "SBO reservation for tag {tag_id} (command '{command_id}') requires second-operator approval before operate"
+    )]
+    SboApprovalRequired {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+        /// Reservation command identifier.
+        command_id: String,
+    },
+
+    /// SBO reservation already received second-operator approval.
+    #[error(
+        "SBO reservation for tag {tag_id} (command '{command_id}') is already approved by '{approver}'"
+    )]
+    SboDuplicateApproval {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+        /// Reservation command identifier.
+        command_id: String,
+        /// Existing approver identifier.
+        approver: String,
+    },
+
+    /// Four-eyes rule forbids the requester from approving their own SBO reservation.
+    #[error(
+        "SBO four-eyes violation for tag {tag_id}: operator '{operator}' cannot approve own reservation"
+    )]
+    SboSameOperatorApproval {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+        /// Conflicting operator identifier.
+        operator: String,
+    },
+
+    /// Operate caller does not match the operator who selected the SBO reservation.
+    #[error("SBO operator mismatch for tag {tag_id}: expected '{expected}', found '{found}'")]
+    SboOperatorMismatch {
+        /// Target numeric tag identifier.
+        tag_id: u32,
+        /// Operator who created the reservation.
+        expected: String,
+        /// Operator attempting to execute the command.
+        found: String,
+    },
+
+    /// Invalid PLC watchdog configuration parameter.
+    #[error("invalid PLC watchdog config: {reason}")]
+    InvalidWatchdogConfig {
+        /// Description of the invalid configuration value.
+        reason: String,
+    },
+
+    /// Requested control mode transition is disallowed while PLC health is not Good.
+    #[error("cannot transition PLC watchdog to {target_mode} while quality is {quality}")]
+    WatchdogNotHealthy {
+        /// Requested control mode.
+        target_mode: &'static str,
+        /// Current PLC quality classification.
+        quality: &'static str,
+    },
+
+    /// Timestamp regressed relative to a previously recorded monotonic timestamp.
+    #[error("non-monotonic timestamp {found_ms} ms precedes previous timestamp {previous_ms} ms")]
+    NonMonotonicTimestamp {
+        /// Previously recorded timestamp in Unix milliseconds.
+        previous_ms: i64,
+        /// Regressive timestamp supplied in Unix milliseconds.
+        found_ms: i64,
+    },
+
+    /// Required string field was empty or whitespace-only.
+    #[error("required field '{field}' must not be empty")]
+    EmptyField {
+        /// Name of the empty field.
+        field: &'static str,
+    },
+
+    /// Time range end precedes start.
+    #[error("invalid time range: start {start_ms} ms exceeds end {end_ms} ms")]
+    InvalidTimeRange {
+        /// Range start timestamp in Unix milliseconds.
+        start_ms: i64,
+        /// Range end timestamp in Unix milliseconds.
+        end_ms: i64,
+    },
+
+    /// Shift handover identifier already exists in the logbook.
+    #[error("duplicate shift handover id '{handover_id}'")]
+    DuplicateHandoverId {
+        /// Conflicting shift handover identifier.
+        handover_id: String,
+    },
+
+    /// Shift handover identifier was not found in the logbook.
+    #[error("shift handover '{handover_id}' not found")]
+    HandoverNotFound {
+        /// Missing shift handover identifier.
+        handover_id: String,
+    },
+
+    /// Shift handover already has an incoming operator sign-off.
+    #[error("shift handover '{handover_id}' already has an incoming operator sign-off")]
+    HandoverAlreadySigned {
+        /// Shift handover identifier.
+        handover_id: String,
+    },
+
+    /// Shift handover lacks an incoming operator sign-off required for sealing.
+    #[error("shift handover '{handover_id}' requires incoming sign-off before serialization")]
+    HandoverNotSigned {
+        /// Shift handover identifier.
+        handover_id: String,
+    },
+
+    /// Outgoing and incoming handover operators must be distinct individuals.
+    #[error(
+        "shift handover '{handover_id}' incoming operator '{operator}' matches outgoing operator"
+    )]
+    SameOperatorHandover {
+        /// Shift handover identifier.
+        handover_id: String,
+        /// Conflicting operator identifier.
+        operator: String,
+    },
 }
