@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
 ### Added
 
 - `incident`: one action exports a signed incident bundle for a time window, holding the audit records and security events, configuration and catalog digests, the driver register, time sync state, and node health, and investigators can check it offline. Run `scadar incident-export` on a stopped node or call the export from the web API, then check the file with `scadar-verify`, as shown in the operations guide.
@@ -138,7 +140,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/ml-rust/scadar/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ml-rust/scadar/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ml-rust/scadar/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ml-rust/scadar/compare/v0.6.0...v0.6.1
