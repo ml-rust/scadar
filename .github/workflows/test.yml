@@ -43,6 +43,9 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Run clippy (all features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
       - name: Check no-default-features compilation
         run: cargo check --workspace --all-targets --no-default-features
 
@@ -82,6 +85,10 @@ jobs:
 
       - name: Run tests
         run: cargo nextest run --workspace --all-targets --no-fail-fast
+
+      - name: Run tests (all features)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo nextest run --workspace --all-targets --all-features --no-fail-fast
 
   # The MSRV comes from `rust-version` in Cargo.toml, so the manifest and this
   # job cannot drift apart.
