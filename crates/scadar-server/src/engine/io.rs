@@ -1,0 +1,267 @@
+use scadar_core::{
+    AlarmOutcome, AlarmPriority, AuthSession, CertEntry, IngestTier, SecurityEvent,
+    SystemCondition, TagValue, TimeSample, VtqSample,
+};
+use scadar_store::IngestItem;
+
+use super::error::EngineError;
+
+/// Condition code raised while a driver has lost communications.
+pub const SCADA_COMM_LOSS: &str = "SCADA_COMM_LOSS";
+/// Condition code raised when a control readback did not match in time.
+pub const SCADA_READBACK_MISMATCH: &str = "SCADA_READBACK_MISMATCH";
+
+/// Operator request, authorized against the carried session.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OperatorAction {
+    /// Reserve an SBO tag for a command.
+    Select {
+        /// Target tag.
+        tag_id: u32,
+        /// Command correlation id.
+        command_id: String,
+        /// Commanded value.
+        value: TagValue,
+        /// Reason code.
+        reason: String,
+    },
+    /// Second-operator approval of a four-eyes reservation.
+    Approve {
+        /// Target tag.
+        tag_id: u32,
+        /// Command correlation id.
+        command_id: String,
+    },
+    /// Execute a reserved command, or write a `single`-policy tag directly.
+    Operate {
+        /// Target tag.
+        tag_id: u32,
+        /// Command correlation id.
+        command_id: String,
+        /// Commanded value.
+        value: TagValue,
+        /// Reason code.
+        reason: String,
+    },
+    /// Cancel a reservation.
+    Cancel {
+        /// Target tag.
+        tag_id: u32,
+        /// Command correlation id.
+        command_id: String,
+        /// Reason code.
+        reason: String,
+    },
+    /// Acknowledge an alarm.
+    Ack {
+        /// Alarm tag.
+        tag_id: u32,
+    },
+    /// Shelve an alarm for a bounded time.
+    Shelve {
+        /// Alarm tag.
+        tag_id: u32,
+        /// Shelve duration in milliseconds.
+        duration_ms: i64,
+        /// Reason.
+        reason: String,
+    },
+    /// Unshelve an alarm.
+    Unshelve {
+        /// Alarm tag.
+        tag_id: u32,
+    },
+}
+
+impl OperatorAction {
+    /// True for control actions (select, approve, operate, cancel).
+    #[must_use]
+    pub const fn is_control(&self) -> bool {
+        matches!(
+            self,
+            Self::Select { .. } | Self::Approve { .. } | Self::Operate { .. } | Self::Cancel { .. }
+        )
+    }
+
+    /// Target tag.
+    #[must_use]
+    pub const fn tag_id(&self) -> u32 {
+        match self {
+            Self::Select { tag_id, .. }
+            | Self::Approve { tag_id, .. }
+            | Self::Operate { tag_id, .. }
+            | Self::Cancel { tag_id, .. }
+            | Self::Ack { tag_id }
+            | Self::Shelve { tag_id, .. }
+            | Self::Unshelve { tag_id } => *tag_id,
+        }
+    }
+
+    /// Stable action label.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Select { .. } => "select",
+            Self::Approve { .. } => "approve",
+            Self::Operate { .. } => "operate",
+            Self::Cancel { .. } => "cancel",
+            Self::Ack { .. } => "ack",
+            Self::Shelve { .. } => "shelve",
+            Self::Unshelve { .. } => "unshelve",
+        }
+    }
+}
+
+/// Operator request with the session it runs under; the updated session is replied.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OperatorCommand {
+    /// Caller correlation id echoed in the reply.
+    pub correlation_id: u64,
+    /// Authenticated session.
+    pub session: AuthSession,
+    /// Requested action.
+    pub action: OperatorAction,
+}
+
+/// One engine input, applied in order within a step.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EngineInput {
+    /// Samples polled by a driver.
+    Readings {
+        /// Driver id.
+        driver_id: String,
+        /// Samples; each tag must belong to the driver.
+        readings: Vec<VtqSample>,
+    },
+    /// A driver lost communications.
+    CommLost {
+        /// Driver id.
+        driver_id: String,
+    },
+    /// A driver regained communications.
+    CommRestored {
+        /// Driver id.
+        driver_id: String,
+    },
+    /// Outcome of a [`DriverWrite`].
+    WriteResult {
+        /// Request id of the write.
+        request_id: u64,
+        /// Whether the device accepted the write.
+        ok: bool,
+        /// Driver detail text.
+        detail: String,
+    },
+    /// Operator request.
+    Operator(OperatorCommand),
+    /// Lease heartbeat of the HA peer.
+    PeerLease {
+        /// Peer node id.
+        peer_id: String,
+        /// Peer leadership term.
+        term: u64,
+        /// Peer lease expiry in Unix milliseconds.
+        lease_expires_at_ms: i64,
+    },
+    /// Witness reachability for pair mode.
+    Witness {
+        /// Whether the witness is reachable.
+        reachable: bool,
+    },
+    /// Failed login.
+    AuthFailure {
+        /// Username tried.
+        actor: String,
+        /// Remote peer address, if any.
+        peer: Option<String>,
+    },
+    /// Successful login.
+    AuthSuccess {
+        /// Username.
+        actor: String,
+    },
+    /// Host clock observation.
+    TimeSample(TimeSample),
+    /// Current certificate validity ends.
+    Certificates(Vec<CertEntry>),
+    /// Storage condition change reported by the ingest queue.
+    Storage(SystemCondition),
+    /// Periodic housekeeping: staleness, alarm timers, SBO expiry, readback, time sync.
+    Tick,
+}
+
+/// Southbound write to dispatch after the step's `ingest` is submitted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DriverWrite {
+    /// Request id echoed in [`EngineInput::WriteResult`].
+    pub request_id: u64,
+    /// Target driver.
+    pub driver_id: String,
+    /// Target tag.
+    pub tag_id: u32,
+    /// Value to write.
+    pub value: TagValue,
+    /// Fencing term to stamp on the write.
+    pub fencing_term: u64,
+    /// Audit sequence of the sealed grant record.
+    pub grant_sequence: u64,
+}
+
+/// Edge-triggered system condition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionChange {
+    /// Condition code.
+    pub code: &'static str,
+    /// Subject, such as a driver id or tag name.
+    pub subject: String,
+    /// Annunciation priority.
+    pub priority: AlarmPriority,
+    /// True when raised, false when cleared.
+    pub active: bool,
+}
+
+/// Alarm outcome for the operator display.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Annunciation {
+    /// Core alarm outcome.
+    pub outcome: AlarmOutcome,
+    /// Configured priority of the alarm, if tag-bound.
+    pub priority: Option<AlarmPriority>,
+    /// Configured flood group, if any.
+    pub flood_group: Option<String>,
+}
+
+/// Reply to an [`OperatorCommand`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct OperatorReply {
+    /// Correlation id of the command.
+    pub correlation_id: u64,
+    /// Session after authorization; store it back.
+    pub session: AuthSession,
+    /// Outcome.
+    pub result: Result<(), EngineError>,
+}
+
+/// Everything one step produced.
+///
+/// Submit `ingest` in order (critical items with `submit_critical`, telemetry with
+/// `submit_telemetry`) before dispatching `driver_writes`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Outputs {
+    /// Historian samples and sealed audit records with their ingest tier.
+    pub ingest: Vec<(IngestTier, IngestItem)>,
+    /// Changed CVT entries.
+    pub cvt_deltas: Vec<VtqSample>,
+    /// Authorized southbound writes.
+    pub driver_writes: Vec<DriverWrite>,
+    /// SIEM events after rate limiting.
+    pub siem: Vec<SecurityEvent>,
+    /// System condition changes.
+    pub conditions: Vec<ConditionChange>,
+    /// Alarm outcomes.
+    pub annunciations: Vec<Annunciation>,
+    /// Operator replies.
+    pub replies: Vec<OperatorReply>,
+    /// Errors not tied to an operator reply.
+    pub faults: Vec<EngineError>,
+}

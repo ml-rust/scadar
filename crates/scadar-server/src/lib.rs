@@ -1,10 +1,13 @@
-//! SCADA server configuration: a versioned YAML schema that wires drivers, alarms, storage,
+//! SCADA server: a versioned YAML configuration schema that wires drivers, alarms, storage,
 //! audit signing, high availability, authentication, and security settings to a tag catalog,
-//! with all-errors cross-validation and file or environment secret sources, plus field drivers
-//! (Modbus TCP master and in-process simulator) run on one poll thread each.
+//! with all-errors cross-validation and file or environment secret sources; field drivers
+//! (Modbus TCP master and in-process simulator) run on one poll thread each; and a deterministic
+//! runtime engine turns driver, operator, and clock inputs into CVT deltas, historian samples,
+//! sealed audit records, alarm annunciations, and gated writes.
 
 mod config;
 mod driver;
+mod engine;
 
 pub use config::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DriverArea, DriverKind, DriverSpec,
@@ -18,4 +21,9 @@ pub use driver::{
     MAX_READ_GAP, ModbusTcpDriver, PlanError, PlanPoint, PointReading, PollPlan, ReadRequest,
     RunnerConfig, SimDriver, SystemClock, VirtualClock, WireWrite, WriteAck, WriteCommand,
     backoff_delay_ms, build_driver,
+};
+pub use engine::{
+    Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine, EngineError,
+    EngineInput, EngineOptions, OperatorAction, OperatorCommand, OperatorReply, Outputs,
+    SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
 };

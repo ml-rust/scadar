@@ -38,6 +38,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-server`: add `SimDriver`, an in-process driver over a register image with scripted value changes, injected poll faults, and fencing-term checks. Use it for engine and host tests without sockets.
 - `scadar-server`: add `DriverRunner`, one poll thread per driver that emits `DriverEvent` (`Readings`, `CommLost` with BadCommFailure points, `CommRestored`, `WriteResult`) on a bounded channel, applies queued writes between polls, and tracks the last good poll for `watchdog_expired`. Drop the event receiver or call `join` to stop it.
 - `scadar-server`: add `Clock`, `SystemClock`, and `VirtualClock`. Pass `VirtualClock` to `DriverRunner::spawn` for deterministic tests.
+- `scadar-server`: add `Engine`, a deterministic runtime whose `step(now_ms, inputs)` turns driver readings, comm loss and restore, write results, operator commands, HA peer leases, auth outcomes, clock samples, certificates, and storage conditions into CVT deltas, historian samples, sealed audit records, SIEM events, conditions, annunciations, and gated driver writes. Build it with `Engine::new(&loaded, AuditSetup { signer, epoch, head })` and submit each step's `ingest` before dispatching its `driver_writes`.
+- `scadar-server`: mark every tag of a driver `BadCommFailure` on `EngineInput::CommLost`, seal a `comm.lost` record, and raise `SCADA_COMM_LOSS`; `EngineInput::Tick` marks samples past `max_age_ms` stale. Send `Tick` on a fixed cadence.
+- `scadar-server`: evaluate configured `alarms` with deadband through the ISA-18.2 alarm manager and seal every outcome, acknowledge, and shelve as an `alarm.*` audit record. Route alarm actions through `OperatorAction::Ack`, `Shelve`, and `Unshelve`.
+- `scadar-server`: route control writes through SBO and `WriteAuthorizer`, seal the grant before its `DriverWrite` (which carries `grant_sequence` and `fencing_term`), seal each write result, and raise `SCADA_READBACK_MISMATCH` when the read-back value does not match in time. Report driver outcomes as `EngineInput::WriteResult`.
+- `scadar-server`: refuse every control action in shadow mode with `EngineError::ShadowMode`, sealed as `control.refused` and reported as a `WriteDenied` SIEM event. Expect refusals in `OperatorReply::result`.
+- `scadar-server`: rate-limit security events (auth failures and bursts, comm loss, time sync, clock steps, certificate expiry, write denials) through `SecurityAggregator` and seal each forwarded event. Format `Outputs::siem` with `format_rfc5424` or `format_cef`.
+- `scadar-worm`: add `ChainHead` and `seal_record` to seal records one at a time from a stored head without holding the chain in memory, and `WormError::SequenceExhausted`. Resume with `ChainHead::after` from `recover_audit_head`.
+- `scadar-core`: add `AlarmLimits` (hi, lo, deadband) with `in_alarm_region`. Pass its result to `AlarmManager::evaluate`.
+- `scadar-core`: add `ReadbackMonitor` and `ReadbackOutcome` to confirm a written value within a tolerance or report a mismatch at the deadline, with `CoreError::InvalidReadbackTolerance` and `InvalidReadbackTimeout`. Arm it after a successful write and call `tick` regularly.
+- `scadar-core`: add `TimeSyncTransition::to_security_event` and `TimeSyncState::as_str`. Forward time sync transitions to the SIEM with it.
 
 ### Changed
 

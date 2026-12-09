@@ -13,8 +13,10 @@ fieldr-core = { workspace = true }
 fieldr-modbus = { workspace = true }
 scadar-core = { workspace = true }
 scadar-store = { workspace = true }
+scadar-worm = { workspace = true }
 serde = { workspace = true }
 serde-saphyr = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true }
 

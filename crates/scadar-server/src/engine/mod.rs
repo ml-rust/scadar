@@ -1,0 +1,20 @@
+mod alarms;
+mod audit;
+mod control;
+mod error;
+mod ha;
+mod io;
+mod process;
+mod security;
+mod state;
+mod step;
+#[cfg(test)]
+mod tests;
+
+pub use audit::{AuditHead, AuditSetup};
+pub use error::EngineError;
+pub use io::{
+    Annunciation, ConditionChange, DriverWrite, EngineInput, OperatorAction, OperatorCommand,
+    OperatorReply, Outputs, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
+};
+pub use state::{Engine, EngineOptions};
