@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::alarm::AlarmPriority;
 use crate::error::{CoreError, CoreResult};
 use crate::ingest::SystemCondition;
-use crate::siem::{SecurityEvent, SecurityEventKind};
+use crate::siem::{SecurityEvent, SecurityEventKind, SecuritySeverity};
 
 /// Condition code raised while the clock is degraded.
 pub const SCADA_TIME_DEGRADED: &str = "SCADA_TIME_DEGRADED";
@@ -180,6 +180,46 @@ pub struct TimeSyncTransition {
     pub to: TimeSyncState,
     /// Time of the change in Unix milliseconds.
     pub at_ms: i64,
+}
+
+impl TimeSyncState {
+    /// Stable lowercase label.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Synced => "synced",
+            Self::Degraded => "degraded",
+            Self::Unsynced => "unsynced",
+        }
+    }
+}
+
+impl TimeSyncTransition {
+    /// Build the [`SecurityEventKind::TimeSyncDegraded`] SIEM event; recovery to Synced is
+    /// Informational, Unsynced is Error, Degraded is Warning.
+    #[must_use]
+    pub fn to_security_event(
+        &self,
+        hostname: impl Into<String>,
+        app_name: impl Into<String>,
+    ) -> SecurityEvent {
+        let severity = match self.to {
+            TimeSyncState::Synced => SecuritySeverity::Informational,
+            TimeSyncState::Degraded => SecuritySeverity::Warning,
+            TimeSyncState::Unsynced => SecuritySeverity::Error,
+        };
+        SecurityEvent::new(
+            SecurityEventKind::TimeSyncDegraded,
+            severity,
+            self.at_ms,
+            hostname,
+            app_name,
+            "timesync",
+            format!("time sync {} -> {}", self.from.as_str(), self.to.as_str()),
+        )
+        .with_detail("from", self.from.as_str())
+        .with_detail("to", self.to.as_str())
+    }
 }
 
 /// Outcome of one [`TimeSyncMonitor::observe`] or [`TimeSyncMonitor::tick`] call.

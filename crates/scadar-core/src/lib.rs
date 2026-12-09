@@ -24,9 +24,9 @@ mod write_gate;
 mod write_policy;
 
 pub use alarm::{
-    AlarmEvent, AlarmMachine, AlarmManager, AlarmOutcome, AlarmPolicy, AlarmPriority, AlarmState,
-    AlarmTransition, BypassBanner, BypassCategory, BypassEntry, BypassLimits, FloodChange,
-    FloodConfig, FloodDetector, FloodReport, FloodSuppression, MAX_CALIBRATION_MS,
+    AlarmEvent, AlarmLimits, AlarmMachine, AlarmManager, AlarmOutcome, AlarmPolicy, AlarmPriority,
+    AlarmState, AlarmTransition, BypassBanner, BypassCategory, BypassEntry, BypassLimits,
+    FloodChange, FloodConfig, FloodDetector, FloodReport, FloodSuppression, MAX_CALIBRATION_MS,
     MAX_MAINTENANCE_MS, MAX_OUT_OF_SERVICE_MS, MAX_SHELVE_MS, OosKind, QualityAlarmKind,
     RemoveFromServiceRequest, SuppressionGroup, SuppressionReason,
 };
@@ -82,5 +82,7 @@ pub use watchdog::{
     ControlMode, DEFAULT_WATCHDOG_TIMEOUT_MS, PlcHealth, PlcWatchdog, WatchdogConfig,
     WatchdogReason, WatchdogTransition,
 };
-pub use write_gate::{HaView, WriteAuthorizer, WriteContext, WriteGrant};
+pub use write_gate::{
+    HaView, ReadbackMonitor, ReadbackOutcome, WriteAuthorizer, WriteContext, WriteGrant,
+};
 pub use write_policy::WritePolicy;

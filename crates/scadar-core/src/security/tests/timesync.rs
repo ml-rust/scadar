@@ -3,7 +3,7 @@ use crate::alarm::AlarmPriority;
 use crate::error::{CoreError, CoreResult};
 use crate::security::{
     ClockStepEvent, SCADA_TIME_DEGRADED, SCADA_TIME_UNSYNCED, SourceState, TimeSample,
-    TimeSyncConfig, TimeSyncMonitor, TimeSyncState,
+    TimeSyncConfig, TimeSyncMonitor, TimeSyncState, TimeSyncTransition,
 };
 use crate::siem::{SecurityEventKind, SecuritySeverity};
 
@@ -216,4 +216,24 @@ fn config_validation() -> CoreResult<()> {
         ));
     }
     Ok(())
+}
+
+#[test]
+fn transition_maps_to_time_sync_security_event() {
+    for (to, severity) in [
+        (TimeSyncState::Synced, SecuritySeverity::Informational),
+        (TimeSyncState::Degraded, SecuritySeverity::Warning),
+        (TimeSyncState::Unsynced, SecuritySeverity::Error),
+    ] {
+        let t = TimeSyncTransition {
+            from: TimeSyncState::Degraded,
+            to,
+            at_ms: 42,
+        };
+        let ev = t.to_security_event("h", "a");
+        assert_eq!(ev.kind, SecurityEventKind::TimeSyncDegraded);
+        assert_eq!(ev.severity, severity);
+        assert_eq!(ev.timestamp_ms, 42);
+        assert_eq!(ev.details.get("to").map(String::as_str), Some(to.as_str()));
+    }
 }

@@ -566,4 +566,15 @@ pub enum CoreError {
         /// Description of the invalid configuration value.
         reason: String,
     },
+
+    /// Readback tolerance is negative or not finite.
+    #[error("readback tolerance must be finite and at least zero")]
+    InvalidReadbackTolerance,
+
+    /// Readback timeout is not positive.
+    #[error("readback timeout {timeout_ms} ms must be greater than zero")]
+    InvalidReadbackTimeout {
+        /// Rejected timeout in milliseconds.
+        timeout_ms: i64,
+    },
 }
