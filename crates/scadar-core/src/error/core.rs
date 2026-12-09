@@ -3,14 +3,6 @@ use thiserror::Error;
 /// Result alias for `scadar-core` operations.
 pub type CoreResult<T> = Result<T, CoreError>;
 
-/// Reject blank `value` with [`CoreError::EmptyField`] naming `field`.
-pub(crate) fn require_non_empty(value: &str, field: &'static str) -> CoreResult<()> {
-    if value.trim().is_empty() {
-        return Err(CoreError::EmptyField { field });
-    }
-    Ok(())
-}
-
 /// Typed errors returned by `scadar-core`.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum CoreError {
