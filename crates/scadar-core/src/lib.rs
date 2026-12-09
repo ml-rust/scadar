@@ -54,8 +54,9 @@ pub use handover::{
 };
 pub use historian_settings::HistorianSettings;
 pub use ingest::{
-    Claim, CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction, IngestStats, IngestTier,
-    MAX_CLAIM_BATCH, NoSpill, SCADA_STORAGE_DEGRADED, SystemCondition, TwoTierIngestPolicy,
+    Claim, CriticalBatch, CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction,
+    IngestStats, IngestTier, MAX_CLAIM_BATCH, NoSpill, SCADA_STORAGE_DEGRADED, SpillFlush,
+    SystemCondition, TwoTierIngestPolicy,
 };
 pub use quality::Quality;
 pub use runtime::{

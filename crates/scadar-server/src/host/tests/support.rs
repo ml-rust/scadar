@@ -77,8 +77,8 @@ pub(super) fn write_seed(path: &Path) -> Result<(), Box<dyn Error>> {
 /// Write the catalog, seed, and config into `dir` and load them. FLOW reads 0 against a
 /// low limit of 1, so every fresh engine raises (and seals) one alarm.
 ///
-/// FLOW is a compliance tag, so every poll queues one critical item, and while the spill
-/// holds items each costs an fsync; a 50 ms poll keeps that within slow CI disks.
+/// FLOW is a compliance tag, so every poll queues one critical item; while the spill holds
+/// items, each engine step that queues any costs one spill sync.
 pub(super) fn loaded(
     dir: &TempDir,
     memory_capacity: usize,
@@ -123,8 +123,8 @@ auth: {{ store_path: users }}
 
 /// System clock, 20 ms engine tick, 20 s shutdown phases, paths relative to `dir`, no HTTP.
 ///
-/// The shutdown bound is generous: with a non-empty spill every critical item costs the
-/// engine one fsync, so on slow CI disks the final step can take seconds.
+/// The shutdown bound is generous for slow CI disks: the storage drain and the final
+/// spill rewrite each sync the spill file.
 pub(super) fn options(dir: &TempDir) -> HostOptions {
     let mut options = HostOptions::new(Arc::new(SystemClock));
     options.base_dir = Some(dir.0.clone());

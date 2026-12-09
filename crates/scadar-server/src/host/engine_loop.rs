@@ -285,32 +285,47 @@ impl Loop {
         abandoned
     }
 
-    /// Queue every ingest item in order under one short lock, then wake the storage thread.
+    /// Queue the step's ingest items under one short lock, then make them durable.
+    ///
+    /// Critical items keep their order and reach the spill, when in use, with one write.
+    /// The spill sync owed under `storage.spill.sync` runs once for the whole step after
+    /// the lock is released, so the storage thread keeps draining during a slow sync; it
+    /// still completes before this returns, ahead of the step's writes and replies.
     fn submit(&mut self, ingest: Vec<(IngestTier, IngestItem)>) {
         if ingest.is_empty() {
             return;
         }
         let state = &self.w.state;
-        {
+        let mut critical = Vec::new();
+        let flush = {
             let mut queue = lock(&self.w.queue);
             for (tier, item) in ingest {
                 match (tier, item) {
                     (IngestTier::Telemetry, IngestItem::Sample(sample)) => {
                         queue.submit_telemetry(sample);
                     }
-                    (_, item) => {
-                        if queue.submit_critical(item).is_err() {
-                            add(&state.critical_rejected, 1);
-                        }
-                    }
+                    (_, item) => critical.push(item),
                 }
             }
+            let batch = queue.submit_critical_batch(critical);
+            add_usize(&state.critical_rejected, batch.rejected.len());
+            if let Some(condition) = queue.take_condition_change() {
+                self.carry.push(EngineInput::Storage(condition));
+            }
+            state.record_stats(&queue.stats());
+            batch.flush
+        };
+        let _ = self.w.wake.try_send(());
+        if let Some(flush) = flush
+            && flush.run().is_err()
+        {
+            let mut queue = lock(&self.w.queue);
+            queue.record_flush_failure();
             if let Some(condition) = queue.take_condition_change() {
                 self.carry.push(EngineInput::Storage(condition));
             }
             state.record_stats(&queue.stats());
         }
-        let _ = self.w.wake.try_send(());
     }
 
     /// Hand writes to their driver queues; a refusal is fed back as a failed write result.

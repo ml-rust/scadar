@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `storage`: during a database outage, a slow disk no longer slows the control loop or delays shutdown, and the spill file drains as soon as the database is back. Records still reach the disk before each step's control writes go out. No action needed. Rust users: `CriticalSpill` gains `append_batch` and `take_flush`, both with defaults.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

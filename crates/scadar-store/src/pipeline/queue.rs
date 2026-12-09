@@ -1,6 +1,6 @@
 use scadar_core::{
-    Claim, CoreError, CriticalRejected, CriticalSpill, IngestAction, IngestStats, IngestTier,
-    SystemCondition, TwoTierIngestPolicy,
+    Claim, CoreError, CriticalBatch, CriticalRejected, CriticalSpill, IngestAction, IngestStats,
+    IngestTier, SpillFlush, SystemCondition, TwoTierIngestPolicy,
 };
 
 use super::ingest::IngestItem;
@@ -50,7 +50,8 @@ impl Batch {
 /// storage stall never blocks producers. Only a spill append or acknowledge touches disk.
 /// To share it between a producer thread and a storage thread, wrap it in
 /// `Arc<Mutex<IngestQueue<S>>>` and hold the lock only for a single call: never across
-/// [`super::IngestSink::deliver`], and never together with another lock.
+/// [`super::IngestSink::deliver`], never across a [`SpillFlush`], and never together with
+/// another lock.
 ///
 /// Critical items keep global FIFO order across memory and spill, including items
 /// submitted while a batch is claimed. A spilled item stays in the spill until its claim is
@@ -82,6 +83,47 @@ impl<S: CriticalSpill<IngestItem>> IngestQueue<S> {
             }));
         }
         self.policy.push_critical(item)
+    }
+
+    /// Enqueue critical `items` in order with one spill write for the spilled ones.
+    ///
+    /// Samples with a non-finite value are refused and listed first in
+    /// [`CriticalBatch::rejected`]; the rest go through
+    /// [`TwoTierIngestPolicy::push_critical_batch`]. The returned flush carries the spill
+    /// sync owed for the batch and any earlier unsynced frames: run it after releasing the
+    /// queue lock and before treating the items as durable; report a failure with
+    /// [`Self::record_flush_failure`].
+    pub fn submit_critical_batch(&mut self, items: Vec<IngestItem>) -> CriticalBatch<IngestItem> {
+        let mut refused = Vec::new();
+        let mut finite = Vec::with_capacity(items.len());
+        for item in items {
+            match &item {
+                IngestItem::Sample(sample) if !sample.value.is_finite() => {
+                    let tag_id = sample.tag_id.0;
+                    refused.push(CriticalRejected {
+                        error: CoreError::NonFiniteValue { tag_id },
+                        item,
+                    });
+                }
+                _ => finite.push(item),
+            }
+        }
+        let mut batch = self.policy.push_critical_batch(finite);
+        refused.append(&mut batch.rejected);
+        batch.rejected = refused;
+        batch
+    }
+
+    /// Take the spill sync owed for frames written since the last flush, if any.
+    ///
+    /// Call it under the lock after [`Self::ack_batch`] and run the flush after unlocking.
+    pub fn take_flush(&mut self) -> Option<SpillFlush> {
+        self.policy.take_flush()
+    }
+
+    /// Record a failed flush: counts a spill failure and raises the degraded condition.
+    pub fn record_flush_failure(&mut self) {
+        self.policy.record_flush_failure();
     }
 
     /// Enqueue a telemetry sample; a pending sample of the same tag is replaced.

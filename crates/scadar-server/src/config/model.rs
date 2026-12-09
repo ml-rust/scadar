@@ -71,9 +71,9 @@ pub struct AlarmSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub enum SyncSpec {
-    /// Sync after every append.
+    /// Sync each engine step's spilled items once, before the step's writes go out.
     EveryAppend,
-    /// Sync after every N appends; N is at least one.
+    /// Sync once N items were spilled since the last sync; N is at least one.
     EveryN(u32),
 }
 

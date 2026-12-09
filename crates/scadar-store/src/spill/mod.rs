@@ -1,7 +1,10 @@
+mod batch;
 mod file;
 mod frame;
 mod rewrite;
 
+#[cfg(test)]
+mod batch_tests;
 #[cfg(test)]
 mod rewrite_tests;
 #[cfg(test)]

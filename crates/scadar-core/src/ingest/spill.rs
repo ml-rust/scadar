@@ -1,3 +1,4 @@
+use super::flush::SpillFlush;
 use crate::error::{CoreError, CoreResult};
 
 /// Durable overflow store for critical ingest items, consumed strictly in FIFO order.
@@ -6,6 +7,27 @@ use crate::error::{CoreError, CoreResult};
 pub trait CriticalSpill<T> {
     /// Append `item` at the back.
     fn append(&mut self, item: &T) -> CoreResult<()>;
+    /// Append `items` at the back in order; returns the refused items by index.
+    ///
+    /// Each refused item is skipped with its cause, as [`Self::append`] would refuse it;
+    /// the others keep their relative order. An implementor that can defer its sync
+    /// writes every accepted item with one write and leaves the sync owed by its sync
+    /// policy to [`Self::take_flush`]. The default appends one item at a time with
+    /// [`Self::append`].
+    fn append_batch(&mut self, items: &[T]) -> Vec<(usize, CoreError)> {
+        items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| self.append(item).err().map(|e| (index, e)))
+            .collect()
+    }
+    /// Take the sync owed for frames written but not yet flushed, if any.
+    ///
+    /// Run the returned [`SpillFlush`] after releasing any lock guarding the spill. The
+    /// default returns `None`: every write is already durable when it returns.
+    fn take_flush(&mut self) -> Option<SpillFlush> {
+        None
+    }
     /// Return a copy of the front item without removing it.
     fn peek_front(&mut self) -> CoreResult<Option<T>>;
     /// Return copies of up to `max` front items in FIFO order without removing them.

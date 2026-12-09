@@ -273,8 +273,8 @@ pub struct OperatorReply {
 
 /// Everything one step produced.
 ///
-/// Submit `ingest` in order (critical items with `submit_critical`, telemetry with
-/// `submit_telemetry`) before dispatching `driver_writes`.
+/// Submit `ingest` in order (critical items together with `submit_critical_batch`, then
+/// its spill flush; telemetry with `submit_telemetry`) before dispatching `driver_writes`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Outputs {
     /// Historian samples and sealed audit records with their ingest tier.

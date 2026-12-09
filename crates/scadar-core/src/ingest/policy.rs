@@ -75,16 +75,16 @@ pub struct IngestStats {
 #[derive(Debug, Clone)]
 pub struct TwoTierIngestPolicy<T, S: CriticalSpill<T> = NoSpill> {
     pub(super) telemetry_cap: usize,
-    critical_cap: usize,
+    pub(super) critical_cap: usize,
     pub(super) telemetry: BTreeMap<TagId, T>,
     pub(super) telemetry_order: VecDeque<TagId>,
     pub(super) critical: VecDeque<T>,
     pub(super) spill: S,
-    monitor: DegradedMonitor,
+    pub(super) monitor: DegradedMonitor,
     reported_degraded: bool,
     pub(super) telemetry_coalesced: u64,
     pub(super) telemetry_evicted: u64,
-    critical_spilled: u64,
+    pub(super) critical_spilled: u64,
     critical_spill_failed: u64,
     pub(super) claims: ClaimRound,
 }

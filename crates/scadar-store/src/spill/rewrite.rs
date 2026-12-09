@@ -98,6 +98,7 @@ impl<T> FileSpill<T> {
         self.len = total;
         self.appends_since_sync = 0;
         self.acks_since_sync = 0;
+        self.sync_due = false;
         sync_parent_dir(&self.config.path)
     }
 }

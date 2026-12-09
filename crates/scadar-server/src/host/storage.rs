@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use scadar_core::MAX_CLAIM_BATCH;
+use scadar_core::{MAX_CLAIM_BATCH, SpillFlush};
 use scadar_store::{AuditStore, FileSpill, HistorianStore, IngestItem, IngestQueue, IngestSink};
 
 use super::health::{AliveGuard, HealthState, add, add_usize};
@@ -47,7 +47,8 @@ impl<H: HistorianStore, A: AuditStore> StorageWorker<H, A> {
     /// Critical items still in memory after the drain are moved into the spill ahead of the
     /// spilled items, so the next start delivers them first and in order.
     ///
-    /// The queue lock is held only for one claim or one settle, never across a store write.
+    /// The queue lock is held only for one claim or one settle, never across a store write
+    /// or a spill sync.
     pub(super) fn run(mut self) -> StorageSummary {
         let state = Arc::clone(&self.state);
         let _alive = AliveGuard::new(&state.storage_alive);
@@ -82,7 +83,7 @@ impl<H: HistorianStore, A: AuditStore> StorageWorker<H, A> {
             Ok(rows) => summary.sdt_flushed = rows,
             Err(e) => summary.last_error = Some(e.to_string()),
         }
-        let stats = {
+        let flush = {
             let mut queue = lock(&self.queue);
             // Every claimed batch is settled here, so the move cannot meet an open claim.
             if queue.stats().critical_len > 0 {
@@ -91,12 +92,25 @@ impl<H: HistorianStore, A: AuditStore> StorageWorker<H, A> {
                     Err(e) => summary.last_error = Some(e.to_string()),
                 }
             }
-            queue.stats()
+            queue.take_flush()
         };
+        self.run_flush(flush);
+        let stats = lock(&self.queue).stats();
         state.record_stats(&stats);
         summary.undelivered_memory = stats.critical_len;
         summary.undelivered_spill = stats.spill_len;
         summary
+    }
+
+    /// Run an owed spill sync outside the queue lock; a failure is counted and degrades.
+    fn run_flush(&self, flush: Option<SpillFlush>) {
+        if let Some(flush) = flush
+            && flush.run().is_err()
+        {
+            let mut queue = lock(&self.queue);
+            queue.record_flush_failure();
+            self.state.record_stats(&queue.stats());
+        }
     }
 
     fn fail(&self, summary: &mut StorageSummary, error: String) -> Pump {
@@ -118,13 +132,14 @@ impl<H: HistorianStore, A: AuditStore> StorageWorker<H, A> {
         }
         let report = self.sink.deliver(&batch);
         let rest = batch.split_off(report.settled);
-        let acked = {
+        let (acked, flush) = {
             let mut queue = lock(&self.queue);
             let acked = queue.ack_batch(batch);
             queue.requeue_batch(rest);
             self.state.record_stats(&queue.stats());
-            acked
+            (acked, queue.take_flush())
         };
+        self.run_flush(flush);
         let s = &self.state;
         add_usize(&s.delivered_critical, report.delivered_critical);
         add_usize(&s.delivered_telemetry, report.delivered_telemetry);

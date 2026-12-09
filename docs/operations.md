@@ -61,7 +61,7 @@ Main sections:
 | `security` | Event aggregator, failed-login burst detector, time sync thresholds, watched certificates. |
 | `siem` | `sink`. |
 
-`storage.spill.sync` is `every_append` or `every_n(N)` with N of at least 1.
+`storage.spill.sync` is `every_append` or `every_n(N)` with N of at least 1. With `every_append`, the critical records of each engine step are written to the spill together and synced to disk once, before that step's control writes and operator replies go out. With `every_n(N)`, the sync runs once N records were written since the last one. The sync never holds up the storage thread, so the spill keeps draining on a slow disk.
 
 Fixed limits (not configurable): 64 KiB request body, 8 KiB request head, 5 s socket timeout, 10 s to receive a request, 1024 sessions, 15 s WebSocket ping.
 

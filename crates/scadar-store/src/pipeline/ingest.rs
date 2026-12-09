@@ -100,6 +100,11 @@ where
         let rest = batch.split_off(delivery.settled);
         let acked = self.queue.ack_batch(batch);
         self.queue.requeue_batch(rest);
+        if let Some(flush) = self.queue.take_flush()
+            && flush.run().is_err()
+        {
+            self.queue.record_flush_failure();
+        }
         if let Some(err) = delivery.failure {
             return Err(err);
         }

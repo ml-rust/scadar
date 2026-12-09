@@ -4,8 +4,10 @@ use std::io::{self, Seek, SeekFrom, Write};
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use scadar_core::{CoreError, CoreResult, CriticalSpill};
+use scadar_core::{CoreError, CoreResult, CriticalSpill, SpillFlush};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -15,16 +17,17 @@ use super::frame::{
 };
 use crate::error::{StoreError, StoreResult};
 
-/// Acknowledge frames written between syncs while the spill stays non-empty.
+/// Acknowledge frames written between owed syncs while the spill stays non-empty.
 const ACK_SYNC_EVERY: u32 = 64;
 
 /// When appended data frames are flushed to stable storage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SyncPolicy {
-    /// `sync_data` after every append.
+    /// Every append owes a `sync_data`; a batch append owes one for the whole batch.
     #[default]
     EveryAppend,
-    /// `sync_data` after every N appends; up to N - 1 appends can be lost on power loss.
+    /// A `sync_data` is owed once N items were appended since the last sync; up to N - 1
+    /// appended items can be lost on power loss.
     EveryN(NonZeroU32),
 }
 
@@ -60,6 +63,8 @@ pub struct SpillStats {
     pub bytes: u64,
     /// Bytes of torn tail truncated when the file was opened.
     pub recovered_truncated_bytes: u64,
+    /// Data syncs of appended and acknowledge frames run since the spill was opened.
+    pub data_syncs: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,9 +79,14 @@ pub(super) struct Entry {
 /// Data frames carry serde JSON payloads with strictly increasing sequence numbers starting
 /// at 1; ack frames remove the oldest data frame. Payloads stay on disk: only frame offsets
 /// are kept in memory. When the last item is acknowledged the file is truncated to its header
-/// and sequence numbers restart at 1. Ack frames are synced every 64 acks and when the spill
-/// empties, so after power loss a delivered item can be replayed (at-least-once). The byte
-/// budget applies to data appends; ack frames are always written so the spill can drain.
+/// and sequence numbers restart at 1. The byte budget applies to data appends; ack frames
+/// are always written so the spill can drain.
+///
+/// Writes do not sync inline, except [`CriticalSpill::append`]. Data frames owe a sync per
+/// [`SyncPolicy`], ack frames every 64 acks and when the spill empties; the owed sync is
+/// handed out by [`CriticalSpill::take_flush`] to run outside any lock guarding the spill,
+/// and one sync covers every frame written before it. After power loss a delivered item
+/// can be replayed (at-least-once).
 #[derive(Debug)]
 pub struct FileSpill<T> {
     pub(super) file: File,
@@ -87,6 +97,10 @@ pub struct FileSpill<T> {
     pub(super) appends_since_sync: u32,
     pub(super) acks_since_sync: u32,
     recovered_truncated_bytes: u64,
+    /// True while written frames await a sync owed by the sync policy.
+    pub(super) sync_due: bool,
+    /// Shared with every [`SpillFlush`] handed out, which counts its sync here.
+    pub(super) data_syncs: Arc<AtomicU64>,
     _item: PhantomData<fn() -> T>,
 }
 
@@ -210,6 +224,8 @@ impl<T> FileSpill<T> {
             appends_since_sync: 0,
             acks_since_sync: 0,
             recovered_truncated_bytes: 0,
+            sync_due: false,
+            data_syncs: Arc::new(AtomicU64::new(0)),
             _item: PhantomData,
         };
         if file_len == 0 || !check_header(&spill.file, file_len)? {
@@ -242,16 +258,19 @@ impl<T> FileSpill<T> {
             unacked: self.unacked.len(),
             bytes: self.len,
             recovered_truncated_bytes: self.recovered_truncated_bytes,
+            data_syncs: self.data_syncs.load(Ordering::Relaxed),
         }
     }
 
-    /// Flush all written frames to stable storage.
+    /// Flush all written frames to stable storage now, settling any owed sync.
     pub fn sync(&mut self) -> StoreResult<()> {
         self.file
             .sync_data()
             .map_err(|e| io_err("sync spill", &e))?;
+        self.data_syncs.fetch_add(1, Ordering::Relaxed);
         self.appends_since_sync = 0;
         self.acks_since_sync = 0;
+        self.sync_due = false;
         Ok(())
     }
 
@@ -275,14 +294,14 @@ impl<T> FileSpill<T> {
         Ok(())
     }
 
-    /// Write `bytes` at the end; on failure the file is cut back to its previous length.
-    fn write_end(&mut self, bytes: &[u8], sync: bool) -> StoreResult<()> {
+    /// Write `bytes` at the end without syncing; on failure the file is cut back to its
+    /// previous length.
+    pub(super) fn write_end(&mut self, bytes: &[u8]) -> StoreResult<()> {
         let start = self.len;
         let written = self
             .file
             .seek(SeekFrom::Start(start))
-            .and_then(|_| self.file.write_all(bytes))
-            .and_then(|()| if sync { self.file.sync_data() } else { Ok(()) });
+            .and_then(|_| self.file.write_all(bytes));
         if let Err(err) = written {
             // Best effort: a stale tail is also cut by torn-tail recovery on open.
             let _ = self.file.set_len(start);
@@ -290,40 +309,6 @@ impl<T> FileSpill<T> {
         }
         let grown = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         self.len = start.saturating_add(grown);
-        Ok(())
-    }
-
-    fn append_payload(&mut self, payload: &[u8]) -> StoreResult<()> {
-        let len = payload_len(payload)?;
-        let bytes = frame::encode(FrameKind::Data, self.next_seq, payload)
-            .map_err(|e| io_err("encode spill frame", &e))?;
-        let frame_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if self.len.saturating_add(frame_len) > self.config.max_bytes {
-            return Err(StoreError::SpillFull {
-                max_bytes: self.config.max_bytes,
-            });
-        }
-        let next_seq = self
-            .next_seq
-            .checked_add(1)
-            .ok_or_else(|| StoreError::SpillIo("spill sequence exhausted".to_owned()))?;
-        let sync = match self.config.sync {
-            SyncPolicy::EveryAppend => true,
-            SyncPolicy::EveryN(n) => self.appends_since_sync.saturating_add(1) >= n.get(),
-        };
-        let offset = self.len;
-        self.write_end(&bytes, sync)?;
-        self.appends_since_sync = if sync {
-            0
-        } else {
-            self.appends_since_sync.saturating_add(1)
-        };
-        self.unacked.push_back(Entry {
-            seq: self.next_seq,
-            offset,
-            len,
-        });
-        self.next_seq = next_seq;
         Ok(())
     }
 
@@ -358,22 +343,27 @@ impl<T> FileSpill<T> {
             return Ok(());
         };
         if self.unacked.len() == 1 {
-            self.truncate_to(HEADER_LEN)?;
+            // The truncation's sync is owed, not run: until it lands a crash replays the
+            // last item, which at-least-once delivery allows.
+            self.file
+                .set_len(HEADER_LEN)
+                .map_err(|e| io_err("truncate spill", &e))?;
+            self.len = HEADER_LEN;
             self.unacked.clear();
             self.next_seq = 1;
             self.appends_since_sync = 0;
             self.acks_since_sync = 0;
+            self.sync_due = true;
             return Ok(());
         }
         let bytes = frame::encode(FrameKind::Ack, entry.seq, &[])
             .map_err(|e| io_err("encode spill ack", &e))?;
-        let sync = self.acks_since_sync.saturating_add(1) >= ACK_SYNC_EVERY;
-        self.write_end(&bytes, sync)?;
-        self.acks_since_sync = if sync {
-            0
-        } else {
-            self.acks_since_sync.saturating_add(1)
-        };
+        self.write_end(&bytes)?;
+        self.acks_since_sync = self.acks_since_sync.saturating_add(1);
+        if self.acks_since_sync >= ACK_SYNC_EVERY {
+            self.acks_since_sync = 0;
+            self.sync_due = true;
+        }
         self.unacked.pop_front();
         Ok(())
     }
@@ -392,7 +382,7 @@ pub(super) fn payload_len(payload: &[u8]) -> StoreResult<u32> {
     Ok(len)
 }
 
-fn core_err(err: &StoreError) -> CoreError {
+pub(super) fn core_err(err: &StoreError) -> CoreError {
     CoreError::CriticalSpillFailed {
         reason: err.to_string(),
     }
@@ -411,9 +401,42 @@ fn encode_item<T: Serialize>(item: &T) -> CoreResult<Vec<u8>> {
 }
 
 impl<T: Serialize + DeserializeOwned> CriticalSpill<T> for FileSpill<T> {
+    /// Appends one item and runs any owed sync before returning.
     fn append(&mut self, item: &T) -> CoreResult<()> {
         let payload = encode_item(item)?;
-        self.append_payload(&payload).map_err(|e| core_err(&e))
+        self.append_payloads(&[payload])
+            .into_iter()
+            .next()
+            .map_or(Ok(()), |(_, e)| Err(e))?;
+        self.take_owed_flush().map_or(Ok(()), SpillFlush::run)
+    }
+
+    /// Writes every accepted item with one write; the sync is owed to
+    /// [`CriticalSpill::take_flush`].
+    fn append_batch(&mut self, items: &[T]) -> Vec<(usize, CoreError)> {
+        let mut refused = Vec::new();
+        let mut payloads = Vec::with_capacity(items.len());
+        let mut index_of = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            match encode_item(item) {
+                Ok(payload) => {
+                    payloads.push(payload);
+                    index_of.push(index);
+                }
+                Err(e) => refused.push((index, e)),
+            }
+        }
+        for (at, err) in self.append_payloads(&payloads) {
+            if let Some(&index) = index_of.get(at) {
+                refused.push((index, err));
+            }
+        }
+        refused.sort_by_key(|&(index, _)| index);
+        refused
+    }
+
+    fn take_flush(&mut self) -> Option<SpillFlush> {
+        self.take_owed_flush()
     }
 
     /// Rewrites the whole file through a synced temporary file and an atomic rename, so a

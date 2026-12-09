@@ -4,5 +4,6 @@ mod pair;
 mod pipeline;
 mod restart;
 mod sdt_flush;
+mod slow_sync;
 mod support;
 mod users;
