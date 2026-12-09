@@ -16,17 +16,21 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fieldr_modbus::{FunctionCode, MBAP_HEADER_LEN, ModbusPdu, ModbusTcpFrame};
 use scadar_core::{
-    Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TagId, TagValue, VtqSample,
-    format_rfc5424,
+    Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TAG_CATALOG_SCHEMA_VERSION,
+    TagCatalogConfig, TagDataType, TagDefinition, TagId, TagValue, VtqSample, format_rfc5424,
 };
-use scadar_hmi::{BinaryDelta, encode_batch};
+use scadar_hmi::{
+    BinaryDelta, MimicPipe, MimicPlacement, compose_isa101_mimic, encode_batch,
+    validate_svg_bindings,
+};
 use scadar_store::{
     AuditStore, ComplianceReport, ComplianceReportRequest, ContinuousTagBinding, EffluentStandard,
-    HistorianSample, HistorianStore, HistoryQuery, SdtConfig, SdtPoint, SqliteStore,
-    SwingingDoorCompressor,
+    HistorianSample, HistorianStore, HistoryQuery, LabSample, SdtConfig, SdtPoint, SqliteStore,
+    StoreError, SwingingDoorCompressor,
 };
 use scadar_worm::HashChain;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use symblr::SymbolRegistry;
 
 const DEFAULT_PLC: &str = "127.0.0.1:5020";
 const DEFAULT_UNIT_ID: u8 = 1;
@@ -34,6 +38,9 @@ const DEFAULT_POLL_MS: u64 = 1_000;
 const DEFAULT_HTTP: &str = "127.0.0.1:8080";
 const DEFAULT_DB: &str = ":memory:";
 const SIGNER_KID: &str = "shadow-node-01";
+const MAX_LAB_BODY_BYTES: usize = 65_536;
+const MAX_HTTP_HEADERS: usize = 128;
+const MAX_HEADER_LINE_BYTES: usize = 8_192;
 
 /// Static register-to-tag mapping matching `scadar-sim`.
 struct RegisterSpec {
@@ -125,8 +132,31 @@ struct SharedState {
     chain: HashChain,
     compressors: BTreeMap<TagId, SwingingDoorCompressor>,
     started_at_ms: i64,
+    earliest_lab_ms: Option<i64>,
     plc_connected: bool,
     poll_count: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct LabSampleRequest {
+    parameter: String,
+    value: f64,
+    unit: String,
+    lab_id: String,
+    operator_id: String,
+    #[serde(default)]
+    sample_collected_ts_ms: Option<i64>,
+    #[serde(default)]
+    sample_collected_ts_ns: Option<i64>,
+    #[serde(default)]
+    revision: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+struct LabSampleResponseDto {
+    status: &'static str,
+    audit_sequence: u64,
+    sample: LabSample,
 }
 
 #[derive(Debug, Serialize)]
@@ -372,15 +402,413 @@ fn parse_request_line(line: &str) -> Option<(&str, &str)> {
     Some((method, target))
 }
 
-fn handle_http_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>>, poll_ms: u64) {
+fn faceplate_for_tag(name: &str) -> Option<&'static str> {
+    match name {
+        "WWTP.INFLOW" => Some("instrument-analog"),
+        "WWTP.AERATION_DO" => Some("aeration-basin"),
+        "WWTP.BLOWER_VSD" => Some("blower-vsd"),
+        "WWTP.BLOWER_KW" => Some("power-meter"),
+        "WWTP.WET_WELL_LVL" => Some("tank-level"),
+        "WWTP.CLARIFIER_TSS" => Some("clarifier-tss"),
+        "WWTP.EFFLUENT_PH" => Some("effluent-valve"),
+        _ => None,
+    }
+}
+
+fn build_tag_catalog() -> TagCatalogConfig {
+    let tags = REGISTER_SPECS
+        .iter()
+        .map(|spec| TagDefinition {
+            id: spec.tag_id,
+            name: spec.name.to_owned(),
+            data_type: TagDataType::Float,
+            unit: Some(spec.unit.to_owned()),
+            faceplate: faceplate_for_tag(spec.name).map(str::to_owned),
+        })
+        .collect();
+    TagCatalogConfig {
+        schema_version: TAG_CATALOG_SCHEMA_VERSION,
+        tags,
+    }
+}
+
+fn build_dashboard_html() -> Result<String, String> {
+    let catalog = build_tag_catalog();
+    catalog
+        .validate()
+        .map_err(|e| format!("invalid shadow tag catalog: {e}"))?;
+
+    let registry = SymbolRegistry::with_builtin_symbols();
+    let placements = [
+        MimicPlacement {
+            symbol_id: "pid.instrument.flow_transmitter".to_owned(),
+            tag_id: "WWTP.INFLOW".to_owned(),
+            x: 40.0,
+            y: 80.0,
+            width: 56.0,
+            height: 56.0,
+            label: "Inflow FT-01".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.INFLOW").map(str::to_owned),
+        },
+        MimicPlacement {
+            symbol_id: "water.tank.storage".to_owned(),
+            tag_id: "WWTP.WET_WELL_LVL".to_owned(),
+            x: 180.0,
+            y: 76.0,
+            width: 64.0,
+            height: 64.0,
+            label: "Wet Well".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.WET_WELL_LVL").map(str::to_owned),
+        },
+        MimicPlacement {
+            symbol_id: "pid.pump.centrifugal".to_owned(),
+            tag_id: "WWTP.BLOWER_VSD".to_owned(),
+            x: 330.0,
+            y: 165.0,
+            width: 56.0,
+            height: 56.0,
+            label: "Blower VSD".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.BLOWER_VSD").map(str::to_owned),
+        },
+        MimicPlacement {
+            symbol_id: "iec.passive.resistor".to_owned(),
+            tag_id: "WWTP.BLOWER_KW".to_owned(),
+            x: 470.0,
+            y: 175.0,
+            width: 56.0,
+            height: 32.0,
+            label: "Blower Load".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.BLOWER_KW").map(str::to_owned),
+        },
+        MimicPlacement {
+            symbol_id: "water.tank.storage".to_owned(),
+            tag_id: "WWTP.AERATION_DO".to_owned(),
+            x: 420.0,
+            y: 76.0,
+            width: 64.0,
+            height: 64.0,
+            label: "Aeration DO".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.AERATION_DO").map(str::to_owned),
+        },
+        MimicPlacement {
+            symbol_id: "water.tank.storage".to_owned(),
+            tag_id: "WWTP.CLARIFIER_TSS".to_owned(),
+            x: 620.0,
+            y: 76.0,
+            width: 64.0,
+            height: 64.0,
+            label: "Clarifier TSS".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.CLARIFIER_TSS").map(str::to_owned),
+        },
+        MimicPlacement {
+            symbol_id: "pid.valve.gate".to_owned(),
+            tag_id: "WWTP.EFFLUENT_PH".to_owned(),
+            x: 800.0,
+            y: 80.0,
+            width: 56.0,
+            height: 56.0,
+            label: "Effluent pH".to_owned(),
+            faceplate: faceplate_for_tag("WWTP.EFFLUENT_PH").map(str::to_owned),
+        },
+    ];
+    let pipes = [
+        MimicPipe {
+            points: vec![(10.0, 108.0), (40.0, 108.0)],
+            label: Some("Raw Influent".to_owned()),
+            primary: true,
+        },
+        MimicPipe {
+            points: vec![(96.0, 108.0), (180.0, 108.0)],
+            label: None,
+            primary: true,
+        },
+        MimicPipe {
+            points: vec![(244.0, 108.0), (420.0, 108.0)],
+            label: None,
+            primary: true,
+        },
+        MimicPipe {
+            points: vec![(484.0, 108.0), (620.0, 108.0)],
+            label: None,
+            primary: true,
+        },
+        MimicPipe {
+            points: vec![(684.0, 108.0), (800.0, 108.0)],
+            label: None,
+            primary: true,
+        },
+        MimicPipe {
+            points: vec![(856.0, 108.0), (945.0, 108.0)],
+            label: Some("Treated Effluent".to_owned()),
+            primary: true,
+        },
+        MimicPipe {
+            points: vec![(386.0, 193.0), (452.0, 193.0), (452.0, 140.0)],
+            label: Some("Air Header".to_owned()),
+            primary: false,
+        },
+        MimicPipe {
+            points: vec![(470.0, 193.0), (386.0, 193.0)],
+            label: None,
+            primary: false,
+        },
+    ];
+
+    let mimic_svg = compose_isa101_mimic(
+        "WWTP Process Overview (ISA-101)",
+        960.0,
+        280.0,
+        &registry,
+        &placements,
+        &pipes,
+    )
+    .map_err(|e| format!("failed to compose ISA-101 mimic: {e}"))?;
+    validate_svg_bindings(&mimic_svg, &catalog)
+        .map_err(|e| format!("mimic SVG failed catalog validation: {e}"))?;
+
+    Ok(DASHBOARD_HTML.replacen("<!--MIMIC_SVG-->", &mimic_svg, 1))
+}
+
+enum LineReadError {
+    Io,
+    TooLong,
+}
+
+fn read_line_bounded(
+    reader: &mut BufReader<TcpStream>,
+    buf: &mut String,
+    max_bytes: usize,
+) -> Result<usize, LineReadError> {
+    buf.clear();
+    let limit = u64::try_from(max_bytes.saturating_add(1)).unwrap_or(u64::MAX);
+    let bytes_read = reader
+        .by_ref()
+        .take(limit)
+        .read_line(buf)
+        .map_err(|_| LineReadError::Io)?;
+    if buf.len() > max_bytes {
+        return Err(LineReadError::TooLong);
+    }
+    Ok(bytes_read)
+}
+
+fn read_content_length(
+    reader: &mut BufReader<TcpStream>,
+) -> Result<Option<usize>, (&'static str, String)> {
+    let mut content_length: Option<usize> = None;
+    let mut line = String::new();
+    for _ in 0..MAX_HTTP_HEADERS {
+        let bytes_read = match read_line_bounded(reader, &mut line, MAX_HEADER_LINE_BYTES) {
+            Ok(n) => n,
+            Err(LineReadError::Io) => {
+                return Err(("400 Bad Request", "failed to read HTTP headers".to_owned()));
+            }
+            Err(LineReadError::TooLong) => {
+                return Err(("400 Bad Request", "header line exceeds limit".to_owned()));
+            }
+        };
+        if bytes_read == 0 || line == "\r\n" || line == "\n" {
+            return Ok(content_length);
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if let Some((name, value)) = trimmed.split_once(':')
+            && name.trim().eq_ignore_ascii_case("content-length")
+        {
+            if content_length.is_some() {
+                return Err((
+                    "400 Bad Request",
+                    "duplicate Content-Length header".to_owned(),
+                ));
+            }
+            let parsed = value.trim().parse::<usize>().map_err(|_| {
+                (
+                    "400 Bad Request",
+                    "invalid Content-Length header".to_owned(),
+                )
+            })?;
+            content_length = Some(parsed);
+        }
+    }
+    Err(("400 Bad Request", "too many HTTP headers".to_owned()))
+}
+
+fn handle_post_lab(
+    stream: &mut TcpStream,
+    reader: &mut BufReader<TcpStream>,
+    content_length: Option<usize>,
+    state: &Arc<Mutex<SharedState>>,
+) {
+    let Some(len) = content_length else {
+        write_http_response(
+            stream,
+            "400 Bad Request",
+            "text/plain; charset=utf-8",
+            b"missing Content-Length header",
+            false,
+        );
+        return;
+    };
+    if len > MAX_LAB_BODY_BYTES {
+        write_http_response(
+            stream,
+            "413 Payload Too Large",
+            "text/plain; charset=utf-8",
+            b"request body exceeds 65536 bytes",
+            false,
+        );
+        return;
+    }
+    let mut body = vec![0u8; len];
+    if reader.read_exact(&mut body).is_err() {
+        write_http_response(
+            stream,
+            "400 Bad Request",
+            "text/plain; charset=utf-8",
+            b"incomplete request body",
+            false,
+        );
+        return;
+    }
+
+    let req: LabSampleRequest = match serde_json::from_slice(&body) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            let msg = format!("invalid lab sample JSON: {err}");
+            write_http_response(
+                stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                msg.as_bytes(),
+                false,
+            );
+            return;
+        }
+    };
+
+    let now = now_ms();
+    let (collected_ms, collected_ts_ns) = if let Some(ns) = req.sample_collected_ts_ns {
+        (ns.div_euclid(1_000_000), ns)
+    } else if let Some(ms) = req.sample_collected_ts_ms {
+        let Some(ns) = ms.checked_mul(1_000_000) else {
+            write_http_response(
+                stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                b"sample_collected_ts_ms overflows nanoseconds",
+                false,
+            );
+            return;
+        };
+        (ms, ns)
+    } else {
+        (now, now.saturating_mul(1_000_000))
+    };
+
+    let sample = LabSample {
+        sample_collected_ts_ns: collected_ts_ns,
+        entered_ts_ns: now.saturating_mul(1_000_000),
+        parameter: req.parameter,
+        value: req.value,
+        unit: req.unit,
+        lab_id: req.lab_id,
+        operator_id: req.operator_id,
+        revision: req.revision.unwrap_or(1),
+    };
+
+    let Ok(mut guard) = state.lock() else {
+        write_http_response(
+            stream,
+            "500 Internal Server Error",
+            "text/plain; charset=utf-8",
+            b"state lock error",
+            false,
+        );
+        return;
+    };
+
+    if let Err(err) = guard.store.record_lab_sample(&sample) {
+        let (status, msg) = match err {
+            StoreError::InvalidLabSample(reason) => ("400 Bad Request", reason),
+            StoreError::Sqlite(rusqlite::Error::SqliteFailure(sqlite_err, _))
+                if sqlite_err.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                (
+                    "409 Conflict",
+                    "duplicate lab sample parameter, collection timestamp, and revision".to_owned(),
+                )
+            }
+            other => (
+                "500 Internal Server Error",
+                format!("lab store error: {other}"),
+            ),
+        };
+        write_http_response(
+            stream,
+            status,
+            "text/plain; charset=utf-8",
+            msg.as_bytes(),
+            false,
+        );
+        return;
+    }
+
+    guard.earliest_lab_ms = Some(
+        guard
+            .earliest_lab_ms
+            .map_or(collected_ms, |prev| prev.min(collected_ms)),
+    );
+
+    let payload = serde_json::to_string(&sample).unwrap_or_default();
+    let rec = guard
+        .chain
+        .append(now, SIGNER_KID, "lab.sample.record", payload)
+        .clone();
+    if let Err(err) = guard.store.append_audit(&rec) {
+        let msg = format!("audit append error: {err}");
+        write_http_response(
+            stream,
+            "500 Internal Server Error",
+            "text/plain; charset=utf-8",
+            msg.as_bytes(),
+            false,
+        );
+        return;
+    }
+
+    let resp = LabSampleResponseDto {
+        status: "created",
+        audit_sequence: rec.sequence,
+        sample,
+    };
+    let resp_body = serde_json::to_vec(&resp).unwrap_or_default();
+    write_http_response(stream, "201 Created", "application/json", &resp_body, false);
+}
+
+fn handle_http_client(
+    mut stream: TcpStream,
+    state: Arc<Mutex<SharedState>>,
+    poll_ms: u64,
+    dashboard_html: Arc<String>,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let Ok(cloned) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(cloned);
     let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
-        return;
+    match read_line_bounded(&mut reader, &mut request_line, MAX_HEADER_LINE_BYTES) {
+        Ok(_) => {}
+        Err(LineReadError::TooLong) => {
+            write_http_response(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                b"request line exceeds limit",
+                false,
+            );
+            return;
+        }
+        Err(LineReadError::Io) => return,
     }
 
     let Some((method, target)) = parse_request_line(&request_line) else {
@@ -394,16 +822,14 @@ fn handle_http_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>>, pol
         return;
     };
 
-    // Strict read-only enforcement for Phase 0 Shadow Historian.
-    let head_only = match method {
-        "GET" => false,
-        "HEAD" => true,
-        _ => {
+    let content_length = match read_content_length(&mut reader) {
+        Ok(len) => len,
+        Err((status, msg)) => {
             write_http_response(
                 &mut stream,
-                "405 Method Not Allowed",
+                status,
                 "text/plain; charset=utf-8",
-                b"read-only shadow historian: only GET and HEAD are allowed",
+                msg.as_bytes(),
                 false,
             );
             return;
@@ -412,13 +838,52 @@ fn handle_http_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>>, pol
 
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
+    if method == "POST" {
+        if path == "/api/lab" {
+            handle_post_lab(&mut stream, &mut reader, content_length, &state);
+        } else {
+            write_http_response(
+                &mut stream,
+                "405 Method Not Allowed",
+                "text/plain; charset=utf-8",
+                b"only GET, HEAD, and POST /api/lab are allowed",
+                false,
+            );
+        }
+        return;
+    }
+
+    let head_only = match method {
+        "GET" => false,
+        "HEAD" => true,
+        _ => {
+            write_http_response(
+                &mut stream,
+                "405 Method Not Allowed",
+                "text/plain; charset=utf-8",
+                b"only GET, HEAD, and POST /api/lab are allowed",
+                false,
+            );
+            return;
+        }
+    };
+
     match path {
         "/" | "/index.html" => {
             write_http_response(
                 &mut stream,
                 "200 OK",
                 "text/html; charset=utf-8",
-                DASHBOARD_HTML.as_bytes(),
+                dashboard_html.as_bytes(),
+                head_only,
+            );
+        }
+        "/api/lab" => {
+            write_http_response(
+                &mut stream,
+                "405 Method Not Allowed",
+                "text/plain; charset=utf-8",
+                b"POST /api/lab required",
                 head_only,
             );
         }
@@ -481,11 +946,16 @@ fn handle_http_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>>, pol
             let now = now_ms();
             let result = match state.lock() {
                 Ok(guard) => {
+                    let period_start_ms = guard
+                        .earliest_lab_ms
+                        .map_or(guard.started_at_ms, |earliest| {
+                            guard.started_at_ms.min(earliest)
+                        });
                     let req = ComplianceReportRequest {
                         report_id: format!("SHADOW-{now}"),
                         facility_id: "WWTP-SHADOW-01".to_owned(),
-                        period_start_ms: guard.started_at_ms,
-                        period_end_ms: now.max(guard.started_at_ms),
+                        period_start_ms,
+                        period_end_ms: now.max(period_start_ms),
                         generated_at_ms: now,
                         as_of_entered_ts_ns: None,
                         standard: EffluentStandard::standard_a(),
@@ -563,13 +1033,19 @@ fn handle_http_client(mut stream: TcpStream, state: Arc<Mutex<SharedState>>, pol
                 return;
             }
             let sleep_dur = Duration::from_millis(poll_ms.max(250));
+            let mut frame = Vec::with_capacity(512);
             loop {
-                let payload = match state.lock() {
-                    Ok(guard) => serde_json::to_string(&build_cvt_dto(&guard)).unwrap_or_default(),
+                frame.clear();
+                frame.extend_from_slice(b"data: ");
+                let serialized = match state.lock() {
+                    Ok(guard) => serde_json::to_writer(&mut frame, &build_cvt_dto(&guard)).is_ok(),
                     Err(_) => break,
                 };
-                let frame = format!("data: {payload}\n\n");
-                if stream.write_all(frame.as_bytes()).is_err() {
+                if !serialized {
+                    frame.truncate(b"data: ".len());
+                }
+                frame.extend_from_slice(b"\n\n");
+                if stream.write_all(&frame).is_err() {
                     break;
                 }
                 thread::sleep(sleep_dur);
@@ -614,6 +1090,8 @@ fn run() -> Result<(), String> {
         .append_audit(&boot_rec)
         .map_err(|e| format!("failed to persist boot audit record: {e}"))?;
 
+    let dashboard_html = Arc::new(build_dashboard_html()?);
+
     let mut compressors = BTreeMap::new();
     for spec in &REGISTER_SPECS {
         let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
@@ -627,6 +1105,7 @@ fn run() -> Result<(), String> {
         chain,
         compressors,
         started_at_ms,
+        earliest_lab_ms: None,
         plc_connected: false,
         poll_count: 0,
     }));
@@ -701,7 +1180,8 @@ fn run() -> Result<(), String> {
             Ok(stream) => {
                 let st = Arc::clone(&state);
                 let pms = cfg.poll_ms;
-                thread::spawn(move || handle_http_client(stream, st, pms));
+                let html = Arc::clone(&dashboard_html);
+                thread::spawn(move || handle_http_client(stream, st, pms, html));
             }
             Err(e) => {
                 eprintln!("HTTP accept error: {e}");
@@ -721,7 +1201,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Zero-bundler ES2022 + Canvas 2D read-only ISA-101 muted HMI & compliance dashboard.
+/// Zero-bundler ES2022 + Canvas 2D ISA-101 muted HMI, live P&ID mimic & compliance dashboard.
 const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -737,6 +1217,12 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   .badge { display:inline-block; padding:3px 8px; border-radius:4px; font-size:0.78rem; font-weight:600; background:var(--panel); border:1px solid var(--border); }
   .ok { color:var(--ok); border-color:var(--ok); }
   .bad { color:var(--bad); border-color:var(--bad); }
+  .isa101-mimic { width:100%; max-height:280px; background:var(--panel); border:1px solid var(--border); border-radius:6px; display:block; margin-bottom:16px; }
+  .isa101-equip { transition:color 120ms ease; }
+  .state-normal { color:#8c98a6; }
+  .state-warn { color:#d29922; }
+  .state-alarm { color:#f85149; }
+  .state-bad { color:#6e7681; opacity:0.65; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:16px; }
   .card { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:12px; }
   .tag-name { font-size:0.78rem; color:var(--muted); margin-bottom:4px; }
@@ -744,18 +1230,24 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   .tag-unit { font-size:0.85rem; color:var(--muted); margin-left:4px; }
   canvas { width:100%; height:240px; background:var(--panel); border:1px solid var(--border); border-radius:6px; display:block; }
   .row { display:flex; gap:12px; flex-wrap:wrap; margin-top:16px; align-items:center; }
-  a.btn { color:var(--accent); text-decoration:none; border:1px solid var(--border); background:var(--panel); padding:6px 12px; border-radius:4px; font-size:0.85rem; }
+  a.btn, button.btn { color:var(--accent); text-decoration:none; border:1px solid var(--border); background:var(--panel); padding:6px 12px; border-radius:4px; font-size:0.85rem; cursor:pointer; }
+  .lab-panel { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:12px; margin-top:16px; }
+  .lab-panel h2 { margin:0 0 10px 0; font-size:0.95rem; font-weight:600; }
+  .lab-form { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+  .lab-field { display:flex; flex-direction:column; gap:4px; font-size:0.78rem; color:var(--muted); }
+  .lab-field input, .lab-field select { background:var(--bg); color:var(--fg); border:1px solid var(--border); border-radius:4px; padding:6px 8px; font-size:0.85rem; }
   pre { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:12px; overflow:auto; font-size:0.8rem; max-height:220px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>scadar — Phase 0 Shadow Historian (Read-Only)</h1>
+  <h1>scadar — Phase 0 Shadow Historian</h1>
   <div>
     <span id="plc-status" class="badge">PLC: connecting...</span>
     <span id="worm-status" class="badge">WORM: 0 records</span>
   </div>
 </header>
+<section id="mimic"><!--MIMIC_SVG--></section>
 <section id="cards" class="grid"></section>
 <canvas id="trend" width="960" height="240"></canvas>
 <div class="row">
@@ -764,6 +1256,37 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   <a class="btn" href="/api/cvt" target="_blank">CVT Snapshot</a>
   <span id="delta-info" class="badge">Binary deltas: waiting...</span>
 </div>
+<section class="lab-panel">
+  <h2>Manual Lab Sample Entry</h2>
+  <form id="lab-form" class="lab-form">
+    <label class="lab-field">Parameter
+      <select id="lab-param" name="parameter">
+        <option value="BOD5">BOD5</option>
+        <option value="COD">COD</option>
+        <option value="TSS">TSS</option>
+        <option value="AMMONIA_N">AMMONIA_N</option>
+        <option value="PH">PH</option>
+      </select>
+    </label>
+    <label class="lab-field">Value
+      <input id="lab-value" name="value" type="number" step="any" value="14.5" required>
+    </label>
+    <label class="lab-field">Unit
+      <input id="lab-unit" name="unit" type="text" value="mg/L" required>
+    </label>
+    <label class="lab-field">Lab ID
+      <input id="lab-id" name="lab_id" type="text" value="LAB-CERT-01" required>
+    </label>
+    <label class="lab-field">Operator
+      <input id="lab-operator" name="operator_id" type="text" value="chemist.shadow" required>
+    </label>
+    <label class="lab-field">Collected At (optional)
+      <input id="lab-collected" name="collected_at" type="datetime-local">
+    </label>
+    <button type="submit" class="btn">Record Lab Sample</button>
+    <span id="lab-status" class="badge">Ready</span>
+  </form>
+</section>
 <pre id="compliance-preview">Loading compliance summary...</pre>
 <script type="module">
 const cardsEl = document.getElementById('cards');
@@ -771,10 +1294,58 @@ const plcEl = document.getElementById('plc-status');
 const wormEl = document.getElementById('worm-status');
 const deltaEl = document.getElementById('delta-info');
 const compEl = document.getElementById('compliance-preview');
+const labForm = document.getElementById('lab-form');
+const labStatusEl = document.getElementById('lab-status');
 const canvas = document.getElementById('trend');
 const ctx = canvas.getContext('2d');
 const history = new Map();
 const colors = ['#58a6ff','#3fb950','#d29922','#bc8cff','#f778ba','#39c5cf','#ffa657'];
+const tagMeta = new Map([
+  [1, { name: 'WWTP.INFLOW', unit: 'm3/h' }],
+  [2, { name: 'WWTP.AERATION_DO', unit: 'mg/L' }],
+  [3, { name: 'WWTP.BLOWER_VSD', unit: '%' }],
+  [4, { name: 'WWTP.BLOWER_KW', unit: 'kW' }],
+  [5, { name: 'WWTP.WET_WELL_LVL', unit: 'm' }],
+  [6, { name: 'WWTP.CLARIFIER_TSS', unit: 'mg/L' }],
+  [7, { name: 'WWTP.EFFLUENT_PH', unit: 'pH' }]
+]);
+
+function qualityToStateClass(quality, tagName, value) {
+  if (quality === 'Bad' || quality === 'ConfigError' || quality === 2 || quality === 4) {
+    return 'state-bad';
+  }
+  if (quality === 'Uncertain' || quality === 1) {
+    return 'state-warn';
+  }
+  if (tagName === 'WWTP.CLARIFIER_TSS') {
+    if (value > 50.0) return 'state-alarm';
+    if (value > 40.0) return 'state-warn';
+  }
+  if (tagName === 'WWTP.EFFLUENT_PH' && (value < 6.0 || value > 9.0)) {
+    return 'state-alarm';
+  }
+  if (tagName === 'WWTP.AERATION_DO' && value < 1.0) {
+    return 'state-warn';
+  }
+  return 'state-normal';
+}
+
+function updateMimicTag(tagName, value, unit, quality) {
+  const stateClass = qualityToStateClass(quality, tagName, value);
+  const formatted = Number.isFinite(value)
+    ? (unit ? `${value.toFixed(2)} ${unit}` : value.toFixed(2))
+    : '--';
+  for (const el of document.querySelectorAll('[data-tag]')) {
+    if (el.getAttribute('data-tag') !== tagName) continue;
+    const mode = el.getAttribute('data-bind');
+    if (mode === 'text') {
+      el.textContent = formatted;
+    } else if (mode === 'state-class') {
+      el.classList.remove('state-normal', 'state-warn', 'state-alarm', 'state-bad');
+      el.classList.add(stateClass);
+    }
+  }
+}
 
 function renderCvt(snap) {
   plcEl.textContent = snap.plc_connected ? `PLC: ONLINE (polls=${snap.poll_count})` : 'PLC: OFFLINE';
@@ -783,6 +1354,8 @@ function renderCvt(snap) {
   wormEl.textContent = `WORM: ${snap.worm_records} rec | head ${head}`;
   cardsEl.innerHTML = '';
   for (const t of snap.tags) {
+    tagMeta.set(t.tag_id, { name: t.name, unit: t.unit });
+    updateMimicTag(t.name, t.value, t.unit, t.quality);
     const arr = history.get(t.tag_id) ?? [];
     arr.push(t.value);
     if (arr.length > 90) arr.shift();
@@ -827,10 +1400,18 @@ async function pollDeltas() {
     const view = new DataView(buf);
     const count = Math.floor(buf.byteLength / 13);
     deltaEl.textContent = `Binary deltas: ${count} tags (${buf.byteLength} B)`;
-    if (count > 0) {
-      const firstId = view.getUint32(0, true);
-      const firstVal = view.getFloat64(4, true);
-      deltaEl.title = `tag ${firstId} = ${firstVal.toFixed(2)}`;
+    for (let i = 0; i < count; i++) {
+      const offset = i * 13;
+      const tagId = view.getUint32(offset, true);
+      const val = view.getFloat64(offset + 4, true);
+      const quality = view.getUint8(offset + 12);
+      const meta = tagMeta.get(tagId);
+      if (meta) {
+        updateMimicTag(meta.name, val, meta.unit, quality);
+      }
+      if (i === 0) {
+        deltaEl.title = `tag ${tagId} = ${val.toFixed(2)}`;
+      }
     }
   } catch {}
 }
@@ -849,6 +1430,44 @@ async function pollCompliance() {
   } catch {}
 }
 
+labForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const collectedInput = document.getElementById('lab-collected').value;
+  const payload = {
+    parameter: document.getElementById('lab-param').value,
+    value: Number.parseFloat(document.getElementById('lab-value').value),
+    unit: document.getElementById('lab-unit').value,
+    lab_id: document.getElementById('lab-id').value,
+    operator_id: document.getElementById('lab-operator').value
+  };
+  if (collectedInput) {
+    const ms = Date.parse(collectedInput);
+    if (Number.isFinite(ms)) {
+      payload.sample_collected_ts_ms = Math.trunc(ms);
+    }
+  }
+  try {
+    const res = await fetch('/api/lab', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      const body = await res.json();
+      labStatusEl.textContent = `Saved (WORM seq ${body.audit_sequence})`;
+      labStatusEl.className = 'badge ok';
+      await pollCompliance();
+    } else {
+      const msg = await res.text();
+      labStatusEl.textContent = `Error ${res.status}: ${msg}`;
+      labStatusEl.className = 'badge bad';
+    }
+  } catch (err) {
+    labStatusEl.textContent = `Request error: ${err}`;
+    labStatusEl.className = 'badge bad';
+  }
+});
+
 const es = new EventSource('/api/stream');
 es.onmessage = (ev) => { try { renderCvt(JSON.parse(ev.data)); } catch {} };
 setInterval(pollDeltas, 2000);
@@ -863,6 +1482,47 @@ pollCompliance();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_state(started_at_ms: i64) -> Result<Arc<Mutex<SharedState>>, String> {
+        let mut store =
+            SqliteStore::open_in_memory().map_err(|e| format!("open in-memory store: {e}"))?;
+        let mut chain = HashChain::new();
+        let boot_rec = chain
+            .append(started_at_ms, SIGNER_KID, "shadow.start", "{}")
+            .clone();
+        store
+            .append_audit(&boot_rec)
+            .map_err(|e| format!("append boot audit: {e}"))?;
+        let mut compressors = BTreeMap::new();
+        for spec in &REGISTER_SPECS {
+            let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
+                .map_err(|e| format!("sdt config: {e}"))?;
+            compressors.insert(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg));
+        }
+        Ok(Arc::new(Mutex::new(SharedState {
+            cvt: Cvt::new(),
+            store,
+            chain,
+            compressors,
+            started_at_ms,
+            earliest_lab_ms: None,
+            plc_connected: false,
+            poll_count: 0,
+        })))
+    }
+
+    fn send_http(addr: std::net::SocketAddr, request: &str) -> Result<String, String> {
+        let mut stream = TcpStream::connect(addr).map_err(|e| format!("connect {addr}: {e}"))?;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|e| format!("write request: {e}"))?;
+        let mut response = String::new();
+        stream
+            .read_to_string(&mut response)
+            .map_err(|e| format!("read response: {e}"))?;
+        Ok(response)
+    }
 
     #[test]
     fn parses_shadow_cli_and_request_lines() -> Result<(), String> {
@@ -892,6 +1552,90 @@ mod tests {
             Some(("GET", "/api/cvt"))
         );
         assert_eq!(parse_query_param("tag_id=6&limit=50", "tag_id"), Some("6"));
+        Ok(())
+    }
+
+    #[test]
+    fn dashboard_html_embeds_validated_isa101_mimic() -> Result<(), String> {
+        let html = build_dashboard_html()?;
+        assert!(html.contains("class=\"isa101-mimic\""));
+        assert!(html.contains("data-tag=\"WWTP.INFLOW\""));
+        assert!(html.contains("data-bind=\"state-class\""));
+        assert!(html.contains("data-bind=\"text\""));
+        assert!(html.contains("href=\"#pid.instrument.flow_transmitter\""));
+        assert!(!html.contains("<!--MIMIC_SVG-->"));
+        Ok(())
+    }
+
+    #[test]
+    fn http_post_lab_records_backdated_sample_and_updates_compliance() -> Result<(), String> {
+        let now = now_ms();
+        let state = test_state(now)?;
+        let html = Arc::new(build_dashboard_html()?);
+        let listener =
+            TcpListener::bind("127.0.0.1:0").map_err(|e| format!("bind listener: {e}"))?;
+        let addr = listener
+            .local_addr()
+            .map_err(|e| format!("local_addr: {e}"))?;
+
+        let server_state = Arc::clone(&state);
+        let server_html = Arc::clone(&html);
+        let handle = thread::spawn(move || {
+            for _ in 0..4 {
+                if let Ok((stream, _)) = listener.accept() {
+                    handle_http_client(
+                        stream,
+                        Arc::clone(&server_state),
+                        1_000,
+                        Arc::clone(&server_html),
+                    );
+                }
+            }
+        });
+
+        let root_resp = send_http(addr, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+        assert!(root_resp.starts_with("HTTP/1.1 200 OK"));
+        assert!(root_resp.contains("class=\"isa101-mimic\""));
+
+        let too_large_req =
+            "POST /api/lab HTTP/1.1\r\nHost: localhost\r\nContent-Length: 70000\r\n\r\n{}";
+        let too_large_resp = send_http(addr, too_large_req)?;
+        assert!(too_large_resp.starts_with("HTTP/1.1 413 Payload Too Large"));
+
+        let five_days_ago_ms = now - 5 * 86_400_000;
+        let lab_json = serde_json::json!({
+            "parameter": "BOD5",
+            "value": 16.25,
+            "unit": "mg/L",
+            "lab_id": "LAB-CERT-01",
+            "operator_id": "chemist.shadow",
+            "sample_collected_ts_ms": five_days_ago_ms
+        })
+        .to_string();
+        let post_req = format!(
+            "POST /api/lab HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            lab_json.len(),
+            lab_json
+        );
+        let post_resp = send_http(addr, &post_req)?;
+        assert!(post_resp.starts_with("HTTP/1.1 201 Created"));
+        assert!(post_resp.contains("\"audit_sequence\":1"));
+
+        let comp_resp = send_http(
+            addr,
+            "GET /api/compliance HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        )?;
+        assert!(comp_resp.starts_with("HTTP/1.1 200 OK"));
+        let (_, comp_body) = comp_resp
+            .split_once("\r\n\r\n")
+            .ok_or_else(|| "missing HTTP header separator".to_owned())?;
+        let comp_json: serde_json::Value =
+            serde_json::from_str(comp_body).map_err(|e| format!("parse compliance JSON: {e}"))?;
+        assert_eq!(comp_json["provenance"]["lab_sample_count"], 1);
+        assert!(comp_body.contains("BOD5"));
+        assert!(comp_body.contains("16.25"));
+
+        let _ = handle.join();
         Ok(())
     }
 }

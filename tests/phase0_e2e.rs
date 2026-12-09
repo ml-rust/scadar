@@ -96,6 +96,9 @@ fn read_holding_registers(
     let mut mbap = [0u8; MBAP_HEADER_LEN - 1];
     stream.read_exact(&mut mbap)?;
     let length = u16::from_be_bytes([mbap[4], mbap[5]]) as usize;
+    if !(2..=260).contains(&length) {
+        return Err(format!("invalid Modbus response length {length}").into());
+    }
     let mut resp_bytes = Vec::with_capacity(6 + length);
     resp_bytes.extend_from_slice(&mbap);
     let mut tail = vec![0u8; length];
@@ -166,11 +169,14 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     for (poll_idx, regs) in [&regs_t0, &regs_t1].into_iter().enumerate() {
         let ts_ms = period_start_ms + ((poll_idx as i64) + 1) * 10_000;
         let mut batch = Vec::new();
-        for (i, &(tag_num, scale)) in scales.iter().enumerate() {
-            let val = f64::from(regs[i]) / scale;
+        for (i, (&(tag_num, scale), comp)) in scales.iter().zip(&mut compressors).enumerate() {
+            let raw = *regs
+                .get(i)
+                .ok_or_else(|| format!("missing register at index {i}"))?;
+            let val = f64::from(raw) / scale;
             let sample = VtqSample::new(TagId(tag_num), TagValue::Float(val), ts_ms, Quality::Good);
             assert!(cvt.update(sample)?);
-            if let Some(pt) = compressors[i].push(SdtPoint {
+            if let Some(pt) = comp.push(SdtPoint {
                 timestamp_ms: ts_ms,
                 value: val,
                 quality: Quality::Good,
@@ -298,10 +304,17 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     assert!(cef.starts_with("CEF:0|ml-rust|scadar|"));
     assert!(cef.contains("|WORM_SEAL|WORM Archive Seal|4|"));
 
-    // 8. Check scadar-hmi 13-byte binary delta encoding/decoding.
+    // 8. Check scadar-hmi 13-byte binary delta encoding/decoding, sprite sheet, and ISA-101 mimic.
     #[cfg(feature = "hmi")]
     {
-        use scadar_hmi::{BINARY_DELTA_LEN, BinaryDelta, decode_batch, encode_batch};
+        use scadar_core::{
+            TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition,
+        };
+        use scadar_hmi::{
+            BINARY_DELTA_LEN, BinaryDelta, MimicPipe, MimicPlacement, build_sprite_sheet,
+            compose_isa101_mimic, decode_batch, encode_batch, validate_svg_bindings,
+        };
+        use symblr::SymbolRegistry;
 
         let mut deltas = Vec::new();
         for (_, sample) in cvt.iter() {
@@ -311,6 +324,115 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
         assert_eq!(encoded.len(), 4 * BINARY_DELTA_LEN);
         let decoded = decode_batch(&encoded)?;
         assert_eq!(decoded, deltas);
+
+        let catalog = TagCatalogConfig {
+            schema_version: TAG_CATALOG_SCHEMA_VERSION,
+            tags: vec![
+                TagDefinition {
+                    id: 1,
+                    name: "WWTP.INFLOW".to_owned(),
+                    data_type: TagDataType::Float,
+                    unit: Some("m3/h".to_owned()),
+                    faceplate: Some("instrument-analog".to_owned()),
+                },
+                TagDefinition {
+                    id: 2,
+                    name: "WWTP.AERATION_DO".to_owned(),
+                    data_type: TagDataType::Float,
+                    unit: Some("mg/L".to_owned()),
+                    faceplate: Some("aeration-basin".to_owned()),
+                },
+                TagDefinition {
+                    id: 3,
+                    name: "WWTP.CLARIFIER_TSS".to_owned(),
+                    data_type: TagDataType::Float,
+                    unit: Some("mg/L".to_owned()),
+                    faceplate: Some("clarifier-tss".to_owned()),
+                },
+                TagDefinition {
+                    id: 4,
+                    name: "WWTP.EFFLUENT_PH".to_owned(),
+                    data_type: TagDataType::Float,
+                    unit: Some("pH".to_owned()),
+                    faceplate: Some("effluent-valve".to_owned()),
+                },
+            ],
+        };
+        let registry = SymbolRegistry::with_builtin_symbols();
+        let sprite_sheet = build_sprite_sheet(
+            &registry,
+            &[
+                "pid.instrument.flow_transmitter",
+                "water.tank.storage",
+                "pid.valve.gate",
+                "water.tank.storage",
+            ],
+        )?;
+        assert!(sprite_sheet.contains("id=\"pid.instrument.flow_transmitter\""));
+        assert_eq!(sprite_sheet.matches("id=\"water.tank.storage\"").count(), 1);
+
+        let placements = vec![
+            MimicPlacement {
+                symbol_id: "pid.instrument.flow_transmitter".to_owned(),
+                tag_id: "WWTP.INFLOW".to_owned(),
+                x: 40.0,
+                y: 80.0,
+                width: 56.0,
+                height: 56.0,
+                label: "Inflow".to_owned(),
+                faceplate: Some("instrument-analog".to_owned()),
+            },
+            MimicPlacement {
+                symbol_id: "water.tank.storage".to_owned(),
+                tag_id: "WWTP.AERATION_DO".to_owned(),
+                x: 180.0,
+                y: 76.0,
+                width: 64.0,
+                height: 64.0,
+                label: "Aeration".to_owned(),
+                faceplate: Some("aeration-basin".to_owned()),
+            },
+            MimicPlacement {
+                symbol_id: "water.tank.storage".to_owned(),
+                tag_id: "WWTP.CLARIFIER_TSS".to_owned(),
+                x: 340.0,
+                y: 76.0,
+                width: 64.0,
+                height: 64.0,
+                label: "Clarifier".to_owned(),
+                faceplate: Some("clarifier-tss".to_owned()),
+            },
+            MimicPlacement {
+                symbol_id: "pid.valve.gate".to_owned(),
+                tag_id: "WWTP.EFFLUENT_PH".to_owned(),
+                x: 500.0,
+                y: 80.0,
+                width: 56.0,
+                height: 56.0,
+                label: "Effluent".to_owned(),
+                faceplate: Some("effluent-valve".to_owned()),
+            },
+        ];
+        let pipes = vec![MimicPipe {
+            points: vec![
+                (96.0, 108.0),
+                (180.0, 108.0),
+                (340.0, 108.0),
+                (500.0, 108.0),
+            ],
+            label: Some("Main Train".to_owned()),
+            primary: true,
+        }];
+        let mimic_svg = compose_isa101_mimic(
+            "WWTP Phase 0 Mimic",
+            640.0,
+            240.0,
+            &registry,
+            &placements,
+            &pipes,
+        )?;
+        let svg_report = validate_svg_bindings(&mimic_svg, &catalog)?;
+        assert_eq!(svg_report.bindings.len(), 8);
     }
 
     Ok(())
