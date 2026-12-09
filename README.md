@@ -66,7 +66,7 @@ The demo simulator and the screen above model a wastewater plant. The tag, alarm
 | Need | What scadar does |
 | --- | --- |
 | Prove what happened, without trusting the server | Ed25519-signed SHA-256 hash chain over alarms, operator actions, and reports. `scadar-verify` checks an archive offline against a pinned root key. No database needed. |
-| Failover must never double-write to field devices | Lease-fenced Active-Standby with a witness. `WriteAuthorizer` rejects any write from a node holding a stale fencing term; the server wires it to field writes in v0.5. |
+| Failover must never double-write to field devices | Lease-fenced Active-Standby pair. Each node uses its own fencing terms, and the controller's fence register refuses writes from a node holding a stale term. |
 | Fewer memory-safety bugs on the attack surface | Written in Rust with `unsafe_code = "forbid"` in every scadar crate. `unwrap`, `expect`, and `panic` are denied by lint. |
 | Your data stays readable without scadar | Open YAML tag catalog, plain SQLite storage, JSON archive bundles. Apache-2.0. |
 | No Windows Server or database licences | Runs on plain Linux. Embedded SQLite historian. Offline vendored source release for air-gapped sites. |
@@ -98,7 +98,7 @@ Each version below is published on crates.io.
 | Select-before-operate gate, per-tag write policy (`single`, `sbo`, `sbo_four_eyes`), `WriteAuthorizer` | `scadar-core` | v0.2.0 |
 | PLC heartbeat watchdog, run-hour and start counters | `scadar-core` | v0.2.0 |
 | Lease-fenced Active-Standby HA state machine with witness | `scadar-core` | v0.2.0 |
-| Role-based access control (modelled on IEC 62443-4-2), break-glass, idle read-only downgrade | `scadar-core` | v0.2.0 |
+| Role-based access control designed to IEC 62443-4-2 SL-2 requirements (not certified), break-glass, idle read-only downgrade | `scadar-core` | v0.2.0 |
 | RFC 5424 syslog and CEF security events, shift handover logbook | `scadar-core` | v0.2.0 |
 | Bitemporal manual samples, sealed compliance reports (effluent standards today) | `scadar-store` | v0.2.0 |
 | Ed25519-signed records and manifests, HA epoch in every hash, root-anchored key trust store | `scadar-worm` | v0.2.0 |
@@ -109,8 +109,12 @@ Each version below is published on crates.io.
 | Argon2id password hashing with rehash on login, FIPS-approved PBKDF2 mode | `scadar-core` | v0.3.0 |
 | Security monitors: event aggregator, login failure bursts, time sync, certificate expiry | `scadar-core` | v0.4.0 |
 | At-least-once ingest pipeline, crash-safe checksummed spill file | `scadar-store` | v0.4.0 |
+| One `scadar run` server: Modbus TCP drivers, live alarms, select-before-operate writes with readback, history, audit chain | `scadar-server`, `scadar` | v0.5.0 |
+| Web API, Prometheus metrics, operator logins (`scadar add-user`), live WebSocket feed | `scadar-server` | v0.5.0 |
+| Active-standby pair with signed lease polling and per-node fencing terms | `scadar-server`, `scadar-core` | v0.5.0 |
+| `scadar-fat` runs `FAT-01`..`FAT-08` against the real binaries; [operations guide](docs/operations.md), [threat model](docs/threat-model.md), systemd unit | `scadar` | v0.5.0 |
 
-Not yet available: a single server binary, runtime wiring of command gates to field writes, protocols other than Modbus TCP, and OPC UA. `scadar-shadow` is read-only.
+Not yet available: protocols other than Modbus TCP, OPC UA, and state replication between the two nodes of a pair.
 
 ## Try It in 60 Seconds
 
@@ -173,8 +177,7 @@ Tag numbers are plans, not dates. A tag moves with its content.
 
 | Stage | Capabilities |
 | --- | --- |
-| Shipped (v0.1 to v0.4) | Everything in [What Works Today](#what-works-today). |
-| v0.5: integrated server | One `scadar` binary: drivers, alarms, historian, HMI, and control writes gated by `WriteAuthorizer`. `scadar-fat` passes against the binary. 72-hour fault-injection soak with no lost critical events. |
+| Shipped (v0.1 to v0.5) | Everything in [What Works Today](#what-works-today). |
 | v0.6: OPC UA | OPC UA server. OPC UA client as a driver. |
 | v0.7: historian queries | Aggregates, interpolation, totalizers. Cold archive in an open schema. |
 | Later | Signed incident bundle. Config reload with two-person approval and rollback. Replicated HA log over mTLS. Directory sign-in (LDAP, OIDC, MFA). Equipment templates with CSV round-trip. Built-in operator screens (ISA-101). Alarm call-out. DNP3, IEC 60870-5-104, and MQTT Sparkplug. Importers from other SCADA systems. |
@@ -185,6 +188,7 @@ Interlocks stay in the PLC at every stage.
 
 | Binary | What It Does |
 | --- | --- |
+| `scadar` | Runs a site from one YAML config (`scadar run`), checks configs (`check-config`), and creates logins (`add-user`) |
 | `scadar-shadow` | Polls Modbus TCP PLCs read-only, saves compressed history and audit logs, and serves the browser dashboard |
 | `scadar-sim` | Simulates a Modbus TCP plant PLC for demos, training, and CI tests; pick a process with `--scenario` (`wastewater`, `pump-station`, `feeder`, `tank-farm`) |
 | `scadar-fat` | Runs `FAT-01`..`FAT-08` against the real `scadar` and `scadar-sim` binaries and exports JSON (optionally signed) and Markdown sign-off reports |
@@ -196,6 +200,7 @@ Interlocks stay in the PLC at every stage.
 | Crate | Purpose |
 | --- | --- |
 | `scadar` | Facade crate (`default = ["hmi"]`), FAT/SAT suite, and all CLI binaries |
+| `scadar-server` | Server config, field drivers, deterministic runtime engine, node host, web API, and active-standby pair |
 | `scadar-worm` | Ed25519-signed SHA-256 hash chain, Merkle proofs, root-anchored key trust store, and offline archive checker |
 | `scadar-core` | Live tag table, tag catalog and classes, ISA-18.2 alarms, SBO gate, `WriteAuthorizer`, PLC watchdog, ingest policy, RBAC and Argon2id auth, security monitors, and Active-Standby HA |
 | `scadar-store` | Storage traits, WAL-mode SQLite store, Swinging Door compression, `HistorianWriter`, at-least-once `IngestPipeline`, `FileSpill`, manual samples, and sealed compliance reports |
@@ -252,6 +257,10 @@ cargo test --workspace --doc
 ```
 
 The vendored release archive builds offline: `cargo build --offline --locked --release`.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The [threat model](docs/threat-model.md) lists the controls in place and their limits.
 
 ## License
 

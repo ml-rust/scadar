@@ -18,6 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `security`: security events, including failed-login bursts, time sync loss, and certificate expiry, are rate-limited and sent to standard error or a syslog collector over UDP. Set `siem.sink` to `stderr` or `udp:host:port`.
 - `failover`: two nodes can run as an active-standby pair. Only one writes to the plant at a time, the standby keeps live values and takes over when the leader's lease runs out, and a stale node's writes are refused by the controller's fence register. Set `ha.mode: pair` with the same `peer_secret` on both nodes and give every driver a `fence_register`.
 - `simulator`: `scadar-sim` runs four plant scenarios (wastewater, pump station, electrical feeder, tank farm), accepts commands, injects faults, and can act as a fenced controller with `--fence-register N`. Run `scadar-sim --scenario pump-station --print-map` to see its registers.
+- `security`: a security policy explains how to report a vulnerability privately and how fast fixes ship. Read `SECURITY.md` before reporting an issue.
 
 ### Changed
 
