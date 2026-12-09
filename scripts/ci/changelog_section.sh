@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Extract one version's section from CHANGELOG.md.
 #
-#   scripts/ci/changelog_section.sh <version> [output]   # e.g. 0.1.0
+#   scripts/ci/changelog_section.sh <version> [output]   # e.g. 0.9.0
 
 set -euo pipefail
 
@@ -15,13 +15,17 @@ fi
 
 awk -v heading="## [$VERSION]" '
     index($0, heading) == 1 { found = 1; next }
-    found && /^## \[/ { exit }
+    found && (/^## \[/ || /^\[.*\]: http/) { exit }
     found { lines[n++] = $0 }
     END {
-        while (n > 0 && (lines[n - 1] ~ /^[[:space:]]*$/ || lines[n - 1] ~ /^-{3,}[[:space:]]*$/)) {
+        start = 0
+        while (start < n && lines[start] ~ /^[[:space:]]*$/) {
+            start++
+        }
+        while (n > start && (lines[n - 1] ~ /^[[:space:]]*$/ || lines[n - 1] ~ /^-{3,}[[:space:]]*$/)) {
             n--
         }
-        for (i = 0; i < n; i++) print lines[i]
+        for (i = start; i < n; i++) print lines[i]
     }
 ' CHANGELOG.md > "$OUTPUT"
 
