@@ -52,7 +52,7 @@ publish.workspace = true
 exclude = [".agents/", ".claude/", "resource/", ".github/", "crates/"]
 
 [dependencies]
-fieldr-modbus = "0.1.0"
+fieldr-modbus = "0.2.0"
 rusqlite = { workspace = true }
 scadar-worm = { workspace = true }
 scadar-core = { workspace = true }
