@@ -13,11 +13,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: add `CriticalSpill` and `NoSpill` so critical ingest overflows to a spill instead of being rejected. Pass a durable spill to `TwoTierIngestPolicy::with_spill`.
 - `scadar-core`: add `DegradedMonitor` and edge-triggered `SCADA_STORAGE_DEGRADED` `SystemCondition` (raise at 10% critical backlog, clear below 5%). Poll `take_condition_change` and annunciate it.
 - `scadar-store`: add `HistorianWriter` that SDT-compresses only telemetry tags and stores compliance and SOE tags raw. Route every historian write through `HistorianWriter::process`.
+- `scadar-core`: hash passwords and break-glass tokens with Argon2id by default (`PasswordHasherPolicy`, `CredentialRecord` PHC strings) and rehash legacy PBKDF2 or below-policy credentials on the next successful login. Persist the store after `authenticate_with_outcome` reports `rehashed`.
+- `scadar-core`: add FIPS mode `PasswordHasherPolicy::fips_pbkdf2` (PBKDF2-HMAC-SHA256, at least 600000 iterations); the algorithm is FIPS-approved, the implementation is not a validated module. Set `AuthConfig::hasher` to it where policy requires an approved algorithm.
 
 ### Changed
 
 - `scadar-core`: `TwoTierIngestPolicy` coalesces telemetry to the latest value per tag, evicts the oldest tag at capacity, and `pop_next` returns `CoreResult`. Replace `push` with `push_critical` and `push_telemetry`. A refused `push_critical` returns the item in `CriticalRejected`; retry or escalate it.
 - `scadar-core`: `CoreError::CriticalQueueFull` and `IngestStats::critical_rejected` are removed. Handle `CriticalRejected` (cause `CoreError::CriticalSpillFailed`) when a critical push cannot be stored.
+- `scadar-core`: `UserRecord` and `BreakGlassToken` store a `credential: CredentialRecord` instead of `salt`, hash, and `iterations`; stores written by 0.2.0 still load. Salts longer than 48 bytes return `CoreError::PasswordSaltTooLong`. Pass salts of 16 to 48 bytes.
 
 ## [0.2.0] - 2026-12-09
 

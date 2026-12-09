@@ -1,6 +1,6 @@
 use super::*;
 use crate::auth::{
-    AuthConfig, AuthSession, CredentialStore, LoginChannel, MIN_PBKDF2_ITERATIONS, Role,
+    AuthConfig, AuthSession, CredentialStore, LoginChannel, PasswordHasherPolicy, Role,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::ha::{FencingGuard, FencingToken};
@@ -12,7 +12,7 @@ use crate::write_policy::WritePolicy;
 
 fn store() -> CoreResult<CredentialStore> {
     let mut store = CredentialStore::new(AuthConfig {
-        pbkdf2_iterations: MIN_PBKDF2_ITERATIONS,
+        hasher: PasswordHasherPolicy::insecure_for_tests(),
         ..AuthConfig::default()
     })?;
     store.upsert_user(

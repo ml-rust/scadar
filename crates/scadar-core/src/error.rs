@@ -292,6 +292,22 @@ pub enum CoreError {
         found_len: usize,
     },
 
+    /// Password or break-glass salt length is above the permitted maximum.
+    #[error("invalid password salt length {found_len} bytes; maximum is {max_len} bytes")]
+    PasswordSaltTooLong {
+        /// Maximum permitted salt length in bytes.
+        max_len: usize,
+        /// Actual salt length supplied in bytes.
+        found_len: usize,
+    },
+
+    /// Stored credential is malformed, exceeds cost caps, or hashing failed.
+    #[error("credential hash error: {reason}")]
+    CredentialHash {
+        /// Failure description; never contains secret material.
+        reason: String,
+    },
+
     /// Supplied username, password, or account status failed authentication.
     #[error("invalid username or password")]
     InvalidCredentials,
