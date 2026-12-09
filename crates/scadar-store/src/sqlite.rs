@@ -340,6 +340,18 @@ impl AuditStore for SqliteStore {
         let rec = stmt.query_row([], audit_from_row).optional()?;
         Ok(rec)
     }
+
+    fn audit_by_sequence(&self, sequence: u64) -> StoreResult<Option<WormRecord>> {
+        let Ok(sequence) = i64::try_from(sequence) else {
+            return Ok(None);
+        };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {AUDIT_COLUMNS} FROM worm_audit WHERE sequence = ?1"
+        ))?;
+        Ok(stmt
+            .query_row(params![sequence], audit_from_row)
+            .optional()?)
+    }
 }
 
 #[cfg(test)]

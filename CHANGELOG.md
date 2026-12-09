@@ -15,6 +15,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: add `TimeSyncMonitor` with hysteresis, `SCADA_TIME_DEGRADED` and `SCADA_TIME_UNSYNCED` conditions, clock step detection, and a `TimeSyncConfig::ptp` preset. Feed it `TimeSample` values and call `tick` regularly to catch stale samples.
 - `scadar-core`: add `CertWatcher` that reports certificate expiry at 90, 60, 30, and 0 days once per tier and a cleared event after renewal. Pass `CertEntry` values parsed by the caller to `evaluate`.
 - `scadar-core`: add `TwoTierIngestPolicy::claim_next`, `commit_claim`, and `requeue_claim` so a spilled critical item is acknowledged only after delivery. Settle every `Claim` before claiming the next one.
+- `scadar-store`: add `FileSpill`, a checksummed append-only critical spill file with torn-tail recovery (`SpillConfig`, `SyncPolicy`, `SpillStats`). Pass it to `TwoTierIngestPolicy::with_spill` and set `max_bytes` to the disk budget.
+- `scadar-store`: add `IngestPipeline` that delivers `IngestItem` samples and sealed audit records at least once, with idempotent audit replay checked by `record_hash`. Call `pump` in the ingest loop and annunciate `PumpReport::condition_change`.
+- `scadar-store`: add `AuditStore::audit_by_sequence` as a required method. Implement it in custom `AuditStore` backends.
 
 ## [0.3.0] - 2026-12-09
 

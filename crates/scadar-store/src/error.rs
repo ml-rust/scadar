@@ -58,4 +58,40 @@ pub enum StoreError {
         /// Schema version this release reads and writes.
         expected: i64,
     },
+
+    /// Critical spill file I/O failure.
+    #[error("spill i/o error: {0}")]
+    SpillIo(String),
+
+    /// Critical spill file holds committed data that fails verification.
+    ///
+    /// Raised instead of truncating, so committed critical items are never dropped silently.
+    #[error("spill file corrupt at byte offset {offset}")]
+    SpillCorrupt {
+        /// Byte offset of the first frame that failed verification.
+        offset: u64,
+    },
+
+    /// Spill frame payload exceeds the frame size limit.
+    #[error("spill frame payload of {len} bytes exceeds the {max} byte limit")]
+    SpillFrameTooLarge {
+        /// Payload length in bytes.
+        len: u64,
+        /// Largest accepted payload length in bytes.
+        max: u64,
+    },
+
+    /// Appending would grow the spill file past its byte budget.
+    #[error("spill file would exceed its {max_bytes} byte budget")]
+    SpillFull {
+        /// Configured byte budget.
+        max_bytes: u64,
+    },
+
+    /// A stored audit record with the same sequence has a different hash.
+    #[error("audit record {sequence} already stored with a different hash")]
+    AuditConflict {
+        /// Conflicting audit sequence.
+        sequence: u64,
+    },
 }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::StoreResult;
 
 /// Persisted analog/scalar historian sample.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct HistorianSample {
     /// Numeric tag identifier.
     pub tag_id: TagId,
@@ -49,6 +49,9 @@ pub trait AuditStore {
 
     /// Return the latest stored audit record, if any.
     fn latest_audit(&self) -> StoreResult<Option<WormRecord>>;
+
+    /// Return the stored audit record with `sequence`, if any.
+    fn audit_by_sequence(&self, sequence: u64) -> StoreResult<Option<WormRecord>>;
 }
 
 /// Bitemporal manual laboratory sample separating valid time (collection) from
