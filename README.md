@@ -90,6 +90,7 @@ The demo simulator and the screen above model a wastewater plant. The tag, alarm
 - **History:** embedded SQLite historian with Swinging Door compression, raw and interval queries (average, min, max, totals, data quality) over the web API. Compliance and sequence-of-events tags are stored raw and survive storage outages through a crash-safe spill.
 - **Audit:** Ed25519-signed SHA-256 hash chain with Merkle roots, key rotation, an offline verifier, and signed incident bundles for investigators.
 - **Security:** role-based access designed to IEC 62443-4-2 SL-2 requirements (not certified), Argon2id logins, syslog and CEF security events, time-sync and certificate monitors.
+- **Change control:** `scadar config diff` reviews a new configuration; a running node stages, approves (two engineers for sensitive changes), applies and rolls back without a restart, with every step audited.
 - **High availability:** lease-fenced active-standby pair with a witness.
 - **Commissioning:** PLC simulator, FAT suite against the real binaries, shadow historian, importer and an offline vendored source release.
 
@@ -148,7 +149,7 @@ target/debug/scadar-fat run --workdir fat-work --report fat-report.json --markdo
 
 ## Roadmap
 
-Next: config reload with two-person approval, replicated HA over mTLS, directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
+Next: replicated HA over mTLS, directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
 
 Interlocks stay in the PLC.
 
