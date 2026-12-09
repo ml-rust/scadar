@@ -7,10 +7,19 @@ use scadar_store::{FileSpill, IngestItem, SpillConfig};
 use scadar_worm::{ChainHead, Ed25519SoftwareSigner};
 
 use super::support::{
-    KID, SEED, TempDir, TestResult, loaded, options, sim_host, stored_chain, wait_for,
+    KID, SEED, TempDir, TestResult, loaded, options, sim_host, sim_host_with, stored_chain,
+    wait_for,
 };
 use crate::engine::{SERVER_START, SERVER_STOP};
-use crate::host::Host;
+use crate::host::{Host, HostReport};
+
+/// Clean stop with nothing left in memory or the spill.
+fn assert_drained(report: &HostReport) -> TestResult {
+    assert!(report.clean(), "{report:?}");
+    let storage = report.storage.as_ref().ok_or("storage did not stop")?;
+    assert_eq!(storage.undelivered_spill, 0, "{storage:?}");
+    Ok(())
+}
 
 #[test]
 fn restart_continues_chain_from_store() -> TestResult {
@@ -18,11 +27,13 @@ fn restart_continues_chain_from_store() -> TestResult {
     let loaded = loaded(&dir, 64)?;
     let ok = Arc::new(AtomicBool::new(false));
     let first = sim_host(&dir, &loaded, &ok)?;
+    // FLOW is critical and changes every poll, so the queue is rarely empty while running;
+    // shutdown drains it, and the stored chain must then hold every sealed record.
     wait_for(&first, "first run audit records", |h| {
-        h.audit_next_sequence >= 2 && h.storage.queue_critical == 0
+        h.audit_next_sequence >= 2
     })?;
     let report = first.shutdown();
-    assert!(report.clean(), "{report:?}");
+    assert_drained(&report)?;
     let first_next = report
         .engine
         .ok_or("engine did not stop")?
@@ -33,10 +44,10 @@ fn restart_continues_chain_from_store() -> TestResult {
     assert!(second.health().audit_next_sequence >= first_next);
     let target = first_next.saturating_add(2);
     wait_for(&second, "second run audit records", |h| {
-        h.audit_next_sequence >= target && h.storage.queue_critical == 0
+        h.audit_next_sequence >= target
     })?;
     let report = second.shutdown();
-    assert!(report.clean(), "{report:?}");
+    assert_drained(&report)?;
     let next = report
         .engine
         .ok_or("engine did not stop")?
@@ -61,11 +72,13 @@ fn restart_recovers_head_from_spill() -> TestResult {
     }
     let host = Host::build(loaded, options(&dir))?;
     assert!(host.health().audit_next_sequence >= 3);
+    // New critical items queue behind the spill while it is non-empty, so the first three
+    // deliveries are the spilled records; shutdown then drains the rest of the spill.
     wait_for(&host, "spill replayed", |h| {
-        h.storage.spill_items == 0 && h.storage.delivered_critical >= 3
+        h.storage.delivered_critical >= 3
     })?;
     let report = host.shutdown();
-    assert!(report.clean(), "{report:?}");
+    assert_drained(&report)?;
     let next = report
         .engine
         .ok_or("engine did not stop")?
@@ -81,7 +94,10 @@ fn store_down_through_shutdown_loses_nothing_and_keeps_order() -> TestResult {
     let dir = TempDir::new("down-at-stop")?;
     let loaded = loaded(&dir, 4)?;
     let fail = Arc::new(AtomicBool::new(false));
-    let first = sim_host(&dir, &loaded, &fail)?;
+    // The store stays down, so the first stop's drain always runs out its bound; keep it short.
+    let mut short = options(&dir);
+    short.shutdown_timeout_ms = 5_000;
+    let first = sim_host_with(&dir, &loaded, &fail, short)?;
     // Fail the store after startup recovery, and keep it down through shutdown.
     fail.store(true, Ordering::Release);
     wait_for(&first, "memory full and spill in use", |h| {
@@ -102,13 +118,12 @@ fn store_down_through_shutdown_loses_nothing_and_keeps_order() -> TestResult {
     let second = sim_host(&dir, &loaded, &fail)?;
     assert!(second.health().audit_next_sequence >= first_next);
     let target = first_next.saturating_add(2);
+    let spilled = u64::try_from(storage.undelivered_spill)?;
     wait_for(&second, "spill replayed after restart", |h| {
-        h.audit_next_sequence >= target
-            && h.storage.spill_items == 0
-            && h.storage.queue_critical == 0
+        h.audit_next_sequence >= target && h.storage.delivered_critical >= spilled
     })?;
     let report = second.shutdown();
-    assert!(report.clean(), "{report:?}");
+    assert_drained(&report)?;
     let next = report
         .engine
         .ok_or("engine did not stop")?

@@ -76,6 +76,9 @@ pub(super) fn write_seed(path: &Path) -> Result<(), Box<dyn Error>> {
 
 /// Write the catalog, seed, and config into `dir` and load them. FLOW reads 0 against a
 /// low limit of 1, so every fresh engine raises (and seals) one alarm.
+///
+/// FLOW is a compliance tag, so every poll queues one critical item, and while the spill
+/// holds items each costs an fsync; a 50 ms poll keeps that within slow CI disks.
 pub(super) fn loaded(
     dir: &TempDir,
     memory_capacity: usize,
@@ -96,7 +99,7 @@ drivers:
     kind: sim
     endpoint: x
     unit_id: 1
-    poll_ms: 20
+    poll_ms: 50
     timeout_ms: 100
     watchdog_timeout_ms: 1000
     points:
@@ -118,24 +121,27 @@ auth: {{ store_path: users }}
     Ok(load(&path)?)
 }
 
-/// System clock, 20 ms engine tick, 5 s shutdown phases, paths relative to `dir`, no HTTP.
+/// System clock, 20 ms engine tick, 20 s shutdown phases, paths relative to `dir`, no HTTP.
+///
+/// The shutdown bound is generous: with a non-empty spill every critical item costs the
+/// engine one fsync, so on slow CI disks the final step can take seconds.
 pub(super) fn options(dir: &TempDir) -> HostOptions {
     let mut options = HostOptions::new(Arc::new(SystemClock));
     options.base_dir = Some(dir.0.clone());
     options.tick_ms = Some(20);
-    options.shutdown_timeout_ms = 5_000;
+    options.shutdown_timeout_ms = 20_000;
     options.serve_http = false;
     options
 }
 
-/// Poll host health until `pred` holds; fails after 10 s.
+/// Poll host health until `pred` holds; fails after 20 s, so slow-fsync CI disks get time.
 pub(super) fn wait_for(
     host: &Host,
     what: &str,
     pred: impl Fn(&HealthReport) -> bool,
 ) -> Result<HealthReport, Box<dyn Error>> {
     let deadline = Instant::now()
-        .checked_add(Duration::from_secs(10))
+        .checked_add(Duration::from_secs(20))
         .ok_or("deadline overflow")?;
     loop {
         let report = host.health();
@@ -233,6 +239,16 @@ pub(super) fn sim_host(
     loaded: &LoadedConfig,
     fail: &Arc<AtomicBool>,
 ) -> Result<Host, Box<dyn Error>> {
+    sim_host_with(dir, loaded, fail, options(dir))
+}
+
+/// [`sim_host`] with caller-chosen options.
+pub(super) fn sim_host_with(
+    dir: &TempDir,
+    loaded: &LoadedConfig,
+    fail: &Arc<AtomicBool>,
+    options: HostOptions,
+) -> Result<Host, Box<dyn Error>> {
     let spec = loaded
         .config
         .drivers
@@ -249,7 +265,7 @@ pub(super) fn sim_host(
     };
     Ok(Host::assemble(
         loaded,
-        options(dir),
+        options,
         store()?,
         store()?,
         vec![Box::new(sim)],

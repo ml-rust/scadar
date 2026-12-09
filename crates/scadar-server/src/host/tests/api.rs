@@ -45,12 +45,12 @@ fn deadline(secs: u64) -> Result<Instant, Box<dyn Error>> {
         .ok_or("deadline overflow")?)
 }
 
-/// Repeat `f` every 20 ms until it returns `Some`, for at most 10 s.
+/// Repeat `f` every 20 ms until it returns `Some`, for at most 20 s.
 fn eventually<T>(
     what: &str,
     mut f: impl FnMut() -> Result<Option<T>, Box<dyn Error>>,
 ) -> Result<T, Box<dyn Error>> {
-    let end = deadline(10)?;
+    let end = deadline(20)?;
     loop {
         if let Some(v) = f()? {
             return Ok(v);
@@ -121,7 +121,10 @@ fn await_close(ws: &mut TcpStream) -> TestResult {
 fn http_api_serves_probes_login_cvt_control_ws_and_audit() -> TestResult {
     let dir = TempDir::new("api")?;
     let (host, addr) = start(&dir)?;
-    assert_eq!(request(addr, "GET", "/healthz", None, None)?.status, 200);
+    // Liveness tracks the engine thread, which may not have run yet right after start.
+    eventually("healthz 200", || {
+        Ok((request(addr, "GET", "/healthz", None, None)?.status == 200).then_some(()))
+    })?;
     eventually("readyz 200", || {
         Ok((request(addr, "GET", "/readyz", None, None)?.status == 200).then_some(()))
     })?;
@@ -176,9 +179,11 @@ fn http_api_serves_probes_login_cvt_control_ws_and_audit() -> TestResult {
     let viewer = request(addr, "GET", "/api/audit?from=0&limit=5", Some(&token), None)?;
     assert_eq!(viewer.status, 403);
     let auditor = token_of(&login(addr, "aud", "aud-pass-1")?)?;
-    // The first records reach the store asynchronously; wait until five are stored.
-    wait_for(&host, "five audit records stored", |h| {
-        h.audit_next_sequence >= 5 && h.storage.queue_critical == 0 && h.storage.spill_items == 0
+    // The first records reach the store asynchronously; wait until five are stored. FLOW is
+    // critical and changes every poll, so the queue itself is rarely empty while running.
+    eventually("five audit records stored", || {
+        let stored = stored_chain(&dir.db()).map(|c| c.len()).unwrap_or_default();
+        Ok((stored >= 5).then_some(()))
     })?;
     let export = request(
         addr,

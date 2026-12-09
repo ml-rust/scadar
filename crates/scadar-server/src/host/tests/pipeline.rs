@@ -51,7 +51,7 @@ fn comm_loss_is_audited_in_one_chain() -> TestResult {
     let loaded = loaded(&dir, 64)?;
     let host = sim_host(&dir, &loaded, &Arc::new(AtomicBool::new(false)))?;
     // Wait for the stored chain itself: drivers report Up before the scripted loss too.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let stored = stored_chain(&dir.db()).unwrap_or_default();
         if stored.iter().any(|r| r.event_type == "comm.restored") {
@@ -62,11 +62,15 @@ fn comm_loss_is_audited_in_one_chain() -> TestResult {
         }
         thread::sleep(Duration::from_millis(20));
     }
+    // FLOW is critical and changes every poll, so the queue is rarely empty while running;
+    // shutdown drains it, and the stored chain must then hold every sealed record.
     wait_for(&host, "comm restored", |h| {
-        h.storage.queue_critical == 0 && h.drivers.iter().all(|d| d.comm == CommState::Up)
+        h.drivers.iter().all(|d| d.comm == CommState::Up)
     })?;
     let report = host.shutdown();
     assert!(report.clean(), "{report:?}");
+    let storage = report.storage.as_ref().ok_or("storage did not stop")?;
+    assert_eq!(storage.undelivered_spill, 0, "{storage:?}");
     let next = report
         .engine
         .ok_or("engine did not stop")?
@@ -86,16 +90,33 @@ fn storage_failure_does_not_stall_engine() -> TestResult {
     let host = sim_host(&dir, &loaded, &fail)?;
     fail.store(true, Ordering::Release);
     let start = host.health().ticks;
-    let failing = wait_for(&host, "ticks while storage fails", |h| {
-        h.ticks >= start.saturating_add(10) && h.storage.store_failures > 0 && !h.storage.store_ok
+    let failing = wait_for(&host, "ticks and a held backlog while storage fails", |h| {
+        h.ticks >= start.saturating_add(10)
+            && h.storage.store_failures > 0
+            && !h.storage.store_ok
+            && h.storage
+                .queue_critical
+                .saturating_add(h.storage.spill_items)
+                > 0
     })?;
-    assert!(failing.storage.queue_critical + failing.storage.spill_items > 0);
+    let held = failing
+        .storage
+        .queue_critical
+        .saturating_add(failing.storage.spill_items);
+    let target = failing
+        .storage
+        .delivered_critical
+        .saturating_add(u64::try_from(held)?);
     fail.store(false, Ordering::Release);
-    wait_for(&host, "queue drained after recovery", |h| {
-        h.storage.store_ok && h.storage.queue_critical == 0 && h.storage.spill_items == 0
+    // New critical items keep arriving every poll, so wait for the held backlog to be
+    // delivered (FIFO) rather than for an empty queue; shutdown then drains the rest.
+    wait_for(&host, "held backlog delivered after recovery", |h| {
+        h.storage.store_ok && h.storage.delivered_critical >= target
     })?;
     let report = host.shutdown();
     assert!(report.clean(), "{report:?}");
+    let storage = report.storage.as_ref().ok_or("storage did not stop")?;
+    assert_eq!(storage.undelivered_spill, 0, "{storage:?}");
     let next = report
         .engine
         .ok_or("engine did not stop")?
