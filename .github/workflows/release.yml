@@ -25,7 +25,7 @@ on:
         default: true
 
 concurrency:
-  group: release
+  group: release-${{ inputs.tag }}
   cancel-in-progress: false
 
 permissions:
@@ -35,7 +35,35 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Confirms `Release Prepare` passed for the exact commit the tag points to.
+  prepared:
+    name: Check Release Prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Require a successful Release Prepare run for the tag commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          OK=$(gh run list --workflow release-prepare.yml --commit "$SHA" --json conclusion,status \
+            --jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length')
+          if [[ "$OK" -lt 1 ]]; then
+            echo "::error::No successful Release Prepare run for $TAG ($SHA). Push the tag and wait for Release Prepare to pass, then dispatch again."
+            exit 1
+          fi
+          echo "Release Prepare passed for $TAG ($SHA)"
+
   validate-version:
+    needs: prepared
     uses: ./.github/workflows/release-validate.yml
     with:
       ref: ${{ inputs.tag }}
@@ -44,7 +72,7 @@ jobs:
   # wait for it, so a tree that fails offline never ships.
   vendor-gate:
     name: Vendor Gate
-    needs: validate-version
+    needs: [prepared, validate-version]
     uses: ./.github/workflows/release-vendor.yml
     with:
       ref: ${{ inputs.tag }}
@@ -53,7 +81,7 @@ jobs:
 
   publish-crate:
     name: Publish workspace to crates.io
-    needs: [validate-version, vendor-gate]
+    needs: [prepared, validate-version, vendor-gate]
     if: inputs.publish_crate
     runs-on: ubuntu-latest
     environment: crates-io
@@ -116,7 +144,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [validate-version, vendor-gate]
+    needs: [prepared, validate-version, vendor-gate]
     if: inputs.github_release
     runs-on: ubuntu-latest
     permissions:
@@ -150,7 +178,7 @@ jobs:
   # to the release created above.
   vendor-upload:
     name: Upload vendored archive
-    needs: [validate-version, github-release]
+    needs: [prepared, validate-version, github-release]
     permissions:
       contents: write
     uses: ./.github/workflows/release-vendor.yml

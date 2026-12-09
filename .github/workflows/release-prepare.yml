@@ -48,7 +48,6 @@ jobs:
       - name: Write summary
         env:
           VERSION: ${{ needs.validate-version.outputs.version }}
-          REPO: ${{ github.repository }}
         run: |
           {
             echo "## Prepared v${VERSION}"
@@ -57,6 +56,6 @@ jobs:
             echo "Publish with:"
             echo
             echo '```sh'
-            echo "gh workflow run release.yml -R ${REPO} -f tag=v${VERSION}"
+            echo "gh workflow run release.yml --ref v${VERSION} -f tag=v${VERSION}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
