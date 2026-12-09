@@ -176,6 +176,10 @@ fn http_api_serves_probes_login_cvt_control_ws_and_audit() -> TestResult {
     let viewer = request(addr, "GET", "/api/audit?from=0&limit=5", Some(&token), None)?;
     assert_eq!(viewer.status, 403);
     let auditor = token_of(&login(addr, "aud", "aud-pass-1")?)?;
+    // The first records reach the store asynchronously; wait until five are stored.
+    wait_for(&host, "five audit records stored", |h| {
+        h.audit_next_sequence >= 5 && h.storage.queue_critical == 0 && h.storage.spill_items == 0
+    })?;
     let export = request(
         addr,
         "GET",

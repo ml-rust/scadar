@@ -343,7 +343,9 @@ pub(super) fn serve(
     ping: Duration,
     stop: &AtomicBool,
 ) {
-    if out.set_read_timeout(Some(POLL)).is_err() {
+    // Set on the read handle: a timeout set through `out` (a clone) does not reach it on
+    // Windows, so reads would block for the full I/O timeout and miss pings.
+    if reader.get_ref().set_read_timeout(POLL).is_err() {
         return;
     }
     let snapshot = delta_payload(&backend.snapshot());

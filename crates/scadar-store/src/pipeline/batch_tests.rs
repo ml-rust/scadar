@@ -18,6 +18,7 @@ type Queue = IngestQueue<FileSpill<IngestItem>>;
 #[derive(Debug, Default)]
 struct Recorder {
     samples: Vec<HistorianSample>,
+    sample_writes: usize,
     records: Vec<WormRecord>,
     fail_ts: Rc<Cell<Option<i64>>>,
     fail_seq: Rc<Cell<Option<u64>>>,
@@ -29,6 +30,7 @@ fn injected() -> StoreError {
 
 impl HistorianStore for Recorder {
     fn write_samples(&mut self, samples: &[HistorianSample]) -> StoreResult<usize> {
+        self.sample_writes = self.sample_writes.saturating_add(1);
         if samples
             .iter()
             .any(|s| Some(s.timestamp_ms) == self.fail_ts.get())
@@ -288,5 +290,26 @@ fn recover_audit_head_refuses_forked_head() -> StoreResult<()> {
         recover_audit_head(&store, &items),
         Err(StoreError::AuditConflict { sequence: 2 })
     ));
+    Ok(())
+}
+
+#[test]
+fn consecutive_critical_samples_are_written_in_one_call() -> StoreResult<()> {
+    let spill = TempPath::new("batch-run");
+    let mut q = queue(&spill, 8)?;
+    for ts in 1..=5 {
+        accepted(q.submit_critical(sample(ts)))?;
+    }
+    let mut sink = IngestSink::new(
+        HistorianWriter::default(),
+        Recorder::default(),
+        Recorder::default(),
+    );
+    let batch = q.claim_batch(8)?;
+    let report = sink.deliver(&batch);
+    assert!(report.failure.is_none());
+    assert_eq!((report.settled, report.delivered_critical), (5, 5));
+    assert_eq!(sink.historian().sample_writes, 1);
+    q.ack_batch(batch)?;
     Ok(())
 }

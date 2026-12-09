@@ -39,6 +39,14 @@ impl DeadlineStream {
         self.deadline = None;
         self.stream.set_read_timeout(Some(self.io_timeout))
     }
+
+    /// Set the read timeout of the wrapped stream.
+    ///
+    /// Use this, not a clone of the stream: on Windows a cloned socket handle keeps its own
+    /// timeouts, so a timeout set through the clone does not bound reads made here.
+    pub(super) fn set_read_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.stream.set_read_timeout(Some(timeout))
+    }
 }
 
 impl Read for DeadlineStream {

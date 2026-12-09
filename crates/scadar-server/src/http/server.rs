@@ -217,13 +217,14 @@ fn reject(mut stream: TcpStream, io_timeout_ms: u64) {
 fn serve_connection(stream: TcpStream, peer: SocketAddr, shared: &Shared) {
     let limits = &shared.limits;
     let io_timeout = Duration::from_millis(limits.io_timeout_ms);
-    if stream.set_write_timeout(Some(io_timeout)).is_err() {
-        return;
-    }
     let _nodelay = stream.set_nodelay(true);
     let Ok(mut out) = stream.try_clone() else {
         return;
     };
+    // Timeouts go on the handle that uses them: Windows keeps them per cloned handle.
+    if out.set_write_timeout(Some(io_timeout)).is_err() {
+        return;
+    }
     let total = Duration::from_millis(limits.request_timeout_ms);
     let mut reader = BufReader::new(DeadlineStream::new(stream, io_timeout, total));
     let mut req = match read_request(&mut reader, limits) {
