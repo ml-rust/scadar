@@ -10,11 +10,12 @@ use super::tank_farm::{self, TankFarm};
 use super::wastewater::{self, Wastewater};
 
 /// Fencing rule, printed after every register map and by `--help`.
-pub const FENCE_RULE: &str = "fence: with --fence-register <addr>, a write (FC16 or FC06) that includes the fence \
-register must carry a term >= the highest term accepted so far. A lower term is rejected \
-with exception 0x04 (server device failure), nothing is written, and the rejection is \
-counted. An accepted term raises the highest term. Writes that omit the fence register \
-are not checked.";
+pub const FENCE_RULE: &str = "fence: with --fence-register <addr>, holding registers addr..addr+3 hold the fencing term \
+as a u64, most significant word first, the layout the scadar Modbus driver writes. A write \
+(FC16 or FC06) that touches these registers must cover all four and carry a term >= the \
+highest term accepted so far. Otherwise it is rejected with exception 0x04 (server device \
+failure), nothing is written, and the rejection is counted. An accepted term raises the \
+highest term. Writes that do not touch the fence registers are not checked.";
 
 /// A selectable simulated process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]

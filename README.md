@@ -126,10 +126,11 @@ export SCADAR_SIGNING_SEED_HEX=$(openssl rand -hex 32)
 cargo run --bin scadar-shadow -- --plc 127.0.0.1:15020 --http 127.0.0.1:8080
 ```
 
-Run the automated Factory Acceptance Test (FAT) suite against the virtual PLC:
+Run the automated Factory Acceptance Test (FAT) suite. It starts its own simulators and `scadar run` nodes on free loopback ports and needs neither terminal above:
 
 ```bash
-cargo run --bin scadar-fat -- --plc 127.0.0.1:15020 --output fat-report.json --markdown fat-report.md
+cargo build --bins
+target/debug/scadar-fat run --workdir fat-work --report fat-report.json --markdown fat-report.md
 ```
 
 ## Safety Model
@@ -186,7 +187,7 @@ Interlocks stay in the PLC at every stage.
 | --- | --- |
 | `scadar-shadow` | Polls Modbus TCP PLCs read-only, saves compressed history and audit logs, and serves the browser dashboard |
 | `scadar-sim` | Simulates a Modbus TCP plant PLC for demos, training, and CI tests; pick a process with `--scenario` (`wastewater`, `pump-station`, `feeder`, `tank-farm`) |
-| `scadar-fat` | Runs automated FAT/SAT checks (`FAT-01`..`FAT-04`) and exports JSON and Markdown sign-off reports |
+| `scadar-fat` | Runs `FAT-01`..`FAT-08` against the real `scadar` and `scadar-sim` binaries and exports JSON (optionally signed) and Markdown sign-off reports |
 | `scadar-migrate` | Converts legacy OpenSCADA CSV and SQLite tag tables into validated `schema_version = 1` YAML |
 | `scadar-verify` | Checks signed WORM archives and key rotation records offline against a pinned trust root, without SQLite |
 

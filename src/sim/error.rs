@@ -10,7 +10,7 @@ pub enum SimError {
     InvalidArgument(String),
     /// `--scenario` named a scenario that does not exist.
     UnknownScenario(String),
-    /// The fence register overlaps a register used by the selected scenario.
+    /// The four fence registers overlap the selected scenario's map or pass address 65535.
     FenceCollision {
         /// Requested fence holding-register address.
         address: u16,
@@ -45,7 +45,7 @@ impl fmt::Display for SimError {
             ),
             Self::FenceCollision { address } => write!(
                 f,
-                "fence register {address} collides with a scenario register; pick an unused holding address"
+                "fence registers {address}..{address}+3 collide with a scenario register or pass 65535; pick four unused holding addresses"
             ),
             Self::UnknownRegister { table, address } => {
                 write!(f, "register {table}{address} is not defined")

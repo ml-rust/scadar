@@ -10,6 +10,13 @@ use super::scenario::Scenario;
 /// First address of the common SOE counter pair (input registers, high word then low word).
 pub const SOE_SEQ_ADDR: u16 = 900;
 
+/// Holding registers spanned by the fencing term: a `u64`, most significant word first, as
+/// the `scadar` Modbus driver writes it.
+pub const FENCE_WIDTH: u16 = 4;
+
+/// Initial (term 0) contents of the fence block, [`FENCE_WIDTH`] words.
+const FENCE_ZEROS: [u16; 4] = [0; 4];
+
 /// Modbus table a register belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Table {
@@ -220,7 +227,17 @@ fn bump(counter: &mut u64) {
 #[derive(Debug, Clone, Copy)]
 struct Fence {
     register: u16,
-    highest: u16,
+    highest: u64,
+}
+
+/// How a write relates to the fence block.
+enum FenceTouch {
+    /// The write does not touch the fence block.
+    Outside,
+    /// The write covers the whole block and carries this term.
+    Term(u64),
+    /// The write covers only part of the block, so it carries no term.
+    Partial,
 }
 
 /// Register bank plus dynamics, SOE counter, fencing, and fault state for one simulated PLC.
@@ -249,11 +266,12 @@ impl SimCore {
         fence_register: Option<u16>,
     ) -> Result<Self, SimError> {
         if let Some(address) = fence_register {
-            let taken = scenario
-                .map()
-                .iter()
-                .any(|e| e.table == Table::Holding && e.address == address);
-            if taken {
+            let end = u32::from(address).saturating_add(u32::from(FENCE_WIDTH));
+            let taken = scenario.map().iter().any(|e| {
+                e.table == Table::Holding
+                    && (u32::from(address)..end).contains(&u32::from(e.address))
+            });
+            if taken || end > 65_536 {
                 return Err(SimError::FenceCollision { address });
             }
         }
@@ -261,7 +279,7 @@ impl SimCore {
         let mut bank = ModbusRegisterBank::new();
         model.write_to_bank(&mut bank);
         if let Some(register) = fence_register {
-            bank.set_holding_register(register, 0);
+            bank.insert_holding_registers(register, &FENCE_ZEROS);
         }
         let soe_prev = model.discrete_state();
         let mut core = Self {
@@ -303,7 +321,7 @@ impl SimCore {
 
     /// Highest fence term accepted so far, `None` when fencing is disabled.
     #[must_use]
-    pub fn highest_term(&self) -> Option<u16> {
+    pub fn highest_term(&self) -> Option<u64> {
         self.fence.map(|f| f.highest)
     }
 
@@ -369,10 +387,13 @@ impl SimCore {
     /// Handle one decoded Modbus TCP request: fence check, bank access, then command application.
     pub fn handle_frame(&mut self, req: &ModbusTcpFrame) -> ModbusTcpFrame {
         bump(&mut self.stats.requests);
-        let term = self.fence_term(&req.pdu);
-        if let (Some(term), Some(fence)) = (term, self.fence.as_ref())
-            && term < fence.highest
-        {
+        let touch = self.fence_touch(&req.pdu);
+        let stale = match (&touch, self.fence.as_ref()) {
+            (FenceTouch::Term(term), Some(fence)) => *term < fence.highest,
+            (FenceTouch::Partial, Some(_)) => true,
+            _ => false,
+        };
+        if stale {
             bump(&mut self.stats.fence_rejected);
             bump(&mut self.stats.exceptions);
             return ModbusTcpFrame::new(
@@ -389,7 +410,7 @@ impl SimCore {
             bump(&mut self.stats.exceptions);
         } else if is_write(&req.pdu) {
             bump(&mut self.stats.writes);
-            if let (Some(term), Some(fence)) = (term, self.fence.as_mut()) {
+            if let (FenceTouch::Term(term), Some(fence)) = (touch, self.fence.as_mut()) {
                 fence.highest = fence.highest.max(term);
             }
             self.model.apply_commands(&self.bank);
@@ -420,22 +441,40 @@ impl SimCore {
         )
     }
 
-    /// Term carried by a write that includes the fence register, if any.
-    fn fence_term(&self, pdu: &ModbusPdu) -> Option<u16> {
-        let register = self.fence?.register;
-        match pdu {
+    /// How a write relates to the fence block; [`FenceTouch::Outside`] without fencing.
+    fn fence_touch(&self, pdu: &ModbusPdu) -> FenceTouch {
+        let Some(fence) = self.fence else {
+            return FenceTouch::Outside;
+        };
+        let lo = u32::from(fence.register);
+        let hi = lo.saturating_add(u32::from(FENCE_WIDTH));
+        let (start, values): (u32, &[u16]) = match pdu {
             ModbusPdu::WriteMultipleRegistersRequest {
                 start_address,
                 values,
-            } => {
-                let offset = register.checked_sub(*start_address)?;
-                values.get(usize::from(offset)).copied()
+            } => (u32::from(*start_address), values.as_slice()),
+            ModbusPdu::WriteSingleRegister { address, value } => {
+                (u32::from(*address), std::slice::from_ref(value))
             }
-            ModbusPdu::WriteSingleRegister { address, value } if *address == register => {
-                Some(*value)
-            }
-            _ => None,
+            _ => return FenceTouch::Outside,
+        };
+        let end = start.saturating_add(u32::try_from(values.len()).unwrap_or(u32::MAX));
+        if end <= lo || start >= hi {
+            return FenceTouch::Outside;
         }
+        if start > lo || end < hi {
+            return FenceTouch::Partial;
+        }
+        let offset = usize::try_from(lo.saturating_sub(start)).unwrap_or(usize::MAX);
+        let Some(words) = values.get(offset..offset.saturating_add(usize::from(FENCE_WIDTH)))
+        else {
+            return FenceTouch::Partial;
+        };
+        FenceTouch::Term(
+            words
+                .iter()
+                .fold(0_u64, |acc, &w| (acc << 16) | u64::from(w)),
+        )
     }
 
     fn refresh_bank(&mut self) {

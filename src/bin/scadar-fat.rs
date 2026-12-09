@@ -1,122 +1,156 @@
-//! Automated Factory/Site Acceptance Test (FAT/SAT) CLI runner for `scadar`.
+//! Factory acceptance test (FAT) runner for `scadar`.
 //!
-//! Runs `FAT-01`..`FAT-04` against a Modbus TCP PLC endpoint, prints the JSON report,
-//! optionally persists JSON (`--output`) and Markdown (`--markdown`) reports, and exits
-//! with status code `0` if every check passed or `1` if any check failed.
+//! `scadar-fat run` starts `scadar-sim` and `scadar run` nodes as child processes on
+//! loopback, runs `FAT-01`..`FAT-08` against their public interfaces, prints the JSON
+//! report, optionally writes JSON and Markdown copies and signs the report, and exits `0`
+//! only when every check passed.
 
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use scadar::run_fat_suite;
+use scadar::{FatOptions, parse_seed_hex, run_fat};
 
-const DEFAULT_PLC: &str = "127.0.0.1:5020";
-const DEFAULT_UNIT_ID: u8 = 1;
+const USAGE: &str =
+    "usage: scadar-fat run [--scadar PATH] [--sim PATH] [--verify PATH] [--workdir DIR]
+                      [--report PATH] [--markdown PATH] [--sign-seed PATH --sign-kid KID]
+  --scadar     scadar binary under test (default: next to scadar-fat)
+  --sim        scadar-sim binary used as the PLC (default: next to scadar-fat)
+  --verify     scadar-verify binary FAT-03 also runs (default: next to scadar-fat, if present)
+  --workdir    directory for configs, databases, bundles, and logs (default: ./fat-work);
+               each run uses a new run-<ms> subdirectory
+  --report     write the JSON report here
+  --markdown   write a Markdown summary here
+  --sign-seed  sign the report with the Ed25519 seed in this file (64 hex characters)
+  --sign-kid   key id recorded with the signature (default: fat-report)
+Exit status: 0 when all checks pass, 1 when a check fails, 2 on a usage or setup error.";
 
-/// Parsed CLI options for `scadar-fat`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FatCliConfig {
-    plc: String,
-    unit_id: u8,
-    output: Option<String>,
-    markdown: Option<String>,
+/// Parsed `run` options.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct Cli {
+    scadar: Option<PathBuf>,
+    sim: Option<PathBuf>,
+    verify: Option<PathBuf>,
+    workdir: Option<PathBuf>,
+    report: Option<PathBuf>,
+    markdown: Option<PathBuf>,
+    sign_seed: Option<PathBuf>,
+    sign_kid: Option<String>,
 }
 
-impl Default for FatCliConfig {
-    fn default() -> Self {
-        Self {
-            plc: DEFAULT_PLC.to_owned(),
-            unit_id: DEFAULT_UNIT_ID,
-            output: None,
-            markdown: None,
-        }
-    }
-}
-
-fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<FatCliConfig>, String> {
-    let mut cfg = FatCliConfig::default();
+fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<Cli>, String> {
     let mut iter = args.into_iter();
+    match iter.next().as_deref() {
+        Some("run") => {}
+        Some("-h" | "--help") | None => return Ok(None),
+        Some(other) => return Err(format!("unknown command '{other}'\n{USAGE}")),
+    }
+    let mut cli = Cli::default();
     while let Some(arg) = iter.next() {
+        if matches!(arg.as_str(), "-h" | "--help") {
+            return Ok(None);
+        }
+        let mut value = || {
+            iter.next()
+                .ok_or_else(|| format!("missing value for {arg}\n{USAGE}"))
+        };
         match arg.as_str() {
-            "-h" | "--help" => return Ok(None),
-            "--plc" => {
-                cfg.plc = iter
-                    .next()
-                    .ok_or_else(|| "missing value for --plc".to_owned())?;
-            }
-            "--unit-id" => {
-                let val = iter
-                    .next()
-                    .ok_or_else(|| "missing value for --unit-id".to_owned())?;
-                cfg.unit_id = val
-                    .parse::<u8>()
-                    .map_err(|e| format!("invalid --unit-id '{val}': {e}"))?;
-            }
-            "--output" => {
-                cfg.output = Some(
-                    iter.next()
-                        .ok_or_else(|| "missing value for --output".to_owned())?,
-                );
-            }
-            "--markdown" => {
-                cfg.markdown = Some(
-                    iter.next()
-                        .ok_or_else(|| "missing value for --markdown".to_owned())?,
-                );
-            }
-            other => return Err(format!("unknown argument '{other}'")),
+            "--scadar" => cli.scadar = Some(value()?.into()),
+            "--sim" => cli.sim = Some(value()?.into()),
+            "--verify" => cli.verify = Some(value()?.into()),
+            "--workdir" => cli.workdir = Some(value()?.into()),
+            "--report" => cli.report = Some(value()?.into()),
+            "--markdown" => cli.markdown = Some(value()?.into()),
+            "--sign-seed" => cli.sign_seed = Some(value()?.into()),
+            "--sign-kid" => cli.sign_kid = Some(value()?),
+            other => return Err(format!("unknown argument '{other}'\n{USAGE}")),
         }
     }
-    Ok(Some(cfg))
+    if cli.sign_kid.is_some() && cli.sign_seed.is_none() {
+        return Err(format!("--sign-kid needs --sign-seed\n{USAGE}"));
+    }
+    Ok(Some(cli))
 }
 
-fn usage() -> &'static str {
-    "usage: scadar-fat [--plc ADDR] [--unit-id U8] [--output PATH] [--markdown PATH]\n\
-     defaults: --plc 127.0.0.1:5020 --unit-id 1"
+/// `name` (with the platform suffix) next to the running executable.
+fn sibling(name: &str) -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    Some(
+        exe.parent()?
+            .join(format!("{name}{}", env::consts::EXE_SUFFIX)),
+    )
 }
 
-fn write_report_file(path: &str, contents: &str) -> Result<(), String> {
-    let target = Path::new(path);
-    if let Some(parent) = target.parent()
+fn write_file(path: &Path, contents: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)
-            .map_err(|e| format!("failed to create directory '{}': {e}", parent.display()))?;
+            .map_err(|e| format!("cannot create '{}': {e}", parent.display()))?;
     }
-    fs::write(target, contents).map_err(|e| format!("failed to write report '{path}': {e}"))
+    fs::write(path, contents).map_err(|e| format!("cannot write '{}': {e}", path.display()))
 }
 
-fn run() -> Result<bool, String> {
-    let Some(cfg) = parse_args(env::args().skip(1))? else {
-        println!("{}", usage());
-        return Ok(true);
+fn run(cli: Cli) -> Result<bool, String> {
+    let required = |given: Option<PathBuf>, name: &str| {
+        given
+            .or_else(|| sibling(name))
+            .ok_or_else(|| format!("cannot locate {name}; pass its path\n{USAGE}"))
     };
-
-    let report = run_fat_suite(&cfg.plc, cfg.unit_id);
+    let opts = FatOptions {
+        scadar: required(cli.scadar, "scadar")?,
+        sim: required(cli.sim, "scadar-sim")?,
+        verify: cli
+            .verify
+            .or_else(|| sibling("scadar-verify").filter(|p| p.is_file())),
+        workdir: cli.workdir.unwrap_or_else(|| PathBuf::from("fat-work")),
+    };
+    let seed = cli
+        .sign_seed
+        .as_deref()
+        .map(|path| {
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+            parse_seed_hex(&text).map_err(|e| e.to_string())
+        })
+        .transpose()?;
+    let mut report = run_fat(&opts).map_err(|e| e.to_string())?;
+    if let Some(seed) = seed {
+        let kid = cli.sign_kid.as_deref().unwrap_or("fat-report");
+        report.sign(kid, seed).map_err(|e| e.to_string())?;
+    }
     let json = report
         .to_json()
-        .map_err(|e| format!("failed to serialize FAT report JSON: {e}"))?;
-
-    if let Some(output_path) = &cfg.output {
-        write_report_file(output_path, &json)?;
+        .map_err(|e| format!("cannot serialize the report: {e}"))?;
+    if let Some(path) = &cli.report {
+        write_file(path, &json)?;
     }
-    if let Some(markdown_path) = &cfg.markdown {
-        let md = report.to_markdown();
-        write_report_file(markdown_path, &md)?;
+    if let Some(path) = &cli.markdown {
+        write_file(path, &report.to_markdown())?;
     }
-
     println!("{json}");
     Ok(report.all_passed)
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let cli = match parse_args(env::args().skip(1)) {
+        Ok(Some(cli)) => cli,
+        Ok(None) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(cli) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(msg) => {
-            eprintln!("{msg}");
-            ExitCode::FAILURE
+            eprintln!("scadar-fat: {msg}");
+            ExitCode::from(2)
         }
     }
 }
@@ -125,38 +159,43 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
     #[test]
-    fn parses_cli_flags_and_defaults() -> Result<(), String> {
-        let defaults = parse_args(Vec::<String>::new())?
-            .ok_or_else(|| "expected default config".to_owned())?;
-        assert_eq!(defaults.plc, "127.0.0.1:5020");
-        assert_eq!(defaults.unit_id, 1);
-        assert_eq!(defaults.output, None);
-        assert_eq!(defaults.markdown, None);
+    fn parses_run_flags() -> Result<(), String> {
+        let cli = parse_args(args(&[
+            "run",
+            "--scadar",
+            "bin/scadar",
+            "--sim",
+            "bin/scadar-sim",
+            "--workdir",
+            "w",
+            "--report",
+            "r.json",
+            "--sign-seed",
+            "seed.hex",
+        ]))?
+        .ok_or("expected options")?;
+        assert_eq!(cli.scadar, Some(PathBuf::from("bin/scadar")));
+        assert_eq!(cli.sim, Some(PathBuf::from("bin/scadar-sim")));
+        assert_eq!(cli.workdir, Some(PathBuf::from("w")));
+        assert_eq!(cli.report, Some(PathBuf::from("r.json")));
+        assert_eq!(cli.sign_seed, Some(PathBuf::from("seed.hex")));
+        assert_eq!(cli.markdown, None);
+        Ok(())
+    }
 
-        let custom = parse_args(
-            [
-                "--plc",
-                "127.0.0.1:15020",
-                "--unit-id",
-                "7",
-                "--output",
-                "out/fat.json",
-                "--markdown",
-                "out/fat.md",
-            ]
-            .into_iter()
-            .map(str::to_owned),
-        )?
-        .ok_or_else(|| "expected custom config".to_owned())?;
-        assert_eq!(custom.plc, "127.0.0.1:15020");
-        assert_eq!(custom.unit_id, 7);
-        assert_eq!(custom.output.as_deref(), Some("out/fat.json"));
-        assert_eq!(custom.markdown.as_deref(), Some("out/fat.md"));
-
-        assert!(parse_args(["--help".to_owned()])?.is_none());
-        assert!(parse_args(["--unknown".to_owned()]).is_err());
-        assert!(parse_args(["--unit-id".to_owned(), "999".to_owned()]).is_err());
+    #[test]
+    fn refuses_bad_input() -> Result<(), String> {
+        assert!(parse_args(args(&[]))?.is_none());
+        assert!(parse_args(args(&["run", "--help"]))?.is_none());
+        assert!(parse_args(args(&["--plc", "127.0.0.1:502"])).is_err());
+        assert!(parse_args(args(&["run", "--scadar"])).is_err());
+        assert!(parse_args(args(&["run", "--bogus"])).is_err());
+        assert!(parse_args(args(&["run", "--sign-kid", "k"])).is_err());
         Ok(())
     }
 }

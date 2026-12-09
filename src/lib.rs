@@ -4,7 +4,10 @@
 mod fat;
 pub mod sim;
 
-pub use fat::{FatCheckResult, FatReport, run_fat_suite};
+pub use fat::{
+    FAT_CHECKS, FatCheckResult, FatError, FatOptions, FatReport, ReportSignature, parse_seed_hex,
+    run_fat,
+};
 pub use scadar_core as core;
 #[cfg(feature = "hmi")]
 pub use scadar_hmi as hmi;

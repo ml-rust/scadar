@@ -353,7 +353,7 @@ fn fence_rejects_stale_terms() -> TestResult {
             c,
             ModbusPdu::WriteMultipleRegistersRequest {
                 start_address: 8,
-                values: vec![setpoint, term],
+                values: vec![setpoint, 0, 0, 0, term],
             },
         )
     };
@@ -384,7 +384,7 @@ fn fence_rejects_stale_terms() -> TestResult {
         ModbusPdu::WriteMultipleRegistersResponse { .. }
     ));
     assert_eq!(c.highest_term(), Some(8));
-    assert_eq!(hr(&mut c, 9)?, 8);
+    assert_eq!(hr(&mut c, 12)?, 8);
     assert!(matches!(
         call(
             &mut c,
@@ -412,4 +412,46 @@ fn fence_register_must_not_collide_with_map() {
         SimCore::new(Scenario::Wastewater, 1, Some(0)),
         Err(SimError::FenceCollision { address: 0 })
     ));
+    assert!(
+        matches!(
+            SimCore::new(Scenario::Wastewater, 1, Some(5)),
+            Err(SimError::FenceCollision { address: 5 })
+        ),
+        "the block 5..=8 overlaps mapped registers"
+    );
+    assert!(matches!(
+        SimCore::new(Scenario::Wastewater, 1, Some(65_533)),
+        Err(SimError::FenceCollision { address: 65_533 })
+    ));
+}
+
+#[test]
+fn fence_accepts_the_server_u64_layout_and_refuses_partial_writes() -> TestResult {
+    let mut c = SimCore::new(Scenario::Wastewater, 1, Some(100)).map_err(|e| e.to_string())?;
+    let fence = |c: &mut SimCore, words: Vec<u16>| {
+        call(
+            c,
+            ModbusPdu::WriteMultipleRegistersRequest {
+                start_address: 100,
+                values: words,
+            },
+        )
+    };
+    let term: u64 = (1 << 32) + 3;
+    assert!(matches!(
+        fence(&mut c, vec![0, 1, 0, 3]),
+        ModbusPdu::WriteMultipleRegistersResponse { .. }
+    ));
+    assert_eq!(c.highest_term(), Some(term));
+    assert!(matches!(
+        fence(&mut c, vec![0, 0, 0, 9]),
+        ModbusPdu::Exception { .. }
+    ));
+    assert!(matches!(
+        fence(&mut c, vec![0, 1]),
+        ModbusPdu::Exception { .. }
+    ));
+    assert_eq!(c.stats().fence_rejected, 2);
+    assert_eq!(c.highest_term(), Some(term));
+    Ok(())
 }

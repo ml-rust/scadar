@@ -1,17 +1,24 @@
-//! Automated Factory/Site Acceptance Test (FAT/SAT) verification suite for `scadar`.
+//! Factory acceptance test (FAT) suite for `scadar`.
 //!
-//! Executes deterministic end-to-end checks against a live Modbus TCP PLC (`FAT-01`),
-//! ISA-18.2 alarm lifecycle (`FAT-02`), signed SHA-256 WORM hash chain tamper detection (`FAT-03`),
-//! and lease-fenced Active-Standby HA failover with split-brain fencing (`FAT-04`).
+//! Drives the real `scadar run` binary and the `scadar-sim` virtual PLC as child processes
+//! over their public interfaces (Modbus TCP, the simulator control port, the HTTP API, and
+//! the WebSocket feed) and reports `FAT-01`..`FAT-08` with evidence per check.
 
-mod alarm;
-mod ha;
-mod modbus;
+mod bench;
+mod checks_alarms;
+mod checks_audit;
+mod checks_control;
+mod checks_values;
+mod config;
+mod error;
+mod node_api;
+mod process;
 mod report;
+mod sim_link;
 mod suite;
 #[cfg(test)]
 mod tests;
-mod worm;
 
-pub use report::{FatCheckResult, FatReport};
-pub use suite::run_fat_suite;
+pub use error::FatError;
+pub use report::{FatCheckResult, FatReport, ReportSignature, parse_seed_hex};
+pub use suite::{FAT_CHECKS, FatOptions, run_fat};

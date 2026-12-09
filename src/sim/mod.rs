@@ -21,6 +21,6 @@ mod tests_control;
 
 pub use error::SimError;
 pub use fault::{ControlCommand, ControlParseError, MAX_CONTROL_LINE, MAX_PAUSE_MS, parse_command};
-pub use model::{Access, MapEntry, SOE_SEQ_ADDR, SimCore, SimRng, SimStats, Table};
+pub use model::{Access, FENCE_WIDTH, MapEntry, SOE_SEQ_ADDR, SimCore, SimRng, SimStats, Table};
 pub use scenario::{FENCE_RULE, Scenario};
 pub use server::{SimConfig, SimServer, parse_args, usage};
