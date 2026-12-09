@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="520" viewBox="0 0 960 520">
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .panel { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+      .header { fill: #1f2937; }
+      .title { fill: #f0f6fc; font: 700 15px system-ui, -apple-system, sans-serif; }
+      .h2 { fill: #c9d1d9; font: 600 12px system-ui, -apple-system, sans-serif; }
+      .muted { fill: #8b949e; font: 400 11px system-ui, -apple-system, sans-serif; }
+      .mono { fill: #e6edf3; font: 500 11px ui-monospace, SFMono-Regular, monospace; }
+      .ok { fill: #3fb950; font: 600 11px ui-monospace, SFMono-Regular, monospace; }
+      .warn { fill: #d29922; font: 600 11px ui-monospace, SFMono-Regular, monospace; }
+      .crit { fill: #f85149; font: 700 11px ui-monospace, SFMono-Regular, monospace; }
+      .pipe { stroke: #6e7681; stroke-width: 3; fill: none; stroke-linecap: round; }
+      .equip { fill: #21262d; stroke: #8b949e; stroke-width: 1.8; }
+      .equip-run { fill: #30363d; stroke: #e6edf3; stroke-width: 2; }
+      .equip-warn { fill: #2d2209; stroke: #d29922; stroke-width: 2.2; }
+      .grid { stroke: #21262d; stroke-width: 1; }
+      .trend-do { stroke: #58a6ff; stroke-width: 2.2; fill: none; }
+      .trend-kw { stroke: #d29922; stroke-width: 2; fill: none; stroke-dasharray: 5 3; }
+      .band { fill: #1f3d2b; opacity: 0.45; }
+    </style>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect class="bg" width="960" height="520" rx="12"/>
+
+  <!-- Top Bar -->
+  <rect class="header" x="0" y="0" width="960" height="44" rx="12"/>
+  <rect class="header" x="0" y="24" width="960" height="20"/>
+  <text class="title" x="20" y="27">scadar — ISA-101 Shadow Historian &amp; Process Overview</text>
+  <rect x="445" y="11" width="142" height="22" rx="4" fill="#132a1b" stroke="#2ea043"/>
+  <text class="ok" x="516" y="26" text-anchor="middle">HA: ACTIVE · TERM 2</text>
+  <rect x="600" y="11" width="175" height="22" rx="4" fill="#132a1b" stroke="#2ea043"/>
+  <text class="ok" x="687" y="26" text-anchor="middle">WORM SHA-256: VERIFIED</text>
+  <rect x="788" y="11" width="152" height="22" rx="4" fill="#1c2128" stroke="#30363d"/>
+  <text class="mono" x="864" y="26" text-anchor="middle">ROLE: OPERATOR (13B WS)</text>
+
+  <!-- ISA-18.2 Alarm Banner -->
+  <rect x="16" y="54" width="928" height="30" rx="6" fill="#2b1414" stroke="#f85149" stroke-width="1.2"/>
+  <polygon points="34,62 42,69 34,76 26,69" fill="#f85149"/>
+  <text class="crit" x="50" y="73">[P1 UNACK] BLW-201 DIFFUSER BACKPRESSURE HIGH (48.2 kPa &gt; 45.0 kPa)</text>
+  <text class="muted" x="760" y="73">ISA-18.2 · 0 SHELVED · 0 OOS</text>
+
+  <!-- Left Panel: Grayscale ISA-101 Wastewater P&ID -->
+  <rect class="panel" x="16" y="96" width="600" height="260" rx="8"/>
+  <text class="h2" x="32" y="118">PROCESS MIMIC (ISA-101 GRAYSCALE — COLOR RESERVED FOR ABNORMAL STATES)</text>
+
+  <!-- Flow Pipes -->
+  <path class="pipe" d="M 42 210 H 100"/>
+  <path class="pipe" d="M 164 210 H 222"/>
+  <path class="pipe" d="M 358 210 H 420"/>
+  <path class="pipe" d="M 520 210 H 592"/>
+  <path class="pipe" d="M 290 296 V 262"/>
+
+  <!-- Inlet Bar Screen -->
+  <rect class="equip" x="100" y="176" width="64" height="68" rx="4"/>
+  <line x1="116" y1="184" x2="116" y2="236" stroke="#8b949e" stroke-width="2"/>
+  <line x1="132" y1="184" x2="132" y2="236" stroke="#8b949e" stroke-width="2"/>
+  <line x1="148" y1="184" x2="148" y2="236" stroke="#8b949e" stroke-width="2"/>
+  <text class="mono" x="132" y="166" text-anchor="middle">SCR-101</text>
+  <text class="muted" x="132" y="260" text-anchor="middle">412 m³/h</text>
+
+  <!-- Aeration Basin -->
+  <rect class="equip-run" x="222" y="164" width="136" height="92" rx="6"/>
+  <line x1="238" y1="242" x2="342" y2="242" stroke="#58a6ff" stroke-width="2" stroke-dasharray="4 4"/>
+  <text class="mono" x="290" y="154" text-anchor="middle">AER-201</text>
+  <text class="mono" x="290" y="198" text-anchor="middle">DO: 2.18 mg/L</text>
+  <text class="muted" x="290" y="216" text-anchor="middle">MLSS: 3,420 mg/L</text>
+
+  <!-- Aeration Blower (Warning State) -->
+  <circle class="equip-warn" cx="290" cy="316" r="22"/>
+  <polygon points="282,306 304,316 282,326" fill="none" stroke="#d29922" stroke-width="2"/>
+  <text class="warn" x="380" y="312">BLW-201: 78% VSD · 64.2 kW</text>
+  <text class="warn" x="380" y="328">ΔP: 48.2 kPa (HIGH)</text>
+
+  <!-- Secondary Clarifier -->
+  <circle class="equip-run" cx="470" cy="210" r="50"/>
+  <line x1="426" y1="210" x2="514" y2="210" stroke="#8b949e" stroke-width="2"/>
+  <circle cx="470" cy="210" r="7" fill="#6e7681"/>
+  <text class="mono" x="470" y="150" text-anchor="middle">CLR-301</text>
+  <text class="muted" x="470" y="278" text-anchor="middle">TSS: 14.6 mg/L</text>
+
+  <!-- Effluent Tag -->
+  <text class="ok" x="556" y="198" text-anchor="middle">EFFLUENT</text>
+  <text class="ok" x="556" y="228" text-anchor="middle">STD A OK</text>
+
+  <!-- Right Panel: Effluent Standard A Compliance + Manual Lab Fusion -->
+  <rect class="panel" x="628" y="96" width="316" height="260" rx="8"/>
+  <text class="h2" x="644" y="118">EFFLUENT COMPLIANCE (ONLINE + LAB)</text>
+
+  <!-- Bar 1: DO -->
+  <text class="mono" x="644" y="146">DO (Online)</text>
+  <text class="ok" x="928" y="146" text-anchor="end">2.18 mg/L</text>
+  <rect x="644" y="153" width="284" height="10" rx="3" fill="#21262d"/>
+  <rect x="644" y="153" width="160" height="10" rx="3" fill="#3fb950"/>
+
+  <!-- Bar 2: TSS -->
+  <text class="mono" x="644" y="186">TSS (Limit 50)</text>
+  <text class="ok" x="928" y="186" text-anchor="end">14.6 mg/L</text>
+  <rect x="644" y="193" width="284" height="10" rx="3" fill="#21262d"/>
+  <rect x="644" y="193" width="83" height="10" rx="3" fill="#3fb950"/>
+
+  <!-- Bar 3: NH3-N -->
+  <text class="mono" x="644" y="226">NH₃-N (Limit 10)</text>
+  <text class="warn" x="928" y="226" text-anchor="end">7.8 mg/L</text>
+  <rect x="644" y="233" width="284" height="10" rx="3" fill="#21262d"/>
+  <rect x="644" y="233" width="221" height="10" rx="3" fill="#d29922"/>
+
+  <!-- Bar 4: BOD5 Manual Lab -->
+  <text class="mono" x="644" y="266">BOD₅ (Lab · Limit 20)</text>
+  <text class="ok" x="928" y="266" text-anchor="end">11.4 mg/L</text>
+  <rect x="644" y="273" width="284" height="10" rx="3" fill="#21262d"/>
+  <rect x="644" y="273" width="162" height="10" rx="3" fill="#58a6ff"/>
+
+  <rect x="644" y="300" width="284" height="40" rx="6" fill="#1c2128" stroke="#30363d"/>
+  <text class="muted" x="656" y="317">Bitemporal Lab Entry · LAB-2026-441</text>
+  <text class="ok" x="656" y="332">Sealed Manifest: 9f4c...a81e (scadar-verify OK)</text>
+
+  <!-- Bottom Panel: Live SDT Historian Trend -->
+  <rect class="panel" x="16" y="368" width="928" height="136" rx="8"/>
+  <text class="h2" x="32" y="390">LIVE HISTORIAN TREND (SQLITE WAL + SWINGING DOOR TRENDING · 24H)</text>
+  <text class="mono" x="720" y="390">── DO (mg/L)   - - Blower kW</text>
+
+  <!-- Trend Grid -->
+  <rect class="band" x="36" y="424" width="888" height="32"/>
+  <line class="grid" x1="36" y1="408" x2="924" y2="408"/>
+  <line class="grid" x1="36" y1="440" x2="924" y2="440"/>
+  <line class="grid" x1="36" y1="472" x2="924" y2="472"/>
+
+  <!-- Trend Lines -->
+  <polyline class="trend-do" points="36,448 110,442 184,436 258,445 332,438 406,431 480,435 554,441 628,434 702,429 776,436 850,433 924,435"/>
+  <polyline class="trend-kw" points="36,464 110,458 184,446 258,430 332,424 406,422 480,434 554,448 628,452 702,440 776,426 850,420 924,418"/>
+
+  <text class="muted" x="36" y="492">00:00</text>
+  <text class="muted" x="258" y="492">06:00</text>
+  <text class="muted" x="480" y="492">12:00</text>
+  <text class="muted" x="702" y="492">18:00</text>
+  <text class="muted" x="898" y="492">NOW</text>
+</svg>

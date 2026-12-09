@@ -51,6 +51,10 @@ embedded SQLite historian with Swinging Door Trending compression, and SVG HMI b
 
 </div>
 
+<p align="center">
+  <img src="assets/hmi-preview.svg" alt="scadar ISA-101 shadow historian and process overview" width="900">
+</p>
+
 `scadar` is a pure-Rust (`#![forbid(unsafe_code)]`) open-source SCADA runtime, historian, and browser-first HMI. Run a full plant monitoring stack from a single static binary — no JVM, no Windows Server, no SQL Server licenses, and no cloud dependency.
 
 - **Drop-in shadow historian & audit trail**: Poll existing Modbus TCP PLCs alongside legacy SCADA, compress streams with Swinging Door Trending (SDT) into WAL-mode SQLite, fuse backdated manual lab samples (`BOD5`, `COD`, `TSS`), and seal tamper-evident SHA-256 WORM compliance archives verified offline by `scadar-verify`.
