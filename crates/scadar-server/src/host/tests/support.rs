@@ -118,12 +118,13 @@ auth: {{ store_path: users }}
     Ok(load(&path)?)
 }
 
-/// System clock, 20 ms engine tick, 5 s shutdown phases, paths relative to `dir`.
+/// System clock, 20 ms engine tick, 5 s shutdown phases, paths relative to `dir`, no HTTP.
 pub(super) fn options(dir: &TempDir) -> HostOptions {
     let mut options = HostOptions::new(Arc::new(SystemClock));
     options.base_dir = Some(dir.0.clone());
     options.tick_ms = Some(20);
     options.shutdown_timeout_ms = 5_000;
+    options.serve_http = false;
     options
 }
 

@@ -113,6 +113,13 @@ fn login_sets_cookie_and_cookie_authenticates() -> TestResult {
         &post("/api/login", None, r#"{"user":"op","password":"pw","x":1}"#),
     )?;
     assert_eq!(extra.status(), 400);
+    let long_user = format!(r#"{{"user":"{}","password":"pw"}}"#, "u".repeat(65));
+    assert_eq!(
+        call(&backend, &post("/api/login", None, &long_user))?.status(),
+        400
+    );
+    let control_char = post("/api/login", None, r#"{"user":"op\u0007","password":"pw"}"#);
+    assert_eq!(call(&backend, &control_char)?.status(), 400);
 
     let with_cookie = "GET /api/cvt HTTP/1.1\r\nCookie: a=b; scadar_session=tok-operator\r\n\r\n";
     assert_eq!(call(&backend, with_cookie)?.status(), 200);

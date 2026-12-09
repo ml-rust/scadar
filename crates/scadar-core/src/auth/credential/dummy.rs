@@ -31,6 +31,12 @@ impl fmt::Debug for DummyCredential {
 }
 
 impl DummyCredential {
+    /// `true` once a decoy evaluation has run.
+    #[cfg(test)]
+    pub(crate) const fn is_primed(&self) -> bool {
+        self.cached.is_some()
+    }
+
     /// Spend one KDF evaluation under `policy` and discard the result.
     pub(crate) fn burn(&mut self, policy: &PasswordHasherPolicy, secret: &[u8]) -> CoreResult<()> {
         match &self.cached {

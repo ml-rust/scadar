@@ -1,4 +1,5 @@
 use std::mem;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -33,6 +34,12 @@ impl Host {
         Arc::clone(&self.cvt)
     }
 
+    /// Bound HTTP listen address; `None` when HTTP is not served.
+    #[must_use]
+    pub fn http_addr(&self) -> Option<SocketAddr> {
+        self.http.as_ref().map(crate::http::HttpHandle::local_addr)
+    }
+
     /// Block until `stop` is requested or a host thread ends, then stop in order.
     ///
     /// Driver watchdogs are refreshed once per tick while waiting. On return `stop` is
@@ -52,6 +59,8 @@ impl Host {
 
     /// Orderly stop; each phase waits at most `shutdown_timeout_ms`.
     ///
+    /// 0. Stop the HTTP server: its accept thread exits and open WebSocket sessions close
+    ///    with 1001 at their next poll, so no new operator request reaches the engine.
     /// 1. Stop and join driver threads, so no new readings or write results arrive.
     /// 2. Stop the engine: it runs one final step over queued events that ends with a
     ///    sealed `server.stop` audit record, submits that step's ingest, and leaves its
@@ -64,6 +73,11 @@ impl Host {
     #[must_use]
     pub fn shutdown(mut self) -> HostReport {
         let timeout = self.shutdown_timeout;
+        self.http_stop.store(true, Ordering::Release);
+        if let Some(http) = self.http.take() {
+            // The accept loop checks the flag every few milliseconds.
+            let _ = http.join();
+        }
         for runner in &self.runners {
             runner.stop();
         }

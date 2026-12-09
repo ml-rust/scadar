@@ -13,17 +13,21 @@ use scadar_store::{
     SdtDefaults, SpillConfig, SqliteStore, recover_audit_head,
 };
 
+use super::api::{API_QUEUE_DEPTH, AUTH_QUEUE_DEPTH};
+use super::bridge::Fanout;
 use super::engine_loop::{CvtSnapshot, EngineWorker};
 use super::error::HostError;
 use super::health::{HealthProbe, HealthState};
 use super::options::{EngineSummary, HostOptions, StorageSummary};
 use super::secrets;
+use super::serve::{ServeParts, start_http};
 use super::shutdown::spawn;
 use super::siem::SiemWriter;
 use super::storage::StorageWorker;
 use crate::config::{LoadedConfig, ServerError};
 use crate::driver::{Clock, DriverRunner, FieldDriver, RunnerConfig, build_driver};
 use crate::engine::{AuditHead, AuditSetup, Engine};
+use crate::http::HttpHandle;
 
 /// Running SCADA node: one engine thread, one storage thread, and one thread per driver.
 ///
@@ -41,6 +45,8 @@ pub struct Host {
     pub(super) cvt: CvtSnapshot,
     pub(super) tick_ms: u64,
     pub(super) shutdown_timeout: Duration,
+    pub(super) http: Option<HttpHandle>,
+    pub(super) http_stop: Arc<AtomicBool>,
 }
 
 impl fmt::Debug for Host {
@@ -48,12 +54,14 @@ impl fmt::Debug for Host {
         f.debug_struct("Host")
             .field("runners", &self.runners)
             .field("tick_ms", &self.tick_ms)
+            .field("http", &self.http)
             .finish_non_exhaustive()
     }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
+        self.http_stop.store(true, Ordering::Release);
         self.engine_stop.store(true, Ordering::Release);
         self.storage_stop.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
@@ -98,10 +106,13 @@ impl Host {
     ///
     /// The SQLite database is opened twice (historian and audit connections, WAL mode).
     /// The audit head is recovered from the store and every item still in the spill.
+    /// With [`HostOptions::serve_http`], the user store is loaded and the HTTP API is bound
+    /// before any thread starts.
     ///
     /// # Errors
     ///
-    /// [`HostError`] when storage, secrets, the engine, a driver, or a thread fails.
+    /// [`HostError`] when storage, secrets, the engine, a driver, a thread, the user store,
+    /// or the HTTP bind fails.
     pub fn build(loaded: LoadedConfig, options: HostOptions) -> Result<Self, HostError> {
         let (db, _) = storage_paths(&loaded, &options)?;
         let historian = SqliteStore::open(&db)?;
@@ -128,7 +139,7 @@ impl Host {
         A: AuditStore + Send + 'static,
     {
         let cfg = &loaded.config;
-        let (_, spill_path) = storage_paths(loaded, &options)?;
+        let (db_path, spill_path) = storage_paths(loaded, &options)?;
         let sync = cfg
             .storage
             .spill
@@ -188,7 +199,33 @@ impl Host {
             cvt: Arc::new(RwLock::new(BTreeMap::new())),
             tick_ms,
             shutdown_timeout,
+            http: None,
+            http_stop: Arc::new(AtomicBool::new(false)),
         };
+        let (api_tx, api_rx) = sync_channel(API_QUEUE_DEPTH);
+        let (auth_tx, auth_rx) = sync_channel(AUTH_QUEUE_DEPTH);
+        let fanout = Arc::new(Fanout::new(
+            usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),
+        ));
+        if options.serve_http {
+            host.http = Some(start_http(
+                loaded,
+                &options,
+                ServeParts {
+                    cvt: Arc::clone(&host.cvt),
+                    fanout: Arc::clone(&fanout),
+                    probe: host.probe.clone(),
+                    calls: api_tx,
+                    auth: auth_tx,
+                    db_path,
+                    tick_ms,
+                    stop: Arc::clone(&host.http_stop),
+                },
+            )?);
+        } else {
+            drop(api_tx);
+            drop(auth_tx);
+        }
         let storage = StorageWorker {
             sink,
             queue: Arc::clone(&queue),
@@ -229,6 +266,9 @@ impl Host {
             cvt: Arc::clone(&host.cvt),
             state,
             stop: Arc::clone(&host.engine_stop),
+            api: api_rx,
+            auth: auth_rx,
+            fanout,
         };
         host.engine = Some(spawn("scadar-engine", move || worker.run())?);
         Ok(host)

@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 fieldr-modbus = { workspace = true }
+getrandom = { workspace = true }
 scadar-core = { workspace = true }
 scadar-hmi = { workspace = true }
 scadar-store = { workspace = true }

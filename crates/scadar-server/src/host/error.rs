@@ -5,6 +5,7 @@ use thiserror::Error;
 use crate::config::ServerError;
 use crate::driver::DriverError;
 use crate::engine::EngineError;
+use crate::http::ApiError;
 
 /// Errors raised while building, running, or stopping a [`super::Host`].
 #[derive(Debug, Error)]
@@ -62,6 +63,32 @@ pub enum HostError {
     /// The SIEM socket could not be opened.
     #[error("siem socket: {0}")]
     Siem(std::io::Error),
+
+    /// The HTTP server could not bind or start.
+    #[error("http server: {0}")]
+    Http(#[from] ApiError),
+
+    /// The user store file could not be read, parsed, or written.
+    #[error("user store {path}: {reason}")]
+    UserStore {
+        /// Store path.
+        path: String,
+        /// Why it failed.
+        reason: String,
+    },
+
+    /// The user store file grants group or other access (unix).
+    #[error("user store {path}: mode {mode:o} grants group or other access; chmod 600 it")]
+    UserStoreInsecure {
+        /// Store path.
+        path: String,
+        /// Permission bits found.
+        mode: u32,
+    },
+
+    /// The operating system random source failed.
+    #[error("random source: {0}")]
+    Random(String),
 
     /// A host thread could not start or ended abnormally.
     #[error("thread '{name}': {reason}")]

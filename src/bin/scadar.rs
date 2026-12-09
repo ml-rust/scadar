@@ -1,13 +1,16 @@
-//! `scadar` server command line: run a node, check a configuration, and print the example
-//! configuration.
+//! `scadar` server command line: run a node, check a configuration, add a user, and print
+//! the example configuration.
 
 use std::env;
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use scadar_server::{Host, HostOptions, ShutdownHandle, SystemClock, load};
+use scadar_core::Role;
+use scadar_server::{Host, HostOptions, ShutdownHandle, SystemClock, add_user, load};
+use zeroize::Zeroize;
 
 const EXAMPLE_CONFIG: &str = include_str!("../../examples/server/scadar.yaml");
 const EXAMPLE_CATALOG: &str = include_str!("../../examples/server/catalog.yaml");
@@ -16,10 +19,17 @@ const USAGE: &str = "usage: scadar <command>
   check-config <path>       load and validate a server configuration
   print-default-config      print an annotated example configuration
   print-default-catalog     print the example tag catalog it refers to
+  add-user --config <path> --user <name> --role <role>
+                            create or replace a login in the config's auth.store_path;
+                            reads the password from the first line of stdin; role is
+                            viewer, operator, engineer, admin, or auditor
   run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]
                             run a node until SIGINT, SIGTERM, or SIGHUP arrives, the
                             stop file appears, or stdin closes; relative storage paths
                             resolve against the config directory";
+
+/// Most bytes `add-user` reads from stdin for the password line, newline included.
+const MAX_PASSWORD_LINE: u64 = 1_024;
 
 /// How often the stop file is checked.
 const STOP_FILE_POLL: Duration = Duration::from_millis(500);
@@ -78,6 +88,9 @@ fn run_node(args: &[&str]) -> Result<(), String> {
         stop.watch_stdin_eof().map_err(|e| e.to_string())?;
     }
     let host = Host::build(loaded, options).map_err(|e| e.to_string())?;
+    if let Some(addr) = host.http_addr() {
+        eprintln!("scadar: http listening on {addr}");
+    }
     let health = host.health();
     println!(
         "scadar: node {node} running ({} drivers, next audit sequence {})",
@@ -92,6 +105,57 @@ fn run_node(args: &[&str]) -> Result<(), String> {
     } else {
         Err("shutdown was not clean; see the report above".to_owned())
     }
+}
+
+fn parse_role(name: &str) -> Result<Role, String> {
+    Ok(match name {
+        "viewer" => Role::Viewer,
+        "operator" => Role::Operator,
+        "engineer" => Role::Engineer,
+        "admin" => Role::Admin,
+        "auditor" => Role::Auditor,
+        _ => return Err(format!("unknown role '{name}'\n{USAGE}")),
+    })
+}
+
+fn add_user_cmd(args: &[&str]) -> Result<(), String> {
+    let (mut config, mut user, mut role) = (None, None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match *arg {
+            "--config" => config = it.next().copied(),
+            "--user" => user = it.next().copied(),
+            "--role" => role = it.next().copied(),
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    let (Some(config), Some(user), Some(role)) = (config, user, role) else {
+        return Err(USAGE.to_owned());
+    };
+    let role = parse_role(role)?;
+    let path = Path::new(config);
+    let loaded = load(path).map_err(|e| e.to_string())?;
+    let mut password = String::new();
+    let read = std::io::stdin()
+        .lock()
+        .take(MAX_PASSWORD_LINE)
+        .read_line(&mut password);
+    // A line cut off at the limit is refused rather than saved truncated.
+    let complete = password.ends_with('\n')
+        || u64::try_from(password.len()).is_ok_and(|n| n < MAX_PASSWORD_LINE);
+    let trimmed = password.trim_end_matches(['\r', '\n']);
+    let result = match read {
+        Ok(_) if !complete => Err(format!(
+            "password line longer than {MAX_PASSWORD_LINE} bytes"
+        )),
+        Ok(_) if trimmed.is_empty() => Err("no password on stdin".to_owned()),
+        Ok(_) => add_user(&loaded, path.parent(), user, role, trimmed).map_err(|e| e.to_string()),
+        Err(e) => Err(format!("reading the password: {e}")),
+    };
+    password.zeroize();
+    let store = result?;
+    println!("scadar: user {user} saved to {}", store.display());
+    Ok(())
 }
 
 fn check_config(path: &str) -> Result<(), String> {
@@ -124,6 +188,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         ["run", rest @ ..] => run_node(rest),
+        ["add-user", rest @ ..] => add_user_cmd(rest),
         _ => Err(USAGE.to_owned()),
     }
 }

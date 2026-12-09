@@ -116,6 +116,14 @@ impl CredentialStore {
         &self.config
     }
 
+    /// Replace the authentication configuration after validating it, keeping every user,
+    /// token, and lockout record; use it when a deployment config overrides a loaded store's.
+    pub fn with_config(mut self, config: AuthConfig) -> CoreResult<Self> {
+        config.validate()?;
+        self.config = config;
+        Ok(self)
+    }
+
     /// Insert or replace a user account hashed with the configured [`PasswordHasherPolicy`].
     pub fn upsert_user(
         &mut self,
@@ -214,7 +222,10 @@ impl CredentialStore {
     /// Unknown or disabled users spend one KDF evaluation under the current policy before
     /// returning [`CoreError::InvalidCredentials`]. Failed [`LoginChannel::Remote`] attempts
     /// trigger progressive exponential backoff once `remote_grace_attempts` is exceeded;
-    /// [`LoginChannel::LocalConsole`] is never locked out. A successful login against a legacy,
+    /// [`LoginChannel::LocalConsole`] is never locked out. A locked-out attempt spends one
+    /// decoy KDF evaluation and returns [`CoreError::RemoteAccountLocked`] for audit; callers
+    /// facing the network must answer it exactly like [`CoreError::InvalidCredentials`] so the
+    /// response does not confirm that the account exists. A successful login against a legacy,
     /// other-algorithm, or below-policy credential rewrites it as a PHC string under the
     /// current policy; a rehash failure keeps the old credential and still logs in.
     pub fn authenticate_with_outcome(
@@ -251,6 +262,9 @@ impl CredentialStore {
             && let Some(locked_until_ms) = user.remote_locked_until_ms
             && now_ms < locked_until_ms
         {
+            // Spend the same KDF work as a wrong password so timing does not reveal the
+            // lockout, and with it the account; the caller answers as for bad credentials.
+            self.dummy.burn(&policy, password.as_bytes())?;
             return Err(CoreError::RemoteAccountLocked {
                 username: user.username.clone(),
                 locked_until_ms,

@@ -60,6 +60,11 @@ impl Engine {
                 self.on_auth_failure(now, &actor, peer.as_deref(), out)
             }
             EngineInput::AuthSuccess { actor } => self.on_auth_success(now, &actor, out),
+            EngineInput::AuditExport {
+                actor,
+                from_sequence,
+                records,
+            } => self.on_audit_export(now, &actor, from_sequence, records, out),
             EngineInput::TimeSample(sample) => self.on_time_sample(now, sample, out),
             EngineInput::Certificates(certs) => self.on_certificates(now, &certs, out),
             EngineInput::Storage(condition) => self.on_storage(now, condition, out),

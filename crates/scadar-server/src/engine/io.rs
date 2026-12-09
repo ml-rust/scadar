@@ -180,6 +180,15 @@ pub enum EngineInput {
         /// Username.
         actor: String,
     },
+    /// Sealed audit records were exported: seals one `audit.export` record.
+    AuditExport {
+        /// Exporting user.
+        actor: String,
+        /// First sequence requested.
+        from_sequence: u64,
+        /// Records handed out.
+        records: u64,
+    },
     /// Host clock observation.
     TimeSample(TimeSample),
     /// Current certificate validity ends.

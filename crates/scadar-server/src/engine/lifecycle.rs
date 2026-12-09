@@ -11,6 +11,16 @@ pub const SERVER_START: &str = "server.start";
 /// Audit event type sealed by [`super::EngineInput::Shutdown`].
 pub const SERVER_STOP: &str = "server.stop";
 
+/// Audit event type sealed by [`super::EngineInput::AuditExport`].
+pub const AUDIT_EXPORT: &str = "audit.export";
+
+#[derive(Serialize)]
+struct ExportPayload<'a> {
+    actor: &'a str,
+    from_sequence: u64,
+    records: u64,
+}
+
 #[derive(Serialize)]
 struct StartPayload<'a> {
     node_id: &'a str,
@@ -42,6 +52,25 @@ impl Engine {
         self.audit.seal(out, now, SERVER_START, &payload)?;
         self.started = true;
         Ok(())
+    }
+
+    /// Seal one `audit.export` record naming who exported which records.
+    pub(super) fn on_audit_export(
+        &mut self,
+        now: i64,
+        actor: &str,
+        from_sequence: u64,
+        records: u64,
+        out: &mut Outputs,
+    ) -> Result<(), EngineError> {
+        let payload = ExportPayload {
+            actor,
+            from_sequence,
+            records,
+        };
+        self.audit
+            .seal(out, now, AUDIT_EXPORT, &payload)
+            .map(|_| ())
     }
 
     /// Withdraw this step's writes, seal `server.stop` once, and refuse control from now on.

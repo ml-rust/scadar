@@ -228,3 +228,48 @@ fn credential_store_and_break_glass_canonical_json_are_deterministic() -> CoreRe
     );
     Ok(())
 }
+
+#[test]
+fn locked_remote_attempt_spends_decoy_work_and_keeps_lockout() -> CoreResult<()> {
+    let mut store = CredentialStore::new(test_auth_config())?;
+    store.upsert_user(
+        "op.amina",
+        Role::Operator,
+        "plant-secret-42",
+        b"salt-op-amina-002",
+    )?;
+    for t in [1_000_i64, 2_000, 3_000, 4_000] {
+        assert!(matches!(
+            store.authenticate("op.amina", "wrong", LoginChannel::Remote, t),
+            Err(CoreError::InvalidCredentials)
+        ));
+    }
+    // Wrong passwords against a known account verify its own credential, not the decoy.
+    assert!(!store.dummy.is_primed());
+
+    // Locked: both the right and a wrong password are refused after the same decoy work.
+    for (password, t) in [("plant-secret-42", 4_500_i64), ("wrong", 4_600)] {
+        assert!(matches!(
+            store.authenticate("op.amina", password, LoginChannel::Remote, t),
+            Err(CoreError::RemoteAccountLocked {
+                locked_until_ms: 6_000,
+                ..
+            })
+        ));
+    }
+    assert!(store.dummy.is_primed());
+    // A locked attempt neither extends nor clears the lockout.
+    assert_eq!(
+        store
+            .user("op.amina")
+            .and_then(|u| u.remote_locked_until_ms),
+        Some(6_000)
+    );
+    assert_eq!(
+        store
+            .user("op.amina")
+            .map(|u| u.consecutive_remote_failures),
+        Some(4)
+    );
+    Ok(())
+}

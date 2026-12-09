@@ -15,6 +15,8 @@ pub const DEFAULT_AUDIT_LIMIT: u32 = 1_000;
 pub const MAX_AUDIT_LIMIT: u32 = 10_000;
 const MAX_TAG_LEN: usize = 128;
 const MAX_FIELD_LEN: usize = 256;
+/// Longest login username in bytes.
+const MAX_USER_LEN: usize = 64;
 
 const KNOWN_PATHS: [&str; 8] = [
     "/healthz",
@@ -82,7 +84,10 @@ fn login(backend: &dyn ApiBackend, req: &mut Request, peer: &str) -> Result<Resp
     let parsed = parse_json::<LoginBody>(req);
     req.body.zeroize();
     let mut body = parsed?;
-    let result = if body.user.is_empty() || body.user.len() > MAX_TAG_LEN {
+    let malformed = body.user.is_empty()
+        || body.user.len() > MAX_USER_LEN
+        || body.user.chars().any(char::is_control);
+    let result = if malformed {
         Err(ApiError::BadRequest("invalid user".into()))
     } else {
         backend.login(&body.user, &body.password, peer)

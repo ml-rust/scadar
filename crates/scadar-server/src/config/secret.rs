@@ -79,18 +79,29 @@ fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing<String>> {
         source,
     };
     let mut file = File::open(path).map_err(io_err)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = file.metadata().map_err(io_err)?.permissions().mode() & 0o7777;
-        if mode & 0o177 != 0 {
-            return Err(ServerError::SecretFileInsecure {
-                path: path.display().to_string(),
-                mode,
-            });
-        }
+    if let Some(mode) = wide_mode(&file, 0o177).map_err(io_err)? {
+        return Err(ServerError::SecretFileInsecure {
+            path: path.display().to_string(),
+            mode,
+        });
     }
     let mut out = Zeroizing::new(String::new());
     file.read_to_string(&mut out).map_err(io_err)?;
     Ok(out)
+}
+
+/// Permission bits (`& 0o7777`) of `file` when any bit of `forbidden` is set; `None` when
+/// the mode is tight enough, and always `None` off unix.
+pub(crate) fn wide_mode(file: &File, forbidden: u32) -> std::io::Result<Option<u32>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file.metadata()?.permissions().mode() & 0o7777;
+        Ok((mode & forbidden != 0).then_some(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, forbidden);
+        Ok(None)
+    }
 }

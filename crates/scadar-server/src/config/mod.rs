@@ -17,4 +17,5 @@ pub use model::{
     SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig, SyncSpec,
 };
 pub use secret::SecretSource;
+pub(crate) use secret::wide_mode;
 pub use validate::validate;

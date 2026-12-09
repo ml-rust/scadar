@@ -27,13 +27,13 @@ pub use driver::{
     backoff_delay_ms, build_driver,
 };
 pub use engine::{
-    Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine, EngineError,
-    EngineInput, EngineOptions, OperatorAction, OperatorCommand, OperatorReply, Outputs,
-    SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP,
+    AUDIT_EXPORT, Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine,
+    EngineError, EngineInput, EngineOptions, OperatorAction, OperatorCommand, OperatorReply,
+    Outputs, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP,
 };
 pub use host::{
     CommState, CvtSnapshot, DriverHealth, EngineSummary, HealthProbe, HealthReport, Host,
-    HostError, HostOptions, HostReport, ShutdownHandle, StorageHealth, StorageSummary,
+    HostError, HostOptions, HostReport, ShutdownHandle, StorageHealth, StorageSummary, add_user,
 };
 pub use http::{
     ApiBackend, ApiError, ControlVerb, DEFAULT_AUDIT_LIMIT, HealthView, HttpHandle, HttpLimits,

@@ -8,18 +8,22 @@ use std::time::Duration;
 use scadar_core::{IngestTier, TagId, VtqSample};
 use scadar_store::IngestItem;
 
+use super::bridge::{ApiCall, Fanout};
 use super::health::{CommState, DriverCell, HealthState, add, add_usize};
 use super::options::EngineSummary;
 use super::siem::SiemWriter;
 use super::storage::{SharedQueue, lock};
 use crate::driver::{Clock, DriverEvent, WriteCommand};
-use crate::engine::{DriverWrite, Engine, EngineInput, Outputs};
+use crate::engine::{DriverWrite, Engine, EngineInput, OperatorReply, Outputs};
 
 /// Latest CVT value per tag id, published by the engine thread after every step.
 pub type CvtSnapshot = Arc<RwLock<BTreeMap<u32, VtqSample>>>;
 
 /// Most driver events folded into one step; the rest wait in the bounded channel.
 const MAX_EVENTS_PER_STEP: usize = 4096;
+
+/// Most API inputs of each queue folded into one step; the rest wait in their channel.
+const MAX_API_PER_STEP: usize = 256;
 
 /// Reason recorded in the `server.stop` audit record.
 const STOP_REASON: &str = "host shutdown";
@@ -38,6 +42,13 @@ pub(super) struct EngineWorker {
     pub(super) cvt: CvtSnapshot,
     pub(super) state: Arc<HealthState>,
     pub(super) stop: Arc<AtomicBool>,
+    /// Operator and export inputs from the HTTP API.
+    pub(super) api: Receiver<ApiCall>,
+    /// Login audit inputs from the HTTP API, queued apart so a login flood cannot crowd
+    /// out operator calls.
+    pub(super) auth: Receiver<EngineInput>,
+    /// WebSocket delta fan-out fed with each step's CVT changes.
+    pub(super) fanout: Arc<Fanout>,
 }
 
 struct Loop {
@@ -45,6 +56,8 @@ struct Loop {
     /// Inputs produced outside a driver event (write refusals, storage conditions).
     carry: Vec<EngineInput>,
     steps: u64,
+    /// Reply slots of operator inputs, by correlation id.
+    waiting: BTreeMap<u64, SyncSender<OperatorReply>>,
 }
 
 impl EngineWorker {
@@ -59,6 +72,7 @@ impl EngineWorker {
             w: self,
             carry: vec![EngineInput::Startup],
             steps: 0,
+            waiting: BTreeMap::new(),
         };
         let tick = l.w.tick_ms.max(1);
         let mut next_tick = l.w.clock.now_ms();
@@ -105,7 +119,29 @@ impl Loop {
                 }
             }
         }
+        self.take_api(&mut inputs);
         inputs
+    }
+
+    /// Take queued API inputs without waiting, remembering where operator replies go.
+    ///
+    /// Login and operator queues each yield up to [`MAX_API_PER_STEP`] inputs per step.
+    fn take_api(&mut self, inputs: &mut Vec<EngineInput>) {
+        for _ in 0..MAX_API_PER_STEP {
+            let Ok(input) = self.w.auth.try_recv() else {
+                break;
+            };
+            inputs.push(input);
+        }
+        for _ in 0..MAX_API_PER_STEP {
+            let Ok(call) = self.w.api.try_recv() else {
+                break;
+            };
+            if let (EngineInput::Operator(cmd), Some(reply)) = (&call.input, call.reply) {
+                self.waiting.insert(cmd.correlation_id, reply);
+            }
+            inputs.push(call.input);
+        }
     }
 
     /// Take every queued event without waiting.
@@ -117,6 +153,7 @@ impl Loop {
                 Err(_) => break,
             }
         }
+        self.take_api(&mut inputs);
         inputs
     }
 
@@ -196,6 +233,7 @@ impl Loop {
             siem,
             conditions,
             faults,
+            replies,
             ..
         } = out;
         // Grant before write: the step's sealed grant records enter the ingest queue (FIFO
@@ -217,6 +255,13 @@ impl Loop {
             };
             add(counter, 1);
         }
+        for reply in replies {
+            if let Some(slot) = self.waiting.remove(&reply.correlation_id) {
+                // The caller may have timed out and gone; the reply is then dropped.
+                let _ = slot.try_send(reply);
+            }
+        }
+        self.w.fanout.publish(&cvt_deltas);
         if !cvt_deltas.is_empty() {
             let mut map = self.w.cvt.write().unwrap_or_else(PoisonError::into_inner);
             for sample in cvt_deltas {
