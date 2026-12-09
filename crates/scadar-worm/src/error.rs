@@ -193,6 +193,10 @@ pub enum WormError {
     /// Signing backend failed to produce a signature.
     #[error("signer error: {0}")]
     Signer(String),
+
+    /// The chain reached the largest sequence number; no further record can be sealed.
+    #[error("audit chain sequence exhausted")]
+    SequenceExhausted,
 }
 
 impl WormError {

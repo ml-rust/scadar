@@ -5,6 +5,7 @@
 mod canon;
 mod chain;
 mod error;
+mod head;
 mod hex;
 mod manifest;
 mod merkle;
@@ -18,6 +19,7 @@ pub use chain::{
     GENESIS_PREV_HASH, HashChain, WormRecord, compute_record_hash, record_signature_message,
 };
 pub use error::{WormError, WormResult};
+pub use head::{ChainHead, seal_record};
 pub use hex::{decode_hex, encode_hex};
 pub use manifest::{
     ArchiveBundle, ArchiveManifest, MANIFEST_SCHEMA_VERSION, VerificationReport, verify_bundle,

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{WormError, WormResult};
+use crate::head::seal_record;
 use crate::hex::{decode_hex32, encode_hex};
 use crate::signer::{SigAlg, WormSigner};
 
@@ -156,32 +157,16 @@ impl HashChain {
         let prev_hash = self
             .records
             .last()
-            .map_or_else(|| GENESIS_PREV_HASH.to_owned(), |r| r.record_hash.clone());
-        let signer_kid = signer.kid().to_owned();
-        let event_type = event_type.into();
-        let payload = payload.into();
-        let record_hash = compute_record_hash(
+            .map_or(GENESIS_PREV_HASH, |r| r.record_hash.as_str());
+        let record = seal_record(
+            signer,
             self.epoch,
             sequence,
-            timestamp_ms,
-            &signer_kid,
-            &event_type,
-            &payload,
-            &prev_hash,
-        )?;
-        let signature = encode_hex(&signer.sign(&record_signature_message(&record_hash)?)?);
-        let record = WormRecord {
-            sequence,
-            epoch: self.epoch,
-            timestamp_ms,
-            signer_kid,
-            event_type,
-            payload,
             prev_hash,
-            record_hash,
-            sig_alg: signer.alg(),
-            signature,
-        };
+            timestamp_ms,
+            event_type.into(),
+            payload.into(),
+        )?;
         self.records.push(record);
         self.records.last().ok_or(WormError::EmptyRecordSet)
     }
