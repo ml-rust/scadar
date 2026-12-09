@@ -336,6 +336,8 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
 | POST | `/api/control` | session; role checked per action | Operator action. |
 | GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
+| GET | `/api/history/raw` | session with telemetry view | Stored samples of one tag. See History Queries. |
+| GET | `/api/history/agg` | session with telemetry view | Interval aggregates of one tag. See History Queries. |
 | GET | `/ws` | session (header, cookie, or `token` query) | WebSocket live feed. |
 
 `POST /api/control` body fields:
@@ -372,6 +374,28 @@ A 503 for a reply timeout means the outcome is unknown. Check the audit log befo
 The session cookie is `scadar_session`, with `Path=/`, `HttpOnly`, and `SameSite=Strict`. It has no `Secure` flag, because the server does not speak TLS.
 
 Sessions end after 12 hours. After the idle timeout (default 15 minutes) a session is downgraded to viewer role.
+
+## History Queries
+
+History reads use their own read-only database connection, so a long query never delays polling, control, or storage. A query that runs past the engine reply wait (at least 5 s) answers 503. Times are Unix milliseconds; every window is `[start, end)`.
+
+Raw samples: `GET /api/history/raw?tag=LEVEL&start=<ms>&end=<ms>&limit=<n>`. `limit` is 1 to 100000, default 10000. The reply is `{"tag","start_ms","end_ms","samples":[{"timestamp_ms","value","quality"}]}` in time order.
+
+Aggregates: `GET /api/history/agg?tag=LEVEL&start=<ms>&end=<ms>&step_ms=<ms>&fn=avg,min,max`. At most 10000 intervals; the last one is cut at `end`. Each interval in `"intervals"` carries `start_ms`, `end_ms`, `quality`, and one field per requested function (`null` when there is no data).
+
+| `fn` | Value |
+| --- | --- |
+| `avg` (default) | Time-weighted average over the good part of the interval. |
+| `min` / `max` | Smallest / largest value, including values reconstructed at the interval edges. |
+| `count` | Stored good samples in the interval. |
+| `first` / `last` / `delta` | First and last stored good sample, and `last - first`. |
+| `total` | Time integral divided by `total_unit_ms` (default 1000, so a per-second rate sums to units). |
+| `percent_good` | Share of the interval covered by good data. |
+| `duration_bad` | Milliseconds with bad quality or no data. |
+
+Between stored samples, `float` tags are drawn as straight lines and `int` and `bool` tags hold their value until the next sample. Swinging-door compression stores exactly the points where the line bends, so the line between them is the recorded signal. The sample before `start` and the first one at or after `end` shape the interval edges. Time after the last stored sample has no data.
+
+Interval `quality` is `Good` when good data covers the whole interval and every sample used is `Good`, `Bad` when the interval has no good data, and `Uncertain` otherwise. Samples with bad, stale, or configuration-error quality are left out of the values.
 
 ## WebSocket Feed
 

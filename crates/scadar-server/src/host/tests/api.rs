@@ -219,6 +219,75 @@ fn http_api_serves_probes_login_cvt_control_ws_and_audit() -> TestResult {
     Ok(())
 }
 
+fn json_of(reply: &Reply) -> Result<serde_json::Value, Box<dyn Error>> {
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    Ok(serde_json::from_str(&reply.body)?)
+}
+
+#[test]
+fn history_queries_read_stored_samples() -> TestResult {
+    let dir = TempDir::new("api-history")?;
+    let (host, addr) = start(&dir)?;
+    let token = eventually("login", || {
+        let reply = login(addr, "op", "op-pass-1")?;
+        (reply.status == 200).then(|| token_of(&reply)).transpose()
+    })?;
+    // FLOW is a compliance tag, stored raw on every poll.
+    let raw = "/api/history/raw?tag=FLOW&start=0&end=9000000000000&limit=5";
+    let samples = eventually("stored FLOW samples", || {
+        let json = json_of(&request(addr, "GET", raw, Some(&token), None)?)?;
+        let samples = json
+            .get("samples")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        Ok((!samples.is_empty()).then_some(samples))
+    })?;
+    assert!(samples.len() <= 5);
+    let first = samples.first().ok_or("no sample")?;
+    let t = first
+        .get("timestamp_ms")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or("no timestamp")?;
+    assert_eq!(first.get("quality").and_then(|q| q.as_str()), Some("Good"));
+
+    let agg = format!(
+        "/api/history/agg?tag=FLOW&start={}&end={}&step_ms=1000&fn=avg,count,percent_good",
+        t.saturating_sub(5_000),
+        t.saturating_add(5_000)
+    );
+    let json = json_of(&request(addr, "GET", &agg, Some(&token), None)?)?;
+    let intervals = json
+        .get("intervals")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no intervals")?;
+    assert_eq!(intervals.len(), 10);
+    let counted: u64 = intervals
+        .iter()
+        .filter_map(|i| i.get("count").and_then(serde_json::Value::as_u64))
+        .sum();
+    assert!(counted > 0, "{}", json);
+    // FLOW reads 0 from the sim driver.
+    assert!(intervals.iter().any(|i| {
+        i.get("avg")
+            .and_then(serde_json::Value::as_f64)
+            .is_some_and(|v| v.abs() < 1e-9)
+    }));
+
+    let too_many = "/api/history/agg?tag=FLOW&start=0&end=20000&step_ms=1";
+    assert_eq!(
+        request(addr, "GET", too_many, Some(&token), None)?.status,
+        400
+    );
+    let unknown = "/api/history/raw?tag=NOPE&start=0&end=10";
+    assert_eq!(
+        request(addr, "GET", unknown, Some(&token), None)?.status,
+        400
+    );
+    assert!(host.shutdown().clean());
+    Ok(())
+}
+
 #[test]
 fn bind_failure_fails_the_build() -> TestResult {
     let dir = TempDir::new("api-bind")?;

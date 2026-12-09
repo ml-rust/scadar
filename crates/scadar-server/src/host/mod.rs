@@ -8,6 +8,7 @@ mod ha_poll;
 mod ha_state;
 mod ha_wire;
 mod health;
+mod history;
 mod metrics;
 #[cfg(feature = "opcua")]
 mod opcua;

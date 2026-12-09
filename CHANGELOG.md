@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `history`: trends and reports can read stored history from the web API, as raw samples or as averages, minimums, maximums, totals, and data quality over fixed intervals, without slowing the running site. Query `/api/history/raw` or `/api/history/agg` with a viewer login, as shown in the operations guide.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

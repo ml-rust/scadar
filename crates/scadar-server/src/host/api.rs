@@ -9,7 +9,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use scadar_core::{AuthSession, CoreError, Permission, TagDataType, VtqSample};
-use scadar_store::{AuditStore, SqliteStore};
+use scadar_store::{AggregateSpec, AuditStore, HistorianSample, IntervalAggregate, SqliteStore};
 
 use super::bridge::{ApiCall, Fanout, send_within};
 use super::coerce::coerce;
@@ -18,6 +18,7 @@ use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, sign};
 use super::health::HealthProbe;
+use super::history::HistoryReader;
 use super::metrics::{ApiCounts, render};
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
@@ -172,6 +173,14 @@ impl HostApi {
         })
     }
 
+    fn history(&self) -> HistoryReader<'_> {
+        HistoryReader {
+            db_path: &self.db_path,
+            tags: &self.tags,
+            wait: self.reply_wait,
+        }
+    }
+
     fn read_audit(&self, from_seq: u64, limit: u32) -> Result<(Vec<u8>, u64), ApiError> {
         let unavailable = |e: scadar_store::StoreError| ApiError::Unavailable(e.to_string());
         let store = SqliteStore::open(&self.db_path).map_err(unavailable)?;
@@ -303,6 +312,24 @@ impl ApiBackend for HostApi {
             None,
         )?;
         Ok(lines)
+    }
+
+    fn history_raw(
+        &self,
+        tag: &str,
+        start_ms: i64,
+        end_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<HistorianSample>, ApiError> {
+        self.history().raw(tag, start_ms, end_ms, limit)
+    }
+
+    fn history_aggregates(
+        &self,
+        tag: &str,
+        spec: AggregateSpec,
+    ) -> Result<Vec<IntervalAggregate>, ApiError> {
+        self.history().aggregates(tag, spec)
     }
 
     /// Lease view of this node for its pair peer, signed with the pair secret.

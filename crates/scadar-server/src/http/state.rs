@@ -2,6 +2,7 @@ use std::fmt;
 use std::sync::mpsc::Receiver;
 
 use scadar_core::{Role, TagValue, VtqSample};
+use scadar_store::{AggregateSpec, HistorianSample, IntervalAggregate};
 use serde::{Deserialize, Serialize};
 
 use super::error::ApiError;
@@ -49,6 +50,32 @@ pub trait ApiBackend: Send + Sync {
         from_seq: u64,
         limit: u32,
     ) -> Result<Vec<u8>, ApiError>;
+    /// Stored samples of `tag` in `[start_ms, end_ms)`, at most `limit`, read off the
+    /// engine thread within the backend's query deadline.
+    ///
+    /// The default, for a backend without a historian, is [`ApiError::NotFound`].
+    fn history_raw(
+        &self,
+        tag: &str,
+        start_ms: i64,
+        end_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<HistorianSample>, ApiError> {
+        let _ = (tag, start_ms, end_ms, limit);
+        Err(ApiError::NotFound)
+    }
+    /// Fixed-interval aggregates of `tag`; the backend sets `spec.interpolation` from the
+    /// tag's data type.
+    ///
+    /// The default, for a backend without a historian, is [`ApiError::NotFound`].
+    fn history_aggregates(
+        &self,
+        tag: &str,
+        spec: AggregateSpec,
+    ) -> Result<Vec<IntervalAggregate>, ApiError> {
+        let _ = (tag, spec);
+        Err(ApiError::NotFound)
+    }
     /// This node's HA lease view echoing `nonce`, signed with the pair secret.
     ///
     /// The default, for a node outside an HA pair, is [`ApiError::NotFound`].

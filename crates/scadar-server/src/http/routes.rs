@@ -5,6 +5,7 @@ use zeroize::Zeroize;
 
 use super::auth::{self, TokenSource};
 use super::error::ApiError;
+use super::history::{self, HISTORY_AGG_PATH, HISTORY_RAW_PATH};
 use super::request::Request;
 use super::response::{JSON, NDJSON, PROMETHEUS, Response};
 use super::state::{ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, OperatorRequest};
@@ -13,7 +14,7 @@ use super::state::{ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, Operat
 pub const DEFAULT_AUDIT_LIMIT: u32 = 1_000;
 /// Largest `limit` of `GET /api/audit`.
 pub const MAX_AUDIT_LIMIT: u32 = 10_000;
-const MAX_TAG_LEN: usize = 128;
+pub(super) const MAX_TAG_LEN: usize = 128;
 const MAX_FIELD_LEN: usize = 256;
 /// Longest login username in bytes.
 const MAX_USER_LEN: usize = 64;
@@ -21,7 +22,7 @@ const MAX_USER_LEN: usize = 64;
 /// Shortest and longest accepted lease nonce, in hex characters.
 const NONCE_HEX_LEN: std::ops::RangeInclusive<usize> = 32..=64;
 
-const KNOWN_PATHS: [&str; 9] = [
+const KNOWN_PATHS: [&str; 11] = [
     "/healthz",
     "/readyz",
     "/metrics",
@@ -29,6 +30,8 @@ const KNOWN_PATHS: [&str; 9] = [
     "/api/cvt",
     "/api/control",
     "/api/audit",
+    HISTORY_RAW_PATH,
+    HISTORY_AGG_PATH,
     HA_LEASE_PATH,
     "/ws",
 ];
@@ -45,6 +48,8 @@ pub(super) fn handle(backend: &dyn ApiBackend, req: &mut Request, peer: &str) ->
         ("GET", "/api/cvt") => cvt(backend, req),
         ("POST", "/api/control") => control(backend, req, peer),
         ("GET", "/api/audit") => audit(backend, req),
+        ("GET", HISTORY_RAW_PATH) => history::raw(backend, req),
+        ("GET", HISTORY_AGG_PATH) => history::aggregates(backend, req),
         ("GET", HA_LEASE_PATH) => ha_lease(backend, req),
         (_, path) if KNOWN_PATHS.contains(&path) => Err(ApiError::MethodNotAllowed),
         _ => Err(ApiError::NotFound),
@@ -194,7 +199,11 @@ fn control(backend: &dyn ApiBackend, req: &Request, peer: &str) -> Result<Respon
     Ok(Response::json((200, "OK"), &reply))
 }
 
-fn query_number<T: std::str::FromStr>(req: &Request, key: &str, default: T) -> Result<T, ApiError> {
+pub(super) fn query_number<T: std::str::FromStr>(
+    req: &Request,
+    key: &str,
+    default: T,
+) -> Result<T, ApiError> {
     req.query_param(key).map_or(Ok(default), |raw| {
         raw.parse()
             .map_err(|_| ApiError::BadRequest(format!("invalid '{key}'")))

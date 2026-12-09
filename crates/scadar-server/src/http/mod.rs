@@ -3,6 +3,7 @@ mod base64;
 mod client;
 mod deadline;
 mod error;
+mod history;
 mod request;
 mod response;
 mod routes;

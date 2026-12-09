@@ -224,3 +224,43 @@ fn ha_lease_is_signed_and_needs_a_hex_nonce() -> TestResult {
     assert_eq!(call(&backend, &post)?.status(), 405);
     Ok(())
 }
+
+#[test]
+fn history_routes_check_auth_and_parameters() -> TestResult {
+    let backend = MockBackend::new();
+    let raw = "/api/history/raw?tag=LEVEL&start=0&end=10";
+    assert_eq!(call(&backend, &get(raw, None))?.status(), 401);
+    // The mock has no historian, so a valid query reaches the backend default.
+    assert_eq!(
+        call(&backend, &get(raw, Some(OPERATOR_TOKEN)))?.status(),
+        404
+    );
+    for bad in [
+        "/api/history/raw?tag=LEVEL&start=10&end=10",
+        "/api/history/raw?tag=LEVEL&start=0&end=10&limit=0",
+        "/api/history/raw?tag=LEVEL&start=0&end=10&limit=100001",
+        "/api/history/raw?start=0&end=10",
+        "/api/history/agg?tag=LEVEL&start=0&end=10",
+        "/api/history/agg?tag=LEVEL&start=0&end=10&step_ms=1&fn=median",
+        "/api/history/agg?tag=LEVEL&start=0&end=10001&step_ms=1",
+    ] {
+        assert_eq!(
+            call(&backend, &get(bad, Some(OPERATOR_TOKEN)))?.status(),
+            400,
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        call(&backend, &get("/api/history/agg", Some(OPERATOR_TOKEN)))?.status(),
+        400
+    );
+    assert_eq!(
+        call(
+            &backend,
+            &post("/api/history/raw", Some(OPERATOR_TOKEN), "{}")
+        )?
+        .status(),
+        405
+    );
+    Ok(())
+}
