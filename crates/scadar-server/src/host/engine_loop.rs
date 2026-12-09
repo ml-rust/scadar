@@ -1,0 +1,280 @@
+use std::collections::BTreeMap;
+use std::mem;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::Duration;
+
+use scadar_core::{IngestTier, TagId, VtqSample};
+use scadar_store::IngestItem;
+
+use super::health::{CommState, DriverCell, HealthState, add, add_usize};
+use super::options::EngineSummary;
+use super::siem::SiemWriter;
+use super::storage::{SharedQueue, lock};
+use crate::driver::{Clock, DriverEvent, WriteCommand};
+use crate::engine::{DriverWrite, Engine, EngineInput, Outputs};
+
+/// Latest CVT value per tag id, published by the engine thread after every step.
+pub type CvtSnapshot = Arc<RwLock<BTreeMap<u32, VtqSample>>>;
+
+/// Most driver events folded into one step; the rest wait in the bounded channel.
+const MAX_EVENTS_PER_STEP: usize = 4096;
+
+/// Sole owner of the [`Engine`]: collects driver events for one tick, steps, and routes
+/// the outputs.
+pub(super) struct EngineWorker {
+    pub(super) engine: Engine,
+    pub(super) clock: Arc<dyn Clock>,
+    pub(super) tick_ms: u64,
+    pub(super) events: Receiver<DriverEvent>,
+    pub(super) commands: BTreeMap<String, SyncSender<WriteCommand>>,
+    pub(super) queue: SharedQueue,
+    pub(super) wake: SyncSender<()>,
+    pub(super) siem: SiemWriter,
+    pub(super) cvt: CvtSnapshot,
+    pub(super) state: Arc<HealthState>,
+    pub(super) stop: Arc<AtomicBool>,
+}
+
+struct Loop {
+    w: EngineWorker,
+    /// Inputs produced outside a driver event (write refusals, storage conditions).
+    carry: Vec<EngineInput>,
+    steps: u64,
+}
+
+impl EngineWorker {
+    /// Run until stopped, then run one final step over the events still queued.
+    pub(super) fn run(self) -> EngineSummary {
+        let state = Arc::clone(&self.state);
+        let _alive = super::health::AliveGuard::new(&state.engine_alive);
+        let mut l = Loop {
+            w: self,
+            carry: Vec::new(),
+            steps: 0,
+        };
+        let tick = l.w.tick_ms.max(1);
+        let mut next_tick = l.w.clock.now_ms();
+        while !l.stopped() {
+            let inputs = l.collect_until(next_tick);
+            let now = l.w.clock.now_ms();
+            next_tick = next_tick.saturating_add(tick);
+            if next_tick <= now {
+                next_tick = now.saturating_add(tick);
+            }
+            l.step(now, inputs, true);
+        }
+        let inputs = l.drain_now();
+        let now = l.w.clock.now_ms();
+        let writes_abandoned = l.step(now, inputs, false);
+        EngineSummary {
+            steps: l.steps,
+            audit_next_sequence: l.w.engine.audit_head().next_sequence(),
+            writes_abandoned,
+        }
+    }
+}
+
+impl Loop {
+    fn stopped(&self) -> bool {
+        self.w.stop.load(Ordering::Acquire)
+    }
+
+    /// Gather driver events until the clock reaches `deadline`, stop, or the step cap.
+    fn collect_until(&mut self, deadline: u64) -> Vec<EngineInput> {
+        let mut inputs = mem::take(&mut self.carry);
+        while inputs.len() < MAX_EVENTS_PER_STEP && !self.stopped() {
+            let now = self.w.clock.now_ms();
+            if now >= deadline {
+                break;
+            }
+            let left = deadline.saturating_sub(now).min(self.w.tick_ms.max(1));
+            match self.w.events.recv_timeout(Duration::from_millis(left)) {
+                Ok(event) => self.adapt(event, &mut inputs),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.w.clock.sleep_ms(left);
+                    break;
+                }
+            }
+        }
+        inputs
+    }
+
+    /// Take every queued event without waiting.
+    fn drain_now(&mut self) -> Vec<EngineInput> {
+        let mut inputs = mem::take(&mut self.carry);
+        while inputs.len() < MAX_EVENTS_PER_STEP {
+            match self.w.events.try_recv() {
+                Ok(event) => self.adapt(event, &mut inputs),
+                Err(_) => break,
+            }
+        }
+        inputs
+    }
+
+    fn cell(&self, driver_id: &str) -> Option<&DriverCell> {
+        self.w.state.drivers.get(driver_id)
+    }
+
+    fn adapt(&self, event: DriverEvent, inputs: &mut Vec<EngineInput>) {
+        match event {
+            DriverEvent::Readings {
+                driver_id,
+                readings,
+            } => {
+                if let Some(c) = self.cell(&driver_id) {
+                    c.set_comm(CommState::Up);
+                }
+                let readings = readings
+                    .into_iter()
+                    .map(|r| VtqSample {
+                        tag_id: r.tag_id,
+                        ..r.vtq
+                    })
+                    .collect();
+                inputs.push(EngineInput::Readings {
+                    driver_id,
+                    readings,
+                });
+            }
+            DriverEvent::CommLost {
+                driver_id, error, ..
+            } => {
+                if let Some(c) = self.cell(&driver_id) {
+                    c.set_comm(CommState::Down);
+                    c.set_error(error.to_string());
+                }
+                inputs.push(EngineInput::CommLost { driver_id });
+            }
+            DriverEvent::CommRestored { driver_id } => {
+                if let Some(c) = self.cell(&driver_id) {
+                    c.set_comm(CommState::Up);
+                }
+                inputs.push(EngineInput::CommRestored { driver_id });
+            }
+            DriverEvent::WriteResult {
+                request_id, result, ..
+            } => {
+                let (ok, detail) = match result {
+                    Ok(ack) => (true, format!("acknowledged tag {}", ack.tag_id.0)),
+                    Err(e) => (false, e.to_string()),
+                };
+                inputs.push(EngineInput::WriteResult {
+                    request_id,
+                    ok,
+                    detail,
+                });
+            }
+        }
+    }
+
+    /// One engine step at `now`; returns the writes left undispatched.
+    fn step(&mut self, now: u64, mut inputs: Vec<EngineInput>, dispatch: bool) -> usize {
+        inputs.push(EngineInput::Tick);
+        let out = self.w.engine.step(now, inputs);
+        self.steps = self.steps.saturating_add(1);
+        let Outputs {
+            ingest,
+            cvt_deltas,
+            driver_writes,
+            siem,
+            conditions,
+            faults,
+            ..
+        } = out;
+        // Grant before write: the step's sealed grant records enter the ingest queue (FIFO
+        // with the spill) before any write of the same step reaches a driver queue, so a
+        // field write is never issued ahead of the audit record that authorized it.
+        self.submit(ingest);
+        let abandoned = if dispatch {
+            self.dispatch(driver_writes);
+            0
+        } else {
+            driver_writes.len()
+        };
+        let state = &self.w.state;
+        for event in &siem {
+            let counter = if self.w.siem.emit(event) {
+                &state.siem_sent
+            } else {
+                &state.siem_dropped
+            };
+            add(counter, 1);
+        }
+        if !cvt_deltas.is_empty() {
+            let mut map = self.w.cvt.write().unwrap_or_else(PoisonError::into_inner);
+            for sample in cvt_deltas {
+                map.insert(sample.tag_id.0, sample);
+            }
+        }
+        for c in conditions {
+            state.set_condition(format!("{}:{}", c.code, c.subject), c.active);
+        }
+        add_usize(&state.engine_faults, faults.len());
+        state.last_tick_ms.store(now, Ordering::Release);
+        state.audit_next_sequence.store(
+            self.w.engine.audit_head().next_sequence(),
+            Ordering::Release,
+        );
+        add(&state.ticks, 1);
+        abandoned
+    }
+
+    /// Queue every ingest item in order under one short lock, then wake the storage thread.
+    fn submit(&mut self, ingest: Vec<(IngestTier, IngestItem)>) {
+        if ingest.is_empty() {
+            return;
+        }
+        let state = &self.w.state;
+        {
+            let mut queue = lock(&self.w.queue);
+            for (tier, item) in ingest {
+                match (tier, item) {
+                    (IngestTier::Telemetry, IngestItem::Sample(sample)) => {
+                        queue.submit_telemetry(sample);
+                    }
+                    (_, item) => {
+                        if queue.submit_critical(item).is_err() {
+                            add(&state.critical_rejected, 1);
+                        }
+                    }
+                }
+            }
+            if let Some(condition) = queue.take_condition_change() {
+                self.carry.push(EngineInput::Storage(condition));
+            }
+            state.record_stats(&queue.stats());
+        }
+        let _ = self.w.wake.try_send(());
+    }
+
+    /// Hand writes to their driver queues; a refusal is fed back as a failed write result.
+    fn dispatch(&mut self, writes: Vec<DriverWrite>) {
+        for w in writes {
+            let request_id = w.request_id;
+            let command = WriteCommand {
+                request_id,
+                tag_id: TagId(w.tag_id),
+                value: w.value,
+                fencing_term: Some(w.fencing_term),
+            };
+            let sent = self
+                .w
+                .commands
+                .get(&w.driver_id)
+                .is_some_and(|tx| tx.try_send(command).is_ok());
+            if sent {
+                add(&self.w.state.writes_dispatched, 1);
+            } else {
+                add(&self.w.state.writes_refused, 1);
+                self.carry.push(EngineInput::WriteResult {
+                    request_id,
+                    ok: false,
+                    detail: format!("driver '{}' command queue full or stopped", w.driver_id),
+                });
+            }
+        }
+    }
+}

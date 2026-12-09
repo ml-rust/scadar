@@ -1,0 +1,104 @@
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::driver::Clock;
+use crate::engine::EngineOptions;
+
+/// Host settings not carried by the configuration file.
+#[derive(Clone)]
+pub struct HostOptions {
+    /// Time source for the engine and driver threads.
+    pub clock: Arc<dyn Clock>,
+    /// Directory that relative `storage` paths resolve against; `None` uses them as given.
+    pub base_dir: Option<PathBuf>,
+    /// Engine step period in milliseconds; `None` uses `http.tick_ms`.
+    pub tick_ms: Option<u64>,
+    /// Engine tuning.
+    pub engine: EngineOptions,
+    /// Bounded driver event channel depth.
+    pub event_capacity: usize,
+    /// Longest wait for each shutdown phase (driver stop, engine stop, storage drain).
+    pub shutdown_timeout_ms: u64,
+}
+
+impl HostOptions {
+    /// Defaults: config tick, 1024 driver events, 10 s per shutdown phase.
+    #[must_use]
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            clock,
+            base_dir: None,
+            tick_ms: None,
+            engine: EngineOptions::default(),
+            event_capacity: 1024,
+            shutdown_timeout_ms: 10_000,
+        }
+    }
+}
+
+impl fmt::Debug for HostOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostOptions")
+            .field("base_dir", &self.base_dir)
+            .field("tick_ms", &self.tick_ms)
+            .field("engine", &self.engine)
+            .field("event_capacity", &self.event_capacity)
+            .field("shutdown_timeout_ms", &self.shutdown_timeout_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Engine thread totals at exit.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct EngineSummary {
+    /// Steps run, including the final step.
+    pub steps: u64,
+    /// Sequence the next sealed audit record would receive.
+    pub audit_next_sequence: u64,
+    /// Writes produced by the final step that were not dispatched because drivers had stopped.
+    pub writes_abandoned: usize,
+}
+
+/// Storage thread totals at exit.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct StorageSummary {
+    /// Critical items delivered.
+    pub delivered_critical: u64,
+    /// Telemetry items delivered.
+    pub delivered_telemetry: u64,
+    /// SDT tail rows written at shutdown.
+    pub sdt_flushed: usize,
+    /// Critical items still in memory when the drain ended; zero after a clean drain.
+    pub undelivered_memory: usize,
+    /// Critical items still in the spill when the drain ended; replayed at next start.
+    pub undelivered_spill: usize,
+    /// Last storage error, if the drain ended on one.
+    pub last_error: Option<String>,
+}
+
+/// Outcome of an orderly host stop.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct HostReport {
+    /// Driver threads that did not stop within the timeout or ended abnormally.
+    pub drivers_unjoined: usize,
+    /// Engine totals; `None` when the engine thread did not stop in time.
+    pub engine: Option<EngineSummary>,
+    /// Storage totals; `None` when the storage thread did not stop in time.
+    pub storage: Option<StorageSummary>,
+}
+
+impl HostReport {
+    /// True when every thread stopped and no critical item is left only in memory.
+    #[must_use]
+    pub fn clean(&self) -> bool {
+        self.drivers_unjoined == 0
+            && self.engine.is_some()
+            && self
+                .storage
+                .as_ref()
+                .is_some_and(|s| s.undelivered_memory == 0 && s.last_error.is_none())
+    }
+}

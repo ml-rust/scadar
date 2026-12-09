@@ -1,0 +1,108 @@
+use std::mem;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use super::build::Host;
+use super::engine_loop::CvtSnapshot;
+use super::health::{HealthProbe, HealthReport};
+use super::options::HostReport;
+use super::shutdown::{ShutdownHandle, join_bounded, spawn};
+use crate::driver::DriverRunner;
+
+/// Extra join wait for the storage thread past its drain deadline (SDT flush).
+const STORAGE_JOIN_MARGIN: Duration = Duration::from_secs(2);
+
+impl Host {
+    /// Current health, with driver watchdogs refreshed now.
+    #[must_use]
+    pub fn health(&self) -> HealthReport {
+        self.refresh_watchdogs();
+        self.probe.report()
+    }
+
+    /// Cloneable health view for other threads.
+    #[must_use]
+    pub fn probe(&self) -> HealthProbe {
+        self.probe.clone()
+    }
+
+    /// Shared CVT snapshot, updated after every engine step.
+    #[must_use]
+    pub fn cvt(&self) -> CvtSnapshot {
+        Arc::clone(&self.cvt)
+    }
+
+    /// Block until `stop` is requested or a host thread ends, then stop in order.
+    ///
+    /// Driver watchdogs are refreshed once per tick while waiting. On return `stop` is
+    /// requested, so a stop-file watcher on the same handle also exits.
+    #[must_use]
+    pub fn run_until(self, stop: &ShutdownHandle) -> HostReport {
+        let wait = Duration::from_millis(self.tick_ms);
+        while !stop.wait_timeout(wait) {
+            self.refresh_watchdogs();
+            if !self.threads_alive() {
+                break;
+            }
+        }
+        stop.request();
+        self.shutdown()
+    }
+
+    /// Orderly stop; each phase waits at most `shutdown_timeout_ms`.
+    ///
+    /// 1. Stop and join driver threads, so no new readings or write results arrive.
+    /// 2. Stop the engine: it runs one final step over queued events, submits that
+    ///    step's ingest, and leaves its writes undispatched. The engine has no dedicated
+    ///    shutdown input, so no extra audit record is sealed.
+    /// 3. Stop storage: it drains the queue into the stores, flushes SDT tails, and exits.
+    ///
+    /// A thread that misses its deadline is left detached and reported as missing.
+    #[must_use]
+    pub fn shutdown(mut self) -> HostReport {
+        let timeout = self.shutdown_timeout;
+        for runner in &self.runners {
+            runner.stop();
+        }
+        let runners = mem::take(&mut self.runners);
+        let count = runners.len();
+        let drivers_unjoined = spawn("scadar-driver-join", move || {
+            runners
+                .into_iter()
+                .map(DriverRunner::join)
+                .filter(Result::is_err)
+                .count()
+        })
+        .ok()
+        .and_then(|h| join_bounded(h, timeout))
+        .unwrap_or(count);
+        self.engine_stop.store(true, Ordering::Release);
+        let engine = self.engine.take().and_then(|h| join_bounded(h, timeout));
+        self.storage_stop.store(true, Ordering::Release);
+        let _ = self.wake.try_send(());
+        let storage = self
+            .storage
+            .take()
+            .and_then(|h| join_bounded(h, timeout.saturating_add(STORAGE_JOIN_MARGIN)));
+        HostReport {
+            drivers_unjoined,
+            engine,
+            storage,
+        }
+    }
+
+    fn threads_alive(&self) -> bool {
+        self.engine.as_ref().is_some_and(|h| !h.is_finished())
+            && self.storage.as_ref().is_some_and(|h| !h.is_finished())
+    }
+
+    fn refresh_watchdogs(&self) {
+        let now = self.clock.now_ms();
+        for runner in &self.runners {
+            if let Some(cell) = self.probe.state.drivers.get(runner.driver_id()) {
+                cell.set_watchdog(runner.last_ok_ms(), runner.watchdog_expired(now));
+            }
+        }
+    }
+}

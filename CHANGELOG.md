@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `server`: new `scadar` program that loads one YAML config for the whole site and checks it against the tag catalog, listing every problem at once. Run `scadar check-config site.yaml` before each deployment.
 - `server`: signing keys and other secrets are read from an environment variable or a locked-down file instead of the config. Point the config at `env:NAME` or `file:/path` and keep the file at mode 0600.
+- `server`: `scadar run --config site.yaml` runs the whole site: device polling, alarms, control, history, and the audit chain, which continues where it stopped after a restart. Stop it with `--stop-file <path>` or `--stop-on-stdin-eof`; it finishes pending writes to disk before exiting.
+- `security`: security events go to standard error or to a syslog collector over UDP. Set `siem.sink` to `stderr` or `udp:host:port`.
 - `drivers`: Modbus TCP devices are polled on their own thread with batched reads, automatic reconnect, and per-point scaling and word order. A lost device marks its values bad and raises an alarm. Describe each device under `drivers` in the config.
 - `control`: operator writes go through select-before-operate, are logged in the audit chain before they reach the device, and are confirmed by reading the value back. Writes are refused in shadow mode and from a standby node.
 - `alarms`: high and low limits with deadband are evaluated live, and every alarm, acknowledgement, and shelve is recorded in the audit chain. Set limits under `alarms` in the config.

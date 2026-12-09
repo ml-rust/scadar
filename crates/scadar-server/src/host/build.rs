@@ -1,0 +1,236 @@
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use scadar_core::{CriticalSpill, TwoTierIngestPolicy};
+use scadar_store::{
+    AuditStore, FileSpill, HistorianStore, HistorianWriter, IngestItem, IngestQueue, IngestSink,
+    SdtDefaults, SpillConfig, SqliteStore, recover_audit_head,
+};
+
+use super::engine_loop::{CvtSnapshot, EngineWorker};
+use super::error::HostError;
+use super::health::{HealthProbe, HealthState};
+use super::options::{EngineSummary, HostOptions, StorageSummary};
+use super::secrets;
+use super::shutdown::spawn;
+use super::siem::SiemWriter;
+use super::storage::StorageWorker;
+use crate::config::{LoadedConfig, ServerError};
+use crate::driver::{Clock, DriverRunner, FieldDriver, RunnerConfig, build_driver};
+use crate::engine::{AuditHead, AuditSetup, Engine};
+
+/// Running SCADA node: one engine thread, one storage thread, and one thread per driver.
+///
+/// Threads start in [`Host::build`]. Stop with [`Host::run_until`] or [`Host::shutdown`];
+/// dropping a host signals every thread to stop without waiting for it.
+pub struct Host {
+    pub(super) clock: Arc<dyn Clock>,
+    pub(super) runners: Vec<DriverRunner>,
+    pub(super) engine: Option<JoinHandle<EngineSummary>>,
+    pub(super) storage: Option<JoinHandle<StorageSummary>>,
+    pub(super) engine_stop: Arc<AtomicBool>,
+    pub(super) storage_stop: Arc<AtomicBool>,
+    pub(super) wake: SyncSender<()>,
+    pub(super) probe: HealthProbe,
+    pub(super) cvt: CvtSnapshot,
+    pub(super) tick_ms: u64,
+    pub(super) shutdown_timeout: Duration,
+}
+
+impl fmt::Debug for Host {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Host")
+            .field("runners", &self.runners)
+            .field("tick_ms", &self.tick_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.engine_stop.store(true, Ordering::Release);
+        self.storage_stop.store(true, Ordering::Release);
+        let _ = self.wake.try_send(());
+    }
+}
+
+fn resolve(base: Option<&Path>, path: &Path) -> PathBuf {
+    match base {
+        Some(base) if path.is_relative() => base.join(path),
+        _ => path.to_path_buf(),
+    }
+}
+
+fn ensure_parent(path: &Path) -> Result<(), HostError> {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => {
+            std::fs::create_dir_all(dir).map_err(|source| HostError::Io {
+                path: dir.display().to_string(),
+                source,
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Database and spill paths after resolving against `base_dir`; parents are created.
+fn storage_paths(
+    loaded: &LoadedConfig,
+    options: &HostOptions,
+) -> Result<(PathBuf, PathBuf), HostError> {
+    let storage = &loaded.config.storage;
+    let base = options.base_dir.as_deref();
+    let db = resolve(base, &storage.db_path);
+    let spill = resolve(base, &storage.spill.path);
+    ensure_parent(&db)?;
+    ensure_parent(&spill)?;
+    Ok((db, spill))
+}
+
+impl Host {
+    /// Open storage, recover the audit head, build the engine and drivers, and start threads.
+    ///
+    /// The SQLite database is opened twice (historian and audit connections, WAL mode).
+    /// The audit head is recovered from the store and every item still in the spill.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError`] when storage, secrets, the engine, a driver, or a thread fails.
+    pub fn build(loaded: LoadedConfig, options: HostOptions) -> Result<Self, HostError> {
+        let (db, _) = storage_paths(&loaded, &options)?;
+        let historian = SqliteStore::open(&db)?;
+        let audit = SqliteStore::open(&db)?;
+        let drivers = loaded
+            .config
+            .drivers
+            .iter()
+            .map(|spec| build_driver(spec, &loaded.catalog))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::assemble(&loaded, options, historian, audit, drivers)
+    }
+
+    /// [`Host::build`] with caller-supplied stores and drivers, matched to the config by id.
+    pub(crate) fn assemble<H, A>(
+        loaded: &LoadedConfig,
+        options: HostOptions,
+        historian: H,
+        audit: A,
+        drivers: Vec<Box<dyn FieldDriver>>,
+    ) -> Result<Self, HostError>
+    where
+        H: HistorianStore + Send + 'static,
+        A: AuditStore + Send + 'static,
+    {
+        let cfg = &loaded.config;
+        let (_, spill_path) = storage_paths(loaded, &options)?;
+        let sync = cfg
+            .storage
+            .spill
+            .sync
+            .to_policy()
+            .ok_or_else(|| ServerError::InvalidValue {
+                reason: "storage.spill.sync every_n must be at least 1".to_owned(),
+            })?;
+        let mut spill = FileSpill::<IngestItem>::open(SpillConfig {
+            path: spill_path.clone(),
+            sync,
+            max_bytes: cfg.storage.spill.max_bytes,
+        })?;
+        let pending = spill.peek_front_n(spill.len())?;
+        let head = recover_audit_head(&audit, pending.iter())?;
+        drop(pending);
+        let capacity = cfg.storage.memory_capacity;
+        let queue = Arc::new(Mutex::new(IngestQueue::new(
+            TwoTierIngestPolicy::with_spill(capacity, capacity, spill)?,
+        )));
+        let sdt = &cfg.storage.sdt_defaults;
+        let max_interval =
+            u64::try_from(sdt.max_interval_ms).map_err(|_| ServerError::InvalidValue {
+                reason: "storage.sdt_defaults.max_interval_ms must be positive".to_owned(),
+            })?;
+        let writer = HistorianWriter::from_catalog(
+            &loaded.catalog,
+            SdtDefaults::new(sdt.deviation, max_interval)?,
+        )?;
+        let sink = IngestSink::new(writer, historian, audit);
+        let setup = AuditSetup {
+            signer: Box::new(secrets::signer(&cfg.audit)?),
+            epoch: secrets::epoch(&cfg.audit)?,
+            head: head.map(AuditHead::from),
+        };
+        let engine = Engine::with_options(loaded, setup, options.engine.clone())?;
+        let siem = SiemWriter::open(&cfg.siem.sink)?;
+        let state = Arc::new(HealthState::new(
+            cfg.drivers.iter().map(|d| d.id.as_str()),
+            engine.audit_head().next_sequence(),
+        ));
+        let (wake_tx, wake_rx) = sync_channel(1);
+        let tick_ms = options.tick_ms.unwrap_or(cfg.http.tick_ms).max(1);
+        let shutdown_timeout = Duration::from_millis(options.shutdown_timeout_ms);
+        let mut host = Self {
+            clock: Arc::clone(&options.clock),
+            runners: Vec::new(),
+            engine: None,
+            storage: None,
+            engine_stop: Arc::new(AtomicBool::new(false)),
+            storage_stop: Arc::new(AtomicBool::new(false)),
+            wake: wake_tx.clone(),
+            probe: HealthProbe {
+                state: Arc::clone(&state),
+                spill_path,
+            },
+            cvt: Arc::new(RwLock::new(BTreeMap::new())),
+            tick_ms,
+            shutdown_timeout,
+        };
+        let storage = StorageWorker {
+            sink,
+            queue: Arc::clone(&queue),
+            state: Arc::clone(&state),
+            stop: Arc::clone(&host.storage_stop),
+            wake: wake_rx,
+            drain_timeout: shutdown_timeout,
+        };
+        host.storage = Some(spawn("scadar-storage", move || storage.run())?);
+        let (event_tx, event_rx) = sync_channel(options.event_capacity.max(1));
+        let mut commands = BTreeMap::new();
+        for driver in drivers {
+            let id = driver.id().to_owned();
+            let spec = cfg
+                .drivers
+                .iter()
+                .find(|s| s.id == id)
+                .ok_or_else(|| HostError::UnknownDriver { id: id.clone() })?;
+            let runner = DriverRunner::spawn(
+                driver,
+                RunnerConfig::from_spec(spec),
+                Arc::clone(&options.clock),
+                event_tx.clone(),
+            )?;
+            commands.insert(id, runner.commands());
+            host.runners.push(runner);
+        }
+        drop(event_tx);
+        let worker = EngineWorker {
+            engine,
+            clock: Arc::clone(&options.clock),
+            tick_ms,
+            events: event_rx,
+            commands,
+            queue,
+            wake: wake_tx,
+            siem,
+            cvt: Arc::clone(&host.cvt),
+            state,
+            stop: Arc::clone(&host.engine_stop),
+        };
+        host.engine = Some(spawn("scadar-engine", move || worker.run())?);
+        Ok(host)
+    }
+}
