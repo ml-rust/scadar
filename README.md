@@ -2,11 +2,11 @@
 
 # scadar
 
-<h3>Pure-Rust SCADA runtime, cryptographic WORM audit chain, historian, and browser-first HMI workspace.</h3>
+<h3>Open-source SCADA in pure Rust. One binary. Zero cloud lock-in.</h3>
 
 <p>
-Deterministic VTQ Current Value Table, ISA-18.2 alarm management, SHA-256 WORM archive verification with TPM key continuity,
-embedded SQLite historian with Swinging Door Trending compression, and SVG HMI binding validation with 13-byte binary WebSocket deltas.
+Monitor PLCs, record years of plant history, manage alarms, and prove audit compliance locally.
+No JVM, no Windows Server, and no SQL Server licenses.
 </p>
 
 <p>
@@ -52,29 +52,30 @@ embedded SQLite historian with Swinging Door Trending compression, and SVG HMI b
 </div>
 
 <p align="center">
-  <img src="assets/hmi-preview.svg" alt="scadar ISA-101 shadow historian and process overview" width="900">
+  <img src="assets/hmi-preview.svg" alt="scadar plant dashboard and trend preview" width="900">
 </p>
 
-`scadar` is a pure-Rust (`#![forbid(unsafe_code)]`) open-source SCADA runtime, historian, and browser-first HMI. Run a full plant monitoring stack from a single static binary — no JVM, no Windows Server, no SQL Server licenses, and no cloud dependency.
+`scadar` monitors industrial plants, saves long-term sensor history, and serves a browser dashboard from one Rust binary.
 
-- **Drop-in shadow historian & audit trail**: Poll existing Modbus TCP PLCs alongside legacy SCADA, compress streams with Swinging Door Trending (SDT) into WAL-mode SQLite, fuse backdated manual lab samples (`BOD5`, `COD`, `TSS`), and seal tamper-evident SHA-256 WORM compliance archives verified offline by `scadar-verify`.
-- **Control safety & HA built in**: Supervisory Select-Before-Operate (`SboGate`) with TTL and 4-eyes approval, PLC comms heartbeat watchdog reverting to `LocalAuto` on timeout, electronic shift handover logbook, and lease-fenced Active-Standby HA with monotonic fencing tokens.
-- **Safety-first IEC 62443 security**: Offline PBKDF2-HMAC-SHA256 credential fallback, RBAC separation of duties, remote exponential backoff that never locks local control-room consoles, emergency Break-Glass override with critical SIEM alerts, and read-only idle session downgrade (never blanks live P&IDs).
-- **Zero-bundler browser HMI**: Vanilla ES2022 + Canvas 2D + SVG 1.1 live dashboard over 13-byte binary deltas and SSE — works offline in any ESR browser for decades.
+- **Long-term data storage**: Save years of sensor readings and manual lab tests in embedded SQLite without external database servers.
+- **Tamper-evident audit logs**: Hash-chain every alarm, operator action, and compliance report with SHA-256 and check archives offline.
+- **Safe plant control**: Gate remote commands with select-before-operate timers, dual-operator approval, and automatic local fallback on comms loss.
+- **Offline security**: Enforce role-based access, local password fallback, idle read-only downgrade, and emergency break-glass login without cloud servers.
+- **Browser dashboard**: Display live plant diagrams and 24-hour trends in any modern browser over 13-byte binary updates.
 
 ## Try It in 60 Seconds
 
-Start the virtual plant PLC in one terminal and the Shadow Historian + Web UI in another:
+Run the virtual plant PLC in one terminal and the dashboard server in another:
 
 ```bash
-# Terminal 1: virtual Modbus TCP plant PLC
+# Terminal 1: start a virtual Modbus TCP plant PLC
 cargo run --bin scadar-sim -- --bind 127.0.0.1:15020
 
-# Terminal 2: live shadow historian + read-only dashboard at http://127.0.0.1:8080
+# Terminal 2: start the historian and dashboard at http://127.0.0.1:8080
 cargo run --bin scadar-shadow -- --plc 127.0.0.1:15020 --http 127.0.0.1:8080
 ```
 
-Run the automated Factory Acceptance Test (FAT) suite against the live simulator:
+Run the automated Factory Acceptance Test (FAT) suite against the virtual PLC:
 
 ```bash
 cargo run --bin scadar-fat -- --plc 127.0.0.1:15020 --output fat-report.json --markdown fat-report.md
@@ -84,21 +85,21 @@ cargo run --bin scadar-fat -- --plc 127.0.0.1:15020 --output fat-report.json --m
 
 | Binary | What It Does |
 | --- | --- |
-| `scadar-shadow` | Live Modbus TCP shadow historian, WORM audit logger, compliance API, and browser dashboard (`http://127.0.0.1:8080`) |
-| `scadar-sim` | Virtual Modbus TCP plant PLC simulator for local demos, operator training, and CI soak tests |
-| `scadar-fat` | Automated FAT/SAT acceptance runner (`FAT-01`..`FAT-04`: Modbus loop, ISA-18.2 alarms, WORM tamper, HA fencing) exporting JSON & Markdown sign-off sheets |
-| `scadar-migrate` | Imports legacy OpenSCADA CSV/SQLite tag and alarm configs into validated `schema_version = 1` YAML |
-| `scadar-verify` | Standalone, zero-SQLite offline cryptographic verifier for sealed WORM archives and TPM key continuity |
+| `scadar-shadow` | Polls Modbus TCP PLCs, saves compressed history and audit logs, and serves the browser dashboard |
+| `scadar-sim` | Simulates a Modbus TCP plant PLC for demos, training, and CI tests |
+| `scadar-fat` | Runs automated FAT/SAT checks (`FAT-01`..`FAT-04`) and exports JSON and Markdown sign-off reports |
+| `scadar-migrate` | Converts legacy OpenSCADA CSV and SQLite tag tables into validated `schema_version = 1` YAML |
+| `scadar-verify` | Checks sealed WORM archive manifests and key rotation records offline without SQLite |
 
 ## Workspace Crates
 
 | Crate | Purpose |
 | --- | --- |
-| `scadar` | Facade crate (`default = ["hmi"]`), FAT/SAT runner (`fat`), and CLI binaries (`scadar-shadow`, `scadar-sim`, `scadar-fat`, `scadar-migrate`, `scadar-verify`) |
-| `scadar-worm` | Zero-SQLite SHA-256 hash chain, Merkle root builder, `KeyTrustStore` with TPM-replacement continuity records, and manifest verifier |
-| `scadar-core` | VTQ `Cvt`, versioned YAML/JSON tag catalog, ISA-18.2 alarms, two-tier ingest, RFC 5424/CEF SIEM, `SboGate`, `PlcWatchdog`, `ShiftLogbook`, IEC 62443 RBAC/Break-Glass `CredentialStore`, and lease-fenced `HaController` + `FencingGuard` |
-| `scadar-store` | `HistorianStore` and `AuditStore` traits, WAL-mode `SqliteStore`, Swinging Door Trending (SDT), bitemporal manual lab samples, and sealed `ComplianceReport` generator |
-| `scadar-hmi` | SVG `data-tag`/`data-bind`/`data-faceplate` binding validator and 13-byte binary WebSocket delta codec |
+| `scadar` | Facade crate (`default = ["hmi"]`), FAT/SAT suite, and all CLI binaries |
+| `scadar-worm` | SHA-256 hash chain, Merkle proofs, key trust store, and offline archive checker |
+| `scadar-core` | Live tag table, YAML/JSON config, ISA-18.2 alarms, SBO gate, PLC watchdog, shift logbook, RBAC/break-glass auth, and Active-Standby HA |
+| `scadar-store` | Storage traits, WAL-mode SQLite store, Swinging Door compression, manual lab entries, and sealed compliance reports |
+| `scadar-hmi` | SVG binding checker (`data-tag`, `data-bind`, `data-faceplate`) and 13-byte binary WebSocket delta codec |
 
 ## Quick Start
 
@@ -108,7 +109,7 @@ Requires Rust 1.95 or newer. Add `scadar`:
 cargo add scadar
 ```
 
-Update a tag in the Current Value Table, run an ISA-18.2 alarm transition, and encode a 13-byte HMI delta:
+Update a live tag, trigger an ISA-18.2 alarm, and encode a 13-byte dashboard update:
 
 ```rust
 use scadar::core::{
@@ -133,7 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Verify an offline WORM archive manifest with `scadar-verify`:
+Check a sealed archive manifest offline:
 
 ```bash
 cargo run --bin scadar-verify -- path/to/archive-bundle.json
