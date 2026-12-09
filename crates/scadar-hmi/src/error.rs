@@ -65,4 +65,24 @@ pub enum HmiError {
     /// Malformed SVG tag syntax (for example, unterminated attribute quote).
     #[error("malformed SVG syntax: {0}")]
     MalformedSvg(String),
+
+    /// Mimic or sprite sheet requested a symbol ID not present in the `symblr` registry.
+    #[error("unknown symblr symbol '{symbol_id}'")]
+    UnknownSymbol {
+        /// Missing canonical symbol identifier.
+        symbol_id: String,
+    },
+
+    /// Symbol card in the `symblr` registry failed validation.
+    #[error("invalid symblr symbol '{symbol_id}': {reason}")]
+    InvalidSymbol {
+        /// Invalid canonical symbol identifier.
+        symbol_id: String,
+        /// Validation error reason.
+        reason: String,
+    },
+
+    /// Mimic layout specification failed validation.
+    #[error("invalid mimic specification: {0}")]
+    InvalidMimicSpec(String),
 }
