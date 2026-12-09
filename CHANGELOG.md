@@ -9,28 +9,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `server`: new `scadar` program that loads one YAML config for the whole site and checks it against the tag catalog, listing every problem at once. Run `scadar check-config site.yaml` before each deployment.
-- `server`: signing keys and other secrets are read from an environment variable or a locked-down file instead of the config. Point the config at `env:NAME` or `file:/path` and keep the file at mode 0600.
-- `server`: `scadar run --config site.yaml` runs the whole site: device polling, alarms, control, history, and an audit chain that records each start and stop and continues after a restart. Stop it with Ctrl+C or SIGTERM; it cancels open control selections and saves the latest history before exiting.
-- `server`: a built-in web API serves health and readiness probes, Prometheus metrics, operator login, live values, alarm and control commands, and audit export. Point load balancers at `/healthz` and `/readyz` and scrapers at `/metrics`.
-- `accounts`: web API logins come from the user store file at `auth.store_path`, read when the node starts. Create each login with `scadar add-user --config site.yaml --user NAME --role operator`, type the password on stdin, and restart the node.
-- `HMI`: browsers can stream live process values over a WebSocket at `/ws` after signing in, and slow viewers are disconnected rather than delaying others. Open the socket with the session cookie or a `token` query parameter, and reconnect when it closes.
+- `server`: `scadar run --config site.yaml` runs the whole site in one program: device polling, alarms, control, history, and an audit chain that records each start and stop and continues after a restart. Check the config first with `scadar check-config site.yaml`, keep secrets in `env:NAME` or a mode 0600 `file:/path`, and stop it with Ctrl+C or SIGTERM.
+- `server`: a built-in web API serves health and readiness probes, Prometheus metrics, operator login, live values, alarm and control commands, audit export, and a live WebSocket feed at `/ws` for browsers. Create logins with `scadar add-user --config site.yaml --user NAME --role operator`, then point load balancers at `/healthz` and `/readyz` and scrapers at `/metrics`.
 - `drivers`: Modbus TCP devices are polled on their own thread with batched reads, automatic reconnect, and per-point scaling and word order. A lost device marks its values bad and raises an alarm. Describe each device under `drivers` in the config.
-- `control`: operator writes go through select-before-operate, are logged in the audit chain before they reach the device, and are confirmed by reading the value back. Writes are refused in shadow mode and from a standby node.
+- `control`: operator writes go through select-before-operate, are logged in the audit chain before they reach the device, and are confirmed by reading the value back. No action needed.
 - `alarms`: high and low limits with deadband are evaluated live, and every alarm, acknowledgement, and shelve is recorded in the audit chain. Set limits under `alarms` in the config.
-- `historian`: compression can be tuned per tag in the catalog, with site-wide defaults. Set `historian.sdt_deviation` on telemetry tags that need finer or coarser trends.
-- `storage`: history and audit records are written on a separate thread and survive a database outage or a stop in the spill file, then are stored in their original order. A slow disk never delays control. No action needed.
-- `security`: security events are rate-limited and sent to standard error or a syslog collector over UDP, including time sync loss, certificate expiry, and failed-login bursts. Set `siem.sink` to `stderr` or `udp:host:port`.
-- `audit`: the audit chain records every server start and stop, and the stop record lists control writes cut off by the stop. No action needed.
-- `failover`: two `scadar run` nodes can run as an active-standby pair. Only one node writes to the plant at a time, the standby keeps live values and takes over when the leader's lease runs out, and a stale node's writes are refused by the controller's fence register. Set `ha.mode: pair` with `peer_url`, `peer_id`, the same `peer_secret` on both nodes, and a different `priority` on each, and give every driver a `fence_register`.
-- `simulator`: `scadar-sim` now runs four plant scenarios (wastewater, pump station, electrical feeder, tank farm), accepts commands, and can inject faults for testing. With `--fence-register N` it refuses writes from a stale failover node, using four registers from N. Run `scadar-sim --scenario pump-station --print-map` to see its registers.
+- `storage`: history and audit records are written on a separate thread and kept in the spill file through a database outage or a stop, then stored in their original order. A slow disk never delays control. No action needed.
+- `security`: security events, including failed-login bursts, time sync loss, and certificate expiry, are rate-limited and sent to standard error or a syslog collector over UDP. Set `siem.sink` to `stderr` or `udp:host:port`.
+- `failover`: two nodes can run as an active-standby pair. Only one writes to the plant at a time, the standby keeps live values and takes over when the leader's lease runs out, and a stale node's writes are refused by the controller's fence register. Set `ha.mode: pair` with the same `peer_secret` on both nodes and give every driver a `fence_register`.
+- `simulator`: `scadar-sim` runs four plant scenarios (wastewater, pump station, electrical feeder, tank farm), accepts commands, injects faults, and can act as a fenced controller with `--fence-register N`. Run `scadar-sim --scenario pump-station --print-map` to see its registers.
 
 ### Changed
 
-- `tools`: `scadar-fat` now tests a real installation: it starts `scadar-sim` and `scadar run` nodes and checks live values, alarms, audit export and tamper detection, failover fencing, setpoint control, communications loss, storage outage replay, and the live feed, and can sign its report. Replace `scadar-fat --plc ADDR` with `scadar-fat run --workdir DIR --report fat.json`, adding `--scadar` and `--sim` when the binaries are not next to `scadar-fat`.
-- `catalog`: tag catalogs accept an optional `historian` block per tag; existing catalogs load unchanged. Rust users: tag catalog types no longer support exact `Eq` comparison, use `==` through `PartialEq`.
-- `drivers`: Modbus values are decoded by `fieldr-modbus` 0.3, and device exception codes outside the standard list are reported instead of treated as garbled replies. No action needed.
-- `audit`: failover role changes are recorded under one event type, `ha.role`, which names the old and new role, the term, and the reason. Update audit searches that look for `ha.promote` or `ha.demote`.
+- `tools`: `scadar-fat` now tests a real installation, starting `scadar-sim` and `scadar run` and checking values, alarms, audit tamper detection, failover fencing, setpoints, comm loss, storage outage replay, and the live feed. Replace `scadar-fat --plc ADDR` with `scadar-fat run --workdir DIR --report fat.json`.
+- `catalog`: tags accept an optional `historian` block to tune trend compression; existing catalogs load unchanged. Rust users: catalog types no longer implement `Eq`.
+- `audit`: failover role changes are recorded under one event type, `ha.role`. Update audit searches that look for `ha.promote` or `ha.demote`.
 
 ## [0.4.0] - 2026-12-09
 
