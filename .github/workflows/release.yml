@@ -137,6 +137,7 @@ jobs:
             scadar-core \
             scadar-store \
             scadar-hmi \
+            scadar-server \
             scadar
           do
             publish_one "$crate"

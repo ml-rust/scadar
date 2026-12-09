@@ -1,0 +1,96 @@
+# Example scadar server configuration. Check it with: scadar check-config <this file>
+schema_version: 1
+
+node:
+  id: node-a
+  site: example-site
+
+# full | shadow. Shadow is read-only: no fence_register and no HA pair.
+mode: full
+
+http:
+  bind: 127.0.0.1:8080
+  max_clients: 64
+  tick_ms: 250 # 250..=500
+
+# Tag catalog, resolved relative to this file's directory.
+catalog: catalog.yaml
+
+alarms:
+  - tag: TANK_01.LEVEL
+    hi: 4.5
+    lo: 0.5
+    deadband: 0.1
+    priority: high
+    flood_group: tank-01
+  - tag: PUMP_01.FLOW
+    lo: 10.0
+    deadband: 1.0
+    priority: medium
+
+drivers:
+  - id: plc-1
+    kind: modbus_tcp
+    endpoint: 127.0.0.1:5020
+    unit_id: 1
+    poll_ms: 500
+    timeout_ms: 1000
+    watchdog_timeout_ms: 5000
+    fence_register: 100 # holding register written to fence a deposed node
+    points:
+      - { tag: PUMP_01.RUN, area: coil, address: 0, data: u16 }
+      - { tag: BREAKER_01.CLOSED, area: discrete, address: 0, data: u16 }
+      - { tag: VALVE_01.COMMAND, area: coil, address: 1, data: u16 }
+      - tag: PUMP_01.FLOW
+        area: input
+        address: 0
+        data: f32
+        word_order: big
+      - tag: VALVE_01.POSITION
+        area: holding
+        address: 10
+        scale: 0.1
+        offset: 0.0
+        data: u16
+      - { tag: TANK_01.LEVEL, area: input, address: 2, data: f32, word_order: little }
+
+storage:
+  db_path: data/historian.db
+  spill:
+    path: data/critical.spill
+    max_bytes: 67108864
+    sync: every_append # or every_n(8)
+  memory_capacity: 10000
+  sdt_defaults:
+    deviation: 0.05
+    max_interval_ms: 60000
+
+audit:
+  signer:
+    kid: audit-key-1
+    seed: env:SCADAR_SIGNING_SEED_HEX # or file:/etc/scadar/seed.hex (mode 0600)
+  epoch: 1 # a number, or env:VAR / file:PATH
+
+ha:
+  mode: standalone # or pair, with peer_url
+  # peer_url: http://node-b:8080
+  # config: { node_id: node-a, lease_duration_ms: 10000, clock_skew_margin_ms: 1500,
+  #           min_plc_reachability_pct: 50, require_witness: true }
+
+auth:
+  store_path: data/users.json
+  # config: hasher, idle_timeout_ms, break_glass_ttl_ms, remote_* backoff (core defaults apply)
+
+sbo:
+  ttl_ms: 5000
+  require_second_approver: false
+
+security:
+  aggregator: { window_ms: 60000, max_per_window: 5, max_keys: 1024 }
+  burst: { threshold: 5, window_ms: 60000, escalate_at: 20 }
+  # timesync: core defaults apply (degrade_ns, unsync_ns, recover_ns, clear_samples, step_ns, stale_ms)
+  certs:
+    - { id: https, path: /etc/scadar/server.crt }
+
+siem:
+  sink: stderr # or udp:127.0.0.1:514

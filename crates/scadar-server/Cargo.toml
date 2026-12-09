@@ -1,0 +1,20 @@
+[package]
+name = "scadar-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "SCADA server configuration: versioned YAML schema, secret sources, and cross-validation against the tag catalog"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+scadar-core = { workspace = true }
+scadar-store = { workspace = true }
+serde = { workspace = true }
+serde-saphyr = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[lints]
+workspace = true

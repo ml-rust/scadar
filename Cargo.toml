@@ -26,6 +26,7 @@ scadar-worm = { path = "crates/scadar-worm", version = "=0.4.0" }
 scadar-core = { path = "crates/scadar-core", version = "=0.4.0" }
 scadar-store = { path = "crates/scadar-store", version = "=0.4.0" }
 scadar-hmi = { path = "crates/scadar-hmi", version = "=0.4.0" }
+scadar-server = { path = "crates/scadar-server", version = "=0.4.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -60,6 +61,7 @@ scadar-worm = { workspace = true }
 scadar-core = { workspace = true }
 scadar-store = { workspace = true }
 scadar-hmi = { workspace = true, optional = true }
+scadar-server = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 symblr = { workspace = true, optional = true }
@@ -67,6 +69,10 @@ symblr = { workspace = true, optional = true }
 [features]
 default = ["hmi"]
 hmi = ["dep:scadar-hmi", "dep:symblr"]
+
+[[bin]]
+name = "scadar"
+path = "src/bin/scadar.rs"
 
 [[bin]]
 name = "scadar-verify"

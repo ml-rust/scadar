@@ -19,6 +19,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: add `Serialize` and `Deserialize` to `AggregatorConfig` and `TimeSyncConfig`; missing fields take defaults and unknown fields are refused. Load them from YAML or JSON directly.
 - `scadar-core`: add `BurstConfig` and `FailureBurstDetector::from_config`. Build the detector from a configured `BurstConfig`.
 - `scadar-core`: `AuthConfig` fields take defaults when absent, so a partial config parses. Set only the fields you change.
+- `scadar-server`: add the `ServerConfig` YAML schema (node, drivers, alarms, storage, audit, HA, auth, SBO, security, SIEM) with `load`, which resolves the tag catalog relative to the config file and reports every cross-validation error with its config path. Call `load` at startup and print `ServerError::Validation` as is.
+- `scadar-server`: add `SecretSource` (`env:VAR` or `file:PATH`) that resolves to a zeroizing string and refuses secret files wider than mode 0600 on unix. Reference signing seeds and epochs by source instead of inline values.
+- `scadar`: add the `scadar` binary with `check-config <path>`, `print-default-config`, and `print-default-catalog`; `run` is not yet available and exits 2. Run `check-config` before deploying a config.
 
 ## [0.4.0] - 2026-12-09
 
