@@ -12,6 +12,7 @@ mod sdt;
 mod sdt_defaults;
 mod spill;
 mod sqlite;
+mod sqlite_window;
 #[cfg(test)]
 mod test_support;
 mod traits;

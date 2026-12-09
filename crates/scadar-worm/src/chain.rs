@@ -196,15 +196,27 @@ impl HashChain {
     }
 
     /// Verify sequence continuity, previous-hash links, per-record SHA-256 digests, and
-    /// non-decreasing epochs.
+    /// non-decreasing epochs of a chain starting at genesis.
     ///
     /// Signatures are not checked here; they require a trust store (see
     /// [`crate::verify_bundle`]).
     pub fn verify_slice(records: &[WormRecord]) -> WormResult<()> {
-        let mut expected_prev = GENESIS_PREV_HASH;
+        Self::verify_slice_from(records, 0, GENESIS_PREV_HASH)
+    }
+
+    /// Verify a contiguous slice whose first record has `first_sequence` and links to
+    /// `anchor_hash`, the hash of the record before it.
+    ///
+    /// Checks the same properties as [`HashChain::verify_slice`]; signatures are not checked.
+    pub fn verify_slice_from(
+        records: &[WormRecord],
+        first_sequence: u64,
+        anchor_hash: &str,
+    ) -> WormResult<()> {
+        let mut expected_prev = anchor_hash;
         let mut previous_epoch: Option<u64> = None;
+        let mut expected_seq = first_sequence;
         for (index, rec) in records.iter().enumerate() {
-            let expected_seq = index as u64;
             if rec.sequence != expected_seq {
                 return Err(WormError::SequenceGap {
                     index,
@@ -238,6 +250,7 @@ impl HashChain {
             }
             expected_prev = rec.record_hash.as_str();
             previous_epoch = Some(rec.epoch);
+            expected_seq = expected_seq.saturating_add(1);
         }
         Ok(())
     }

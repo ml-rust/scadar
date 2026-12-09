@@ -156,23 +156,7 @@ pub fn verify_bundle(
     HashChain::verify_slice(&bundle.records)?;
 
     let store = &bundle.trust_store;
-    for record in &bundle.records {
-        let msg = record_signature_message(&record.record_hash)?;
-        let key = store
-            .verify_signature_at(
-                &record.signer_kid,
-                record.timestamp_ms,
-                &msg,
-                &record.signature,
-            )
-            .map_err(|e| e.with_signature_context(&record.signer_kid, Some(record.sequence)))?;
-        if key.sig_alg != record.sig_alg {
-            return Err(WormError::InvalidSignature {
-                signer_kid: record.signer_kid.clone(),
-                sequence: Some(record.sequence),
-            });
-        }
-    }
+    verify_record_signatures(store, &bundle.records)?;
 
     if last.record_hash != manifest.head_hash {
         return Err(WormError::HeadHashMismatch {
@@ -221,6 +205,31 @@ pub fn verify_bundle(
         head_hash: last.record_hash.clone(),
         epoch: last.epoch,
     })
+}
+
+/// Verify every record signature against `store` at the record's timestamp.
+pub(crate) fn verify_record_signatures(
+    store: &KeyTrustStore,
+    records: &[WormRecord],
+) -> WormResult<()> {
+    for record in records {
+        let msg = record_signature_message(&record.record_hash)?;
+        let key = store
+            .verify_signature_at(
+                &record.signer_kid,
+                record.timestamp_ms,
+                &msg,
+                &record.signature,
+            )
+            .map_err(|e| e.with_signature_context(&record.signer_kid, Some(record.sequence)))?;
+        if key.sig_alg != record.sig_alg {
+            return Err(WormError::InvalidSignature {
+                signer_kid: record.signer_kid.clone(),
+                sequence: Some(record.sequence),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

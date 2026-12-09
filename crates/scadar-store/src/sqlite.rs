@@ -51,7 +51,8 @@ const SCHEMA_VERSION: i64 = 2;
 /// Longest wait for a lock held by the writer before a read-only query fails.
 const READ_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const AUDIT_COLUMNS: &str = "sequence, epoch, timestamp_ms, signer_kid, event_type, payload, \
+/// Column list shared by every `worm_audit` read, in [`audit_from_row`] order.
+pub(crate) const AUDIT_COLUMNS: &str = "sequence, epoch, timestamp_ms, signer_kid, event_type, payload, \
      prev_hash, record_hash, sig_alg, signature";
 
 /// Create the schema on an empty database, or check the version of an existing one.
@@ -99,7 +100,7 @@ fn u64_column(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<u64> {
     })
 }
 
-fn audit_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WormRecord> {
+pub(crate) fn audit_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WormRecord> {
     let sequence = u64_column(row, 0)?;
     let epoch = u64_column(row, 1)?;
     let sig_alg: String = row.get(8)?;

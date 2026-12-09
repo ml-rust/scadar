@@ -7,6 +7,8 @@ mod chain;
 mod error;
 mod head;
 mod hex;
+mod incident;
+mod incident_verify;
 mod manifest;
 mod merkle;
 mod signer;
@@ -21,6 +23,11 @@ pub use chain::{
 pub use error::{WormError, WormResult};
 pub use head::{ChainHead, seal_record};
 pub use hex::{decode_hex, encode_hex};
+pub use incident::{
+    INCIDENT_BUNDLE_KIND, INCIDENT_SCHEMA_VERSION, IncidentBundle, IncidentManifest,
+    IncidentReport, IncidentScope, IncidentSnapshot, SnapshotDigest, sha256_hex,
+};
+pub use incident_verify::verify_incident_bundle;
 pub use manifest::{
     ArchiveBundle, ArchiveManifest, MANIFEST_SCHEMA_VERSION, VerificationReport, verify_bundle,
 };

@@ -197,6 +197,40 @@ pub enum WormError {
     /// The chain reached the largest sequence number; no further record can be sealed.
     #[error("audit chain sequence exhausted")]
     SequenceExhausted,
+
+    /// Incident bundle anchor disagrees with its first sequence (genesis must start at 0).
+    #[error("incident anchor mismatch: {reason}")]
+    AnchorMismatch {
+        /// Concrete reason the anchor was refused.
+        reason: String,
+    },
+
+    /// Incident bundle snapshot list differs from the names the manifest signs.
+    #[error("incident snapshot set mismatch: manifest lists {expected:?}, bundle has {found:?}")]
+    SnapshotSetMismatch {
+        /// Snapshot names listed in the manifest.
+        expected: Vec<String>,
+        /// Snapshot names present in the bundle.
+        found: Vec<String>,
+    },
+
+    /// Incident bundle snapshot content does not match its signed SHA-256 digest.
+    #[error("incident snapshot '{name}' digest mismatch: manifest {expected}, content {found}")]
+    SnapshotDigestMismatch {
+        /// Snapshot name.
+        name: String,
+        /// Digest signed in the manifest.
+        expected: String,
+        /// Digest of the content in the bundle.
+        found: String,
+    },
+
+    /// Bundle `kind` is not the one this verifier expects.
+    #[error("unsupported bundle kind '{found}'")]
+    UnsupportedBundleKind {
+        /// Kind declared by the bundle.
+        found: String,
+    },
 }
 
 impl WormError {
