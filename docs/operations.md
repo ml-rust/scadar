@@ -1,0 +1,328 @@
+# Operations Guide
+
+This guide covers installing, configuring, running, and monitoring the `scadar` server binary.
+
+## Install
+
+| Method | Command |
+| --- | --- |
+| From crates.io | `cargo install scadar --locked` |
+| From a release archive | Unpack it, then `cargo build --offline --locked --release`. Copy `target/release/scadar` to `/usr/local/bin/`. |
+
+Rust 1.95 or newer is needed to build. Check the install with `scadar` (no arguments prints usage).
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `scadar check-config <path>` | Load and validate a configuration and its tag catalog. |
+| `scadar print-default-config` | Print an annotated example configuration. |
+| `scadar print-default-catalog` | Print the example tag catalog the example configuration refers to. |
+| `scadar add-user --config <path> --user <name> --role <role>` | Create or replace a login. The password is the first line of stdin. |
+| `scadar run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]` | Run a node until a stop is requested. |
+
+Roles: `viewer`, `operator`, `engineer`, `admin`, `auditor`.
+
+Exit codes: `0` on success, `2` on any error or on an unclean shutdown.
+
+## First Configuration
+
+```sh
+sudo install -d -m 0750 -o root -g scadar /etc/scadar
+scadar print-default-config  | sudo tee /etc/scadar/site.yaml
+scadar print-default-catalog | sudo tee /etc/scadar/catalog.yaml
+scadar check-config /etc/scadar/site.yaml
+```
+
+`check-config` reports every finding with its config path, for example `http.tick_ms`. It prints one `OK:` line with node, driver, alarm, and tag counts when the file is valid.
+
+Path rules:
+
+- `catalog` resolves against the directory of the config file.
+- Relative `storage` and `auth.store_path` paths also resolve against that directory.
+- Use absolute paths for state, such as `/var/lib/scadar/historian.db`, `/var/lib/scadar/critical.spill`, and `/var/lib/scadar/users.json`. The config directory is usually read-only to the service.
+- `storage.spill.path` must differ from `storage.db_path`.
+
+Main sections:
+
+| Section | Notes |
+| --- | --- |
+| `schema_version` | Must be `1`. Unknown keys are refused. |
+| `node` | `id` and `site`, both non-empty. |
+| `mode` | `full` (default) or `shadow`. Shadow is read-only and cannot pair for HA. |
+| `http` | `bind` socket address, `max_clients` above zero, `tick_ms` within 250 to 500. |
+| `alarms` | Per tag: `hi` and/or `lo` (`lo` below `hi`), `deadband` of zero or more, `priority`, optional `flood_group`. |
+| `drivers` | Field drivers and their points. |
+| `storage` | `db_path`, `spill` (`path`, `max_bytes`, `sync`), `memory_capacity`, `sdt_defaults`. |
+| `audit` | `signer.kid`, `signer.seed` (secret source), `epoch` (number or secret source, at least 1, default 1). |
+| `ha` | `mode` `standalone` (default) or `pair`. See Active-Standby Pair. |
+| `auth` | `store_path`, optional `config` (hashing, idle timeout, break-glass, backoff). |
+| `sbo` | Select-before-operate timing and second-approver rule. |
+| `security` | Event aggregator, failed-login burst detector, time sync thresholds, watched certificates. |
+| `siem` | `sink`. |
+
+`storage.spill.sync` is `every_append` or `every_n(N)` with N of at least 1.
+
+Fixed limits (not configurable): 64 KiB request body, 8 KiB request head, 5 s socket timeout, 10 s to receive a request, 1024 sessions, 15 s WebSocket ping.
+
+## Secrets
+
+Secrets are never stored in the config. A secret field holds a source:
+
+| Source | Meaning |
+| --- | --- |
+| `env:VAR` | Read from environment variable `VAR` (letters, digits, underscore). |
+| `file:PATH` | Read from a file. On Unix the mode must be `0600` or `0400`. |
+
+Trailing whitespace is trimmed. An empty value is refused.
+
+The signing seed is 32 bytes as 64 lowercase hex characters:
+
+```sh
+head -c 32 /dev/urandom | od -An -vtx1 | tr -d ' \n' | sudo install -m 0600 -o scadar -g scadar /dev/stdin /etc/scadar/seed.hex
+```
+
+Then set `audit.signer.seed: file:/etc/scadar/seed.hex`. Keep a copy of the seed in secure offline storage. Chain verification depends on the matching public key.
+
+## First User
+
+```sh
+printf '%s\n' "$PASSWORD" | scadar add-user --config /etc/scadar/site.yaml --user alice --role admin
+```
+
+- The password is the first line of stdin, at most 1024 bytes, not empty.
+- Run the command as the service user so the store keeps the right owner.
+- A missing store file is created with mode `0600`. An existing file with any group or other access is refused.
+- Writes are atomic: a temporary file is synced and renamed over the store.
+- Running it again for the same user replaces that user.
+- Restart the node to load changes. A running node does not reread the store.
+
+## Run and Stop
+
+```sh
+scadar run --config /etc/scadar/site.yaml
+```
+
+The node prints the HTTP address and the next audit sequence at start.
+
+Stop triggers:
+
+| Trigger | Notes |
+| --- | --- |
+| `SIGINT`, `SIGTERM`, `SIGHUP` | Request an orderly stop. |
+| `--stop-file <path>` | The node stops when the file appears and removes it. The run is refused if the file already exists. Polled every 500 ms. |
+| `--stop-on-stdin-eof` | The node stops when stdin closes. |
+
+Relative storage paths resolve against the config directory.
+
+### What Happens on Stop
+
+Each phase waits at most 10 s. The storage phase waits 2 s more.
+
+1. The HTTP server stops accepting. WebSocket sessions close with code 1001.
+2. Drivers stop.
+3. The engine runs one last step and seals a `server.stop` audit record. Writes still queued are not sent. They are listed in that record.
+4. Storage drains its queue and flushes compression tails. Critical records it cannot deliver in time move into the spill file, ahead of records already there.
+
+At the next start, spilled records are delivered first and in order. Nothing is rewritten or dropped.
+
+The node prints a JSON report and exits `0` only when the stop was clean. It exits `2` when a thread missed its deadline, a critical record is held only in memory (`undelivered_memory` above zero), or storage reported an error.
+
+## Health Endpoints
+
+Both return JSON with `live`, `ready`, and `detail`. They need no login.
+
+| Path | 200 when | 503 when |
+| --- | --- | --- |
+| `GET /healthz` | The engine thread is alive. | It is not. |
+| `GET /readyz` | The engine and storage threads are alive, at least one engine step has run, and the last store delivery succeeded. | Any of those is false. |
+
+`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, and active system conditions.
+
+## Metrics
+
+`GET /metrics` serves Prometheus text format 0.0.4. It needs no login. Bind the listener to a trusted network.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `scadar_up` | gauge | Always 1 while the node serves. |
+| `scadar_ready` | gauge | 1 when the node is ready. |
+| `scadar_engine_steps_total` | counter | Engine steps run. |
+| `scadar_engine_faults_total` | counter | Engine errors not tied to an operator request. |
+| `scadar_audit_next_sequence` | gauge | Sequence the next sealed audit record gets. |
+| `scadar_queue_critical` | gauge | Critical items held in memory. |
+| `scadar_queue_telemetry` | gauge | Telemetry tags pending storage. |
+| `scadar_spill_items` | gauge | Critical items in the spill file. |
+| `scadar_spill_bytes` | gauge | Spill file length in bytes. |
+| `scadar_storage_degraded` | gauge | 1 while the storage-degraded condition is active. |
+| `scadar_storage_failures_total` | counter | Failed store deliveries. |
+| `scadar_writes_dispatched_total` | counter | Driver writes handed to a driver. |
+| `scadar_writes_refused_total` | counter | Driver writes refused by a full or stopped driver queue. |
+| `scadar_driver_comm_state{driver}` | gauge | 0 unknown, 1 up, 2 down. |
+| `scadar_driver_watchdog_expired{driver}` | gauge | 1 when a driver had no good poll within its watchdog timeout. |
+| `scadar_ha_leader` | gauge | 1 while this node is the active leader. |
+| `scadar_ha_term` | gauge | Leadership term of this node. |
+| `scadar_ha_peer_up` | gauge | 1 while the last peer lease poll was verified. 0 otherwise or when standalone. |
+| `scadar_sessions_active` | gauge | Sessions held. |
+| `scadar_ws_subscribers` | gauge | WebSocket subscribers. |
+| `scadar_ws_dropped_total` | counter | Subscribers dropped for falling behind. |
+| `scadar_auth_events_dropped_total` | counter | Failed-login audit events dropped during a login flood. |
+
+Useful alerts: `scadar_ready == 0`, `scadar_ha_peer_up == 0` in a pair, no node with `scadar_ha_leader == 1`, `scadar_storage_degraded == 1`, `scadar_spill_items > 0` for a long time, `scadar_driver_comm_state == 2`.
+
+## Active-Standby Pair
+
+Two nodes can run as a pair. One leads and writes to the PLCs. The other stands by. Each node polls its peer's lease over HTTP.
+
+Set on both nodes (`ha` section):
+
+| Key | Meaning |
+| --- | --- |
+| `mode` | `pair`. Not allowed with `mode: shadow`. |
+| `peer_url` | Peer base URL, `http://HOST:PORT`. Use the peer's `http.bind` address. |
+| `peer_id` | The peer's `node.id`. Must differ from this node's `node.id`. |
+| `peer_secret` | Shared secret as `env:VAR` or `file:PATH`. At least 16 bytes. The same value on both nodes. |
+| `poll_ms` | Peer poll period. Default 1000. |
+| `priority` | Election rank when both nodes are standby. The higher value leads. A tie goes to the lower node id. Give the two nodes different values. |
+| `config.lease_duration_ms` | Default 10000. Must be at least 3 times `poll_ms`. |
+| `config.clock_skew_margin_ms` | Default 1500. Also the largest accepted clock difference to the peer. |
+| `config.node_id` | If set, must equal `node.id`. |
+| `config.require_witness` | Must be `false`. No witness is polled. |
+
+Rules:
+
+- Use the same pair secret on both nodes. Keep the file mode `0600`.
+- Set `fence_register` on every driver. The PLC register is what stops a stale leader. A driver without it has no such protection.
+- Keep node clocks in sync (NTP). Peer replies off by more than the skew margin are rejected.
+- Each node keeps its own database, spill file, user store, and audit chain. Create the same users on both nodes.
+
+Behaviour:
+
+- A starting node waits one lease plus the skew margin for a peer answer before it may promote. A running leader is heard first.
+- The standby polls, refuses operator writes with 409, and reports ready.
+- When the leader stops or becomes unreachable, the standby promotes after the leader's lease runs out. Expect failover in about one lease plus one poll (about 11 s with defaults).
+- A node at a lower term that sees a higher term fences itself. It returns to standby after one lease plus the skew margin.
+- Operator sessions, alarm acknowledgements, and shelving are per node. After a failover, operators log in to the new leader and check alarm state.
+
+Check the role:
+
+- `GET /healthz` detail has an `ha` object with `role`, `term`, `lease_expires_at_ms`, and a `peer` object (`state`, `role`, `term`, `polls`, `rejected`, `last_error`).
+- Metrics: `scadar_ha_leader`, `scadar_ha_term`, `scadar_ha_peer_up`.
+
+## Web API
+
+All `/api/` responses carry no-store caching headers. POST bodies must be `application/json`.
+
+A session token comes from `POST /api/login`. Send it as `Authorization: Bearer <token>` or as the `scadar_session` cookie.
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/healthz` | none | Liveness. |
+| GET | `/readyz` | none | Readiness. |
+| GET | `/metrics` | none | Prometheus metrics. |
+| GET | `/api/ha/lease?nonce=<hex>` | none, signed with the pair secret | Peer lease for an HA pair. Nonce is 32 to 64 lowercase hex characters. The reply carries an `X-Scadar-Ha-Mac` header. Answers 404 on a node that is not in a pair. |
+| POST | `/api/login` | none | Body `{"user","password"}`. Returns `{"token"}` and sets the session cookie. User is 1 to 64 bytes, no control characters. |
+| GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
+| POST | `/api/control` | session; role checked per action | Operator action. |
+| GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
+| GET | `/ws` | session (header, cookie, or `token` query) | WebSocket live feed. |
+
+`POST /api/control` body fields:
+
+| Field | Notes |
+| --- | --- |
+| `action` | `select`, `approve`, `operate`, `cancel`, `ack`, `shelve`, `unshelve`. |
+| `tag` | Catalog tag name, 1 to 128 bytes. |
+| `command_id` | Optional, 1 to 128 bytes. |
+| `value` | Optional number or bool. |
+| `reason` | Optional, 1 to 256 bytes. |
+| `duration_ms` | Optional integer. |
+
+A success returns `{"correlation_id","verb","tag"}`.
+
+Status codes:
+
+| Code | Meaning |
+| --- | --- |
+| 200 | Success. |
+| 400 | Malformed request, unknown tag, or tag not writable. |
+| 401 | No session, expired session, or wrong login. Locked-out accounts also get 401. |
+| 403 | Role lacks the permission, or cross-origin WebSocket. |
+| 404 / 405 | Unknown path / wrong method. |
+| 408 | Request not received within 10 s. |
+| 409 | The engine refused the request in its current state. |
+| 413 / 431 | Body above 64 KiB / head above 8 KiB. |
+| 415 | POST body is not `application/json`. |
+| 429 | Too many attempts. |
+| 503 | Too many clients, session limit, engine busy or stopped, or engine reply timed out. |
+
+A 503 for a reply timeout means the outcome is unknown. Check the audit log before retrying.
+
+The session cookie is `scadar_session`, with `Path=/`, `HttpOnly`, and `SameSite=Strict`. It has no `Secure` flag, because the server does not speak TLS.
+
+Sessions end after 12 hours. After the idle timeout (default 15 minutes) a session is downgraded to viewer role.
+
+## WebSocket Feed
+
+Connect to `GET /ws` with a standard RFC 6455 handshake (version 13).
+
+- If an `Origin` header is sent, it must match the `Host` header. Otherwise the server answers 403.
+- Authenticate with the bearer header, the session cookie, or the `token` query parameter. The query form is for clients that cannot set headers. URLs are often logged by proxies and servers, so the token can leak into logs. Prefer the cookie or header.
+- The first binary message is a snapshot of all tags. Later binary messages are deltas, sent about every `http.tick_ms`.
+- Each entry is 13 bytes: tag id (u32), value (f64), quality (u8). Messages carry one or more entries. Non-finite values are skipped.
+- The server pings every 15 s. A client silent for 30 s is closed with 1001. Client frames must be masked and at most 4096 bytes.
+- A client that falls behind is dropped with close code 1008. Reconnect to get a new snapshot.
+- On server stop, clients get 1001.
+
+## SIEM Sink
+
+Set `siem.sink`:
+
+| Value | Behaviour |
+| --- | --- |
+| `stderr` (default) | One RFC 5424 line per security event on standard error. Under systemd it goes to the journal. |
+| `udp:ADDR` | One RFC 5424 datagram per event to `ADDR` (for example `udp:10.0.0.5:514`). Send errors drop the event. |
+
+The sink never blocks the engine. Dropped events are counted in the health detail (`siem_dropped`). The `security.aggregator` section limits repeated events (`window_ms`, `max_per_window`, `max_keys`).
+
+## Upgrade
+
+1. Run `scadar check-config` with the new binary against the current config.
+2. Stop the node and wait for a clean exit.
+3. Back up the database (`storage.db_path`, plus `-wal` and `-shm` files if present), the spill file, the user store, the config, the catalog, and the signing seed.
+4. Replace the binary.
+5. Start the node. Read the start line and check `/readyz`.
+
+Older archive and database versions are refused, not silently re-signed. Read the changelog before upgrading.
+
+## Troubleshooting
+
+| Symptom | Cause | Action |
+| --- | --- | --- |
+| `must be within 250..=500` at `http.tick_ms` | Tick outside range. | Set a value from 250 to 500. |
+| `http.bind` must be a socket address | Host name or missing port. | Use `IP:port`, for example `0.0.0.0:8080`. |
+| `expected 'env:VAR' or 'file:PATH'` | A secret field holds a literal value. | Use a secret source. |
+| secret file insecure | Seed file mode wider than `0600`. | `chmod 600` the file. |
+| env variable unavailable | `env:` secret not set for the service. | Set it in the unit environment. |
+| `audit signer seed` error | Seed is not 64 lowercase hex characters. | Generate a new 32-byte seed in hex. |
+| `user store ...: mode ... grants group or other access; chmod 600 it` | Store file mode too wide. | `chmod 600` the store. |
+| `no password on stdin` | `add-user` got an empty first line. | Pipe the password in. |
+| `password line longer than 1024 bytes` | Password line too long. | Use a shorter password. |
+| `stop file ... already exists; remove it first` | Old stop file left behind. | Remove it, then start. |
+| `http server: io: ...` at start | Port in use or no right to bind. | Change `http.bind`. Ports below 1024 need `CAP_NET_BIND_SERVICE`. |
+| `/readyz` returns 503 right after start | No engine step yet, or the last store write failed. | Wait one tick. Then check `scadar_storage_failures_total` and the disk. |
+| `scadar_storage_degraded` is 1, spill grows | The database is unwritable or full. | Fix disk space and permissions. The spill drains on its own. Do not delete it. |
+| Login always 401 | Wrong password, or account in backoff after failed attempts. | Wait out the backoff (default starts at 2 s after 3 failures, capped at 5 min). Check SIEM events. |
+| Login works but changes to users do not show | The store is read at start. | Restart the node. |
+| `shutdown was not clean` | A thread missed its deadline, or critical records stayed only in memory. | Read the JSON report. Check `last_error`. Start again and check the spill drains. |
+| `peer unreachable: ...` in `ha.peer.last_error`, `scadar_ha_peer_up` is 0 | Peer is down, wrong `peer_url`, or a firewall blocks the port. | Check the peer process and the address. Both nodes serve the lease on `http.bind`. |
+| `peer lease failed authentication`, `rejected` count rises | `peer_secret` differs between the nodes, or the reply was altered. | Set the same secret on both nodes and restart them. |
+| `peer lease from 'X' where 'Y' was expected` | `peer_id` does not match the peer's `node.id`. | Fix `ha.peer_id`. |
+| `peer clock differs by N ms, more than M ms` | Node clocks are not synchronized. | Fix NTP on both hosts. Raise `clock_skew_margin_ms` only if the drift is understood. |
+| `peer answered status 404` | The peer is not configured as a pair. | Set `ha.mode: pair` on the peer. |
+| Control requests return 409 on one node | That node is the standby. | Use the leader. Check `scadar_ha_leader`. |
+| Neither node leads | Each blocks the other, or both are fenced or have too few PLCs reachable. | Check `ha.peer` state, `min_plc_reachability_pct`, and the PLC links. |
+| `ha.config.lease_duration_ms` must be at least 3 x `ha.poll_ms` | Lease too short for the poll period. | Raise the lease or lower `poll_ms`. |
+| WebSocket 403 `cross-origin websocket` | `Origin` does not match `Host`. | Make the proxy pass the original `Host`. |
+| WebSocket closed with 1008 | The client fell behind. | Reconnect. Check client load. |
+| 503 `engine reply timed out` | Engine was busy. | Check the audit log before repeating the action. |
