@@ -24,6 +24,12 @@ embedded SQLite historian with Swinging Door Trending compression, and SVG HMI b
 </p>
 
 <p>
+  <a href="https://discord.gg/jBhFk9kHPg">
+    <img src="https://img.shields.io/discord/1453357769720594543?label=Discord&logo=discord&logoColor=white&color=5865F2" alt="Join the Discord">
+  </a>
+</p>
+
+<p>
   <a href="https://github.com/ml-rust/scadar/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/ml-rust/scadar/ci.yml?branch=main&label=ci" alt="CI status">
   </a>
