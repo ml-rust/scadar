@@ -43,7 +43,6 @@ rust-version.workspace = true
 description = "Pure-Rust open-source SCADA runtime, ISA-18.2 alarm engine, cryptographic WORM audit chain, embedded SQLite historian (SDT), and browser-first ISA-101 HMI"
 license.workspace = true
 repository.workspace = true
-homepage = "https://github.com/ml-rust/scadar"
 readme = "README.md"
 keywords = ["scada", "hmi", "historian", "iiot", "isa-18-2"]
 categories = ["embedded", "database", "cryptography"]
@@ -80,6 +79,10 @@ path = "src/bin/scadar-migrate.rs"
 name = "scadar-shadow"
 path = "src/bin/scadar-shadow.rs"
 required-features = ["hmi"]
+
+[[bin]]
+name = "scadar-fat"
+path = "src/bin/scadar-fat.rs"
 
 [lints]
 workspace = true
