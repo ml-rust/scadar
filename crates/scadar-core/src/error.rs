@@ -525,4 +525,18 @@ pub enum CoreError {
         /// Value in the later snapshot.
         later: u64,
     },
+
+    /// Invalid time synchronisation monitor configuration.
+    #[error("invalid time sync config: {reason}")]
+    InvalidTimeSyncConfig {
+        /// Description of the invalid configuration value.
+        reason: String,
+    },
+
+    /// Invalid security event aggregator, burst detector, or certificate watcher configuration.
+    #[error("invalid security config: {reason}")]
+    InvalidSecurityConfig {
+        /// Description of the invalid configuration value.
+        reason: String,
+    },
 }

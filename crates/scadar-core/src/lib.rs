@@ -14,6 +14,7 @@ mod ingest;
 mod quality;
 mod runtime;
 mod sbo;
+mod security;
 mod siem;
 mod tag_class;
 mod vtq;
@@ -62,6 +63,12 @@ pub use runtime::{
 pub use sbo::{
     DEFAULT_SBO_TTL_MS, MAX_SBO_TTL_MS, SboAction, SboAuditPayload, SboConfig, SboGate,
     SboOperateReceipt, SboReservation, SboSelect,
+};
+pub use security::{
+    AggregateOutcome, AggregatorConfig, CertEntry, CertExpiryEvent, CertTier, CertWatcher,
+    ClockStepEvent, FailureBurstDetector, SCADA_TIME_DEGRADED, SCADA_TIME_UNSYNCED,
+    SecurityAggregator, SourceState, TimeSample, TimeSyncConfig, TimeSyncMonitor, TimeSyncState,
+    TimeSyncTransition, TimeSyncUpdate,
 };
 pub use siem::{
     SYSLOG_FACILITY_AUTHPRIV, SecurityEvent, SecurityEventKind, SecuritySeverity, format_cef,
