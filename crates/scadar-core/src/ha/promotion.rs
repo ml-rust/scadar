@@ -9,7 +9,8 @@ impl HaController {
     ///
     /// Enforces: node is unfenced and currently Standby, `now_ms >= last_known_lease_exp + clock_skew_margin_ms`,
     /// witness quorum availability (when `require_witness` is enabled), and PLC reachability.
-    /// Increments `term` and acquires a lease for `lease_duration_ms`.
+    /// Advances `term` with [`HaController::next_term`] and acquires a lease for
+    /// `lease_duration_ms`.
     pub fn promote(&mut self, now_ms: i64) -> CoreResult<HaTransition> {
         self.check_monotonic(now_ms)?;
 
@@ -51,8 +52,9 @@ impl HaController {
             });
         }
 
+        let term = self.next_term()?;
         self.last_observed_ms = Some(now_ms);
-        self.term = self.term.saturating_add(1);
+        self.term = term;
         self.role = HaRole::Active;
         let exp = now_ms.saturating_add(self.config.lease_duration_ms);
         self.lease_expires_at_ms = Some(exp);
@@ -73,7 +75,7 @@ impl HaController {
     /// Force-promote a [`HaRole::Standby`] node under authenticated RBAC override.
     ///
     /// Authorizes [`Permission::EditConfig`] against `session`, bypasses lease+skew/witness/PLC
-    /// gates, increments `term`, and records `session.username()` plus `reason` in the WORM payload.
+    /// gates, advances `term` with [`HaController::next_term`], and records `session.username()` plus `reason` in the WORM payload.
     pub fn force_promote(
         &mut self,
         session: &mut AuthSession,
@@ -99,8 +101,9 @@ impl HaController {
             });
         }
 
+        let term = self.next_term()?;
         self.last_observed_ms = Some(now_ms);
-        self.term = self.term.saturating_add(1);
+        self.term = term;
         self.role = HaRole::Active;
         let exp = now_ms.saturating_add(self.config.lease_duration_ms);
         self.lease_expires_at_ms = Some(exp);
@@ -116,7 +119,13 @@ impl HaController {
     }
 
     /// Clear a fenced state so the node returns to [`HaRole::Standby`].
-    pub fn clear_fence(&mut self, now_ms: i64) -> CoreResult<()> {
+    ///
+    /// The returned transition (`HaTransitionKind::ClearFence`) records `reason`.
+    pub fn clear_fence(
+        &mut self,
+        now_ms: i64,
+        reason: impl Into<String>,
+    ) -> CoreResult<HaTransition> {
         self.check_monotonic(now_ms)?;
         if !self.fenced && self.role != HaRole::Fenced {
             return Err(CoreError::InvalidHaTransition {
@@ -128,6 +137,13 @@ impl HaController {
         self.role = HaRole::Standby;
         self.fenced = false;
         self.lease_expires_at_ms = None;
-        Ok(())
+        Ok(self.build_transition(
+            HaTransitionKind::ClearFence,
+            HaRole::Fenced,
+            HaRole::Standby,
+            now_ms,
+            None,
+            reason.into(),
+        ))
     }
 }

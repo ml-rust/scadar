@@ -46,7 +46,7 @@ pub use error::{CoreError, CoreResult};
 pub use ha::{
     DEFAULT_CLOCK_SKEW_MARGIN_MS, DEFAULT_LEASE_DURATION_MS, DEFAULT_MIN_PLC_REACHABILITY_PCT,
     FencingGuard, FencingToken, HaAuditPayload, HaConfig, HaController, HaRole, HaTransition,
-    HaTransitionKind,
+    HaTransitionKind, TermSlot,
 };
 pub use handover::{
     AlarmSnapshotEntry, AlarmSnapshotSummary, BypassKind, BypassRecord, OperatorSignOff,

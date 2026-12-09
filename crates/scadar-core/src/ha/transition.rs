@@ -28,6 +28,8 @@ pub enum HaTransitionKind {
     Fence,
     /// Active leader renewed its lease before expiration.
     RenewLease,
+    /// Fenced node cleared its fence and returned to Standby.
+    ClearFence,
 }
 
 impl HaTransitionKind {
@@ -41,6 +43,7 @@ impl HaTransitionKind {
             Self::Demote => "demote",
             Self::Fence => "fence",
             Self::RenewLease => "renew_lease",
+            Self::ClearFence => "clear_fence",
         }
     }
 
@@ -54,6 +57,7 @@ impl HaTransitionKind {
             Self::Demote => "ha.demote",
             Self::Fence => "ha.fence",
             Self::RenewLease => "ha.renew_lease",
+            Self::ClearFence => "ha.clear_fence",
         }
     }
 }

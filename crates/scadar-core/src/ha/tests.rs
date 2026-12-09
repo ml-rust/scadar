@@ -229,7 +229,11 @@ fn higher_term_peer_lease_fences_active_node_until_cleared() -> CoreResult<()> {
         Err(CoreError::HaNodeFenced { .. })
     ));
 
-    node_a.clear_fence(30_000)?;
+    let cleared = node_a.clear_fence(30_000, "peer term settled")?;
+    assert_eq!(cleared.kind, HaTransitionKind::ClearFence);
+    assert_eq!(cleared.audit.event_type(), "ha.clear_fence");
+    assert_eq!(cleared.from_role, HaRole::Fenced);
+    assert_eq!(cleared.to_role, HaRole::Standby);
     assert!(!node_a.is_fenced());
     assert_eq!(node_a.role(), HaRole::Standby);
 

@@ -1,4 +1,5 @@
 use super::config::{HaConfig, HaRole};
+use super::term::TermSlot;
 use super::transition::{FencingToken, HaAuditPayload, HaTransition, HaTransitionKind};
 use crate::error::{CoreError, CoreResult, require_non_empty};
 
@@ -16,6 +17,7 @@ pub struct HaController {
     pub(super) reachable_plcs: usize,
     pub(super) total_plcs: usize,
     pub(super) witness_reachable: bool,
+    pub(super) term_slot: Option<TermSlot>,
 }
 
 impl HaController {
@@ -33,6 +35,7 @@ impl HaController {
             reachable_plcs: 0,
             total_plcs: 0,
             witness_reachable: false,
+            term_slot: None,
         })
     }
 
