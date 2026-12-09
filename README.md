@@ -93,7 +93,7 @@ It is growing into a full supervisory system for water and wastewater plants: re
 | Select-before-operate gate with optional four-eyes approval | `scadar-core` | main |
 | PLC heartbeat watchdog (`Remote`, `Advisory`, `LocalAuto`) | `scadar-core` | main |
 | Lease-fenced Active-Standby HA state machine with witness | `scadar-core` | main |
-| IEC 62443-4-2 RBAC, local password fallback, break-glass, idle read-only downgrade | `scadar-core` | main |
+| Role-based access control (modelled on IEC 62443-4-2), local password fallback, break-glass, idle read-only downgrade | `scadar-core` | main |
 | RFC 5424 syslog and CEF security event formatting | `scadar-core` | main |
 | Shift handover logbook | `scadar-core` | main |
 | SQLite WAL historian and audit store, Swinging Door Trending | `scadar-store` | 0.1.0 |
