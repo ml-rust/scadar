@@ -44,6 +44,9 @@ pub(super) struct StorageWorker<H, A> {
 impl<H: HistorianStore, A: AuditStore> StorageWorker<H, A> {
     /// Deliver until stopped, then drain the queue (bounded by `drain_timeout`) and flush SDT.
     ///
+    /// Critical items still in memory after the drain are moved into the spill ahead of the
+    /// spilled items, so the next start delivers them first and in order.
+    ///
     /// The queue lock is held only for one claim or one settle, never across a store write.
     pub(super) fn run(mut self) -> StorageSummary {
         let state = Arc::clone(&self.state);
@@ -79,7 +82,17 @@ impl<H: HistorianStore, A: AuditStore> StorageWorker<H, A> {
             Ok(rows) => summary.sdt_flushed = rows,
             Err(e) => summary.last_error = Some(e.to_string()),
         }
-        let stats = lock(&self.queue).stats();
+        let stats = {
+            let mut queue = lock(&self.queue);
+            // Every claimed batch is settled here, so the move cannot meet an open claim.
+            if queue.stats().critical_len > 0 {
+                match queue.spill_memory() {
+                    Ok(moved) => summary.spilled_at_stop = moved,
+                    Err(e) => summary.last_error = Some(e.to_string()),
+                }
+            }
+            queue.stats()
+        };
         state.record_stats(&stats);
         summary.undelivered_memory = stats.critical_len;
         summary.undelivered_spill = stats.spill_len;

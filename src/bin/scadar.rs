@@ -17,8 +17,9 @@ const USAGE: &str = "usage: scadar <command>
   print-default-config      print an annotated example configuration
   print-default-catalog     print the example tag catalog it refers to
   run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]
-                            run a node until the stop file appears or stdin closes;
-                            relative storage paths resolve against the config directory";
+                            run a node until SIGINT, SIGTERM, or SIGHUP arrives, the
+                            stop file appears, or stdin closes; relative storage paths
+                            resolve against the config directory";
 
 /// How often the stop file is checked.
 const STOP_FILE_POLL: Duration = Duration::from_millis(500);
@@ -57,6 +58,12 @@ fn run_node(args: &[&str]) -> Result<(), String> {
     let mut options = HostOptions::new(Arc::new(SystemClock));
     options.base_dir = path.parent().map(Path::to_path_buf);
     let stop = ShutdownHandle::new();
+    let on_signal = stop.clone();
+    if let Err(e) = ctrlc::set_handler(move || on_signal.request()) {
+        eprintln!(
+            "scadar: warning: cannot install the stop signal handler ({e}); stop with --stop-file or --stop-on-stdin-eof"
+        );
+    }
     if let Some(file) = args.stop_file {
         if file.exists() {
             return Err(format!(

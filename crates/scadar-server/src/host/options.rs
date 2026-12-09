@@ -58,7 +58,8 @@ pub struct EngineSummary {
     pub steps: u64,
     /// Sequence the next sealed audit record would receive.
     pub audit_next_sequence: u64,
-    /// Writes produced by the final step that were not dispatched because drivers had stopped.
+    /// Writes withdrawn by the final step because drivers had stopped; listed in the
+    /// `server.stop` audit record.
     pub writes_abandoned: usize,
 }
 
@@ -71,7 +72,9 @@ pub struct StorageSummary {
     pub delivered_telemetry: u64,
     /// SDT tail rows written at shutdown.
     pub sdt_flushed: usize,
-    /// Critical items still in memory when the drain ended; zero after a clean drain.
+    /// Critical items moved from memory into the spill after the drain ended.
+    pub spilled_at_stop: usize,
+    /// Critical items still only in memory at exit; lost unless zero.
     pub undelivered_memory: usize,
     /// Critical items still in the spill when the drain ended; replayed at next start.
     pub undelivered_spill: usize,

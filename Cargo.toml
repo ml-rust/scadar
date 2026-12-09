@@ -13,6 +13,7 @@ publish = true
 
 [workspace.dependencies]
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+ctrlc = { version = "3.4", features = ["termination"] }
 ed25519-dalek = { version = "2.2", default-features = false, features = ["alloc", "zeroize"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -57,6 +58,7 @@ publish.workspace = true
 exclude = [".agents/", ".claude/", "resource/", ".github/", "crates/"]
 
 [dependencies]
+ctrlc = { workspace = true }
 fieldr-modbus = { workspace = true }
 rusqlite = { workspace = true }
 scadar-worm = { workspace = true }

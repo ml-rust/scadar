@@ -53,10 +53,12 @@ impl Host {
     /// Orderly stop; each phase waits at most `shutdown_timeout_ms`.
     ///
     /// 1. Stop and join driver threads, so no new readings or write results arrive.
-    /// 2. Stop the engine: it runs one final step over queued events, submits that
-    ///    step's ingest, and leaves its writes undispatched. The engine has no dedicated
-    ///    shutdown input, so no extra audit record is sealed.
-    /// 3. Stop storage: it drains the queue into the stores, flushes SDT tails, and exits.
+    /// 2. Stop the engine: it runs one final step over queued events that ends with a
+    ///    sealed `server.stop` audit record, submits that step's ingest, and leaves its
+    ///    writes undispatched.
+    /// 3. Stop storage: it drains the queue into the stores and flushes SDT tails. Critical
+    ///    items it could not deliver in time move from memory into the spill, ahead of the
+    ///    items already spilled, so the next start delivers them first and in order.
     ///
     /// A thread that misses its deadline is left detached and reported as missing.
     #[must_use]
