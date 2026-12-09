@@ -188,19 +188,58 @@ pub enum HaMode {
     Pair,
 }
 
+/// Default peer lease poll period of an HA pair, in milliseconds.
+pub const DEFAULT_HA_POLL_MS: u64 = 1_000;
+
+const fn default_ha_poll_ms() -> u64 {
+    DEFAULT_HA_POLL_MS
+}
+
 /// High availability settings.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+///
+/// In `pair` mode each node polls its peer's lease at `GET /api/ha/lease` every `poll_ms`
+/// and checks the reply's HMAC-SHA256 with `peer_secret`. In `standalone` mode the peer
+/// fields are ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HaSection {
     /// Topology.
     #[serde(default)]
     pub mode: HaMode,
-    /// Peer URL; required for `pair`, refused for `standalone`.
+    /// Peer base URL, `http://HOST:PORT`; required for `pair`.
     #[serde(default)]
     pub peer_url: Option<String>,
-    /// Lease and fencing parameters; defaults use the node id.
+    /// Expected `node.id` of the peer; required for `pair`.
+    #[serde(default)]
+    pub peer_id: Option<String>,
+    /// Shared pair secret authenticating lease replies; required for `pair`.
+    #[serde(default)]
+    pub peer_secret: Option<SecretSource>,
+    /// Peer lease poll period in milliseconds; the lease must last at least three polls.
+    #[serde(default = "default_ha_poll_ms")]
+    pub poll_ms: u64,
+    /// Election rank when both nodes are standby: the higher value leads, ties go to the
+    /// lower node id. Give the two nodes different values.
+    #[serde(default)]
+    pub priority: u32,
+    /// Lease and fencing parameters; defaults use the node id, and in `pair` mode no
+    /// witness.
     #[serde(default)]
     pub config: Option<HaConfig>,
+}
+
+impl Default for HaSection {
+    fn default() -> Self {
+        Self {
+            mode: HaMode::default(),
+            peer_url: None,
+            peer_id: None,
+            peer_secret: None,
+            poll_ms: DEFAULT_HA_POLL_MS,
+            priority: 0,
+            config: None,
+        }
+    }
 }
 
 /// Authentication settings.
@@ -320,10 +359,14 @@ pub struct ServerConfig {
 
 impl ServerConfig {
     /// HA parameters: the configured block, or defaults with this node's id.
+    ///
+    /// The defaults of a `pair` node require no witness, since none is polled; the pair
+    /// relies on its leases, its priority tie-break, and the PLC fence register.
     #[must_use]
     pub fn ha_config(&self) -> HaConfig {
         self.ha.config.clone().unwrap_or_else(|| HaConfig {
             node_id: self.node.id.clone(),
+            require_witness: self.ha.mode == HaMode::Standalone,
             ..HaConfig::default()
         })
     }

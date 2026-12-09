@@ -60,7 +60,8 @@ impl Host {
     /// Orderly stop; each phase waits at most `shutdown_timeout_ms`.
     ///
     /// 0. Stop the HTTP server: its accept thread exits and open WebSocket sessions close
-    ///    with 1001 at their next poll, so no new operator request reaches the engine.
+    ///    with 1001 at their next poll, so no new operator request reaches the engine. In
+    ///    pair mode the peer poller stops too, so the peer sees this node unreachable.
     /// 1. Stop and join driver threads, so no new readings or write results arrive.
     /// 2. Stop the engine: it runs one final step over queued events that ends with a
     ///    sealed `server.stop` audit record, submits that step's ingest, and leaves its
@@ -74,9 +75,14 @@ impl Host {
     pub fn shutdown(mut self) -> HostReport {
         let timeout = self.shutdown_timeout;
         self.http_stop.store(true, Ordering::Release);
+        self.ha_stop.store(true, Ordering::Release);
         if let Some(http) = self.http.take() {
             // The accept loop checks the flag every few milliseconds.
             let _ = http.join();
+        }
+        if let Some(poller) = self.ha_poll.take() {
+            // The poller checks the flag between polls; one poll is bounded by its timeout.
+            let _ = join_bounded(poller, timeout);
         }
         for runner in &self.runners {
             runner.stop();

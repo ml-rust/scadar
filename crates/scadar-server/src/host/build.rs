@@ -17,6 +17,8 @@ use super::api::{API_QUEUE_DEPTH, AUTH_QUEUE_DEPTH};
 use super::bridge::Fanout;
 use super::engine_loop::{CvtSnapshot, EngineWorker};
 use super::error::HostError;
+use super::ha_poll::{PEER_QUEUE_DEPTH, PeerPoller, pair_setup};
+use super::ha_state::HaCell;
 use super::health::{HealthProbe, HealthState};
 use super::options::{EngineSummary, HostOptions, StorageSummary};
 use super::secrets;
@@ -29,7 +31,8 @@ use crate::driver::{Clock, DriverRunner, FieldDriver, RunnerConfig, build_driver
 use crate::engine::{AuditHead, AuditSetup, Engine};
 use crate::http::HttpHandle;
 
-/// Running SCADA node: one engine thread, one storage thread, and one thread per driver.
+/// Running SCADA node: one engine thread, one storage thread, one thread per driver, and in
+/// HA pair mode one peer poll thread.
 ///
 /// Threads start in [`Host::build`]. Stop with [`Host::run_until`] or [`Host::shutdown`];
 /// dropping a host signals every thread to stop without waiting for it.
@@ -47,6 +50,8 @@ pub struct Host {
     pub(super) shutdown_timeout: Duration,
     pub(super) http: Option<HttpHandle>,
     pub(super) http_stop: Arc<AtomicBool>,
+    pub(super) ha_poll: Option<JoinHandle<()>>,
+    pub(super) ha_stop: Arc<AtomicBool>,
 }
 
 impl fmt::Debug for Host {
@@ -62,6 +67,7 @@ impl fmt::Debug for Host {
 impl Drop for Host {
     fn drop(&mut self) {
         self.http_stop.store(true, Ordering::Release);
+        self.ha_stop.store(true, Ordering::Release);
         self.engine_stop.store(true, Ordering::Release);
         self.storage_stop.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
@@ -177,9 +183,15 @@ impl Host {
         };
         let engine = Engine::with_options(loaded, setup, options.engine.clone())?;
         let siem = SiemWriter::open(&cfg.siem.sink)?;
+        let pair = pair_setup(cfg)?;
         let state = Arc::new(HealthState::new(
             cfg.drivers.iter().map(|d| d.id.as_str()),
             engine.audit_head().next_sequence(),
+            HaCell::new(
+                &engine.ha_view().node_id,
+                cfg.ha.priority,
+                pair.as_ref().map(|p| p.peer_id.as_str()),
+            ),
         ));
         let (wake_tx, wake_rx) = sync_channel(1);
         let tick_ms = options.tick_ms.unwrap_or(cfg.http.tick_ms).max(1);
@@ -201,9 +213,12 @@ impl Host {
             shutdown_timeout,
             http: None,
             http_stop: Arc::new(AtomicBool::new(false)),
+            ha_poll: None,
+            ha_stop: Arc::new(AtomicBool::new(false)),
         };
         let (api_tx, api_rx) = sync_channel(API_QUEUE_DEPTH);
         let (auth_tx, auth_rx) = sync_channel(AUTH_QUEUE_DEPTH);
+        let (peer_tx, peer_rx) = sync_channel(PEER_QUEUE_DEPTH);
         let fanout = Arc::new(Fanout::new(
             usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),
         ));
@@ -220,6 +235,7 @@ impl Host {
                     db_path,
                     tick_ms,
                     stop: Arc::clone(&host.http_stop),
+                    ha_secret: pair.as_ref().map(|p| Arc::clone(&p.secret)),
                 },
             )?);
         } else {
@@ -268,9 +284,21 @@ impl Host {
             stop: Arc::clone(&host.engine_stop),
             api: api_rx,
             auth: auth_rx,
+            peer: peer_rx,
             fanout,
         };
         host.engine = Some(spawn("scadar-engine", move || worker.run())?);
+        if let Some(setup) = pair {
+            let poller = PeerPoller {
+                setup,
+                clock: Arc::clone(&options.clock),
+                inputs: peer_tx,
+                state: Arc::clone(&host.probe.state),
+                stop: Arc::clone(&host.ha_stop),
+                authority_override: options.ha_peer_override.clone(),
+            };
+            host.ha_poll = Some(spawn("scadar-ha", move || poller.run())?);
+        }
         Ok(host)
     }
 }

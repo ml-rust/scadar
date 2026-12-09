@@ -72,10 +72,19 @@ audit:
   epoch: 1 # a number, or env:VAR / file:PATH
 
 ha:
-  mode: standalone # or pair, with peer_url
-  # peer_url: http://node-b:8080
+  mode: standalone # or pair: an active-standby pair of two nodes
+  # Pair setup. On node-b swap the ids and URL and give it a different priority.
+  # Each node serves its lease at GET /api/ha/lease, signed with the shared secret, and
+  # polls its peer's. Without a witness, a network split can leave both nodes leading;
+  # the PLC fence register (fence_register on every driver) then refuses the older term.
+  # mode: pair
+  # peer_url: http://node-b:8080 # the peer's http.bind address
+  # peer_id: node-b # the peer's node.id
+  # peer_secret: env:SCADAR_PAIR_SECRET # same value on both nodes, at least 16 bytes
+  # poll_ms: 1000 # lease_duration_ms must be at least 3 x poll_ms
+  # priority: 10 # when both are standby, the higher priority leads
   # config: { node_id: node-a, lease_duration_ms: 10000, clock_skew_margin_ms: 1500,
-  #           min_plc_reachability_pct: 50, require_witness: true }
+  #           min_plc_reachability_pct: 50, require_witness: false }
 
 auth:
   store_path: data/users.json

@@ -64,7 +64,7 @@ impl Drop for TempDir {
     }
 }
 
-fn write_seed(path: &Path) -> Result<(), Box<dyn Error>> {
+pub(super) fn write_seed(path: &Path) -> Result<(), Box<dyn Error>> {
     fs::write(path, "07".repeat(32))?;
     #[cfg(unix)]
     {

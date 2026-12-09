@@ -1,6 +1,6 @@
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
 
@@ -29,7 +29,13 @@ pub struct HostOptions {
     pub http_bind: Option<String>,
     /// HTTP bounds; `max_clients` is replaced by `http.max_clients`.
     pub http_limits: HttpLimits,
+    /// HA peer `HOST:PORT` that replaces `ha.peer_url` once set, read before every poll;
+    /// lets two nodes bound on port 0 learn each other's address after both are built.
+    pub ha_peer_override: Option<PeerOverride>,
 }
+
+/// Shared, settable HA peer address; see [`HostOptions::ha_peer_override`].
+pub type PeerOverride = Arc<RwLock<Option<String>>>;
 
 impl HostOptions {
     /// Defaults: config tick, 1024 driver events, 10 s per shutdown phase, HTTP served on
@@ -46,6 +52,7 @@ impl HostOptions {
             serve_http: true,
             http_bind: None,
             http_limits: HttpLimits::default(),
+            ha_peer_override: None,
         }
     }
 }
@@ -61,6 +68,7 @@ impl fmt::Debug for HostOptions {
             .field("serve_http", &self.serve_http)
             .field("http_bind", &self.http_bind)
             .field("http_limits", &self.http_limits)
+            .field("ha_peer_override", &self.ha_peer_override)
             .finish_non_exhaustive()
     }
 }

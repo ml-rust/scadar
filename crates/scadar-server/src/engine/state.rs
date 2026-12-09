@@ -3,12 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use scadar_core::{
     AlarmLimits, AlarmMachine, AlarmManager, AlarmPolicy, AlarmPriority, CertWatcher, Cvt,
     FailureBurstDetector, FencingGuard, HaController, ReadbackMonitor, SboGate, SecurityAggregator,
-    TagClass, TagDataType, TagId, TagValue, TimeSyncMonitor, WritePolicy,
+    TagClass, TagDataType, TagId, TagValue, TermSlot, TimeSyncMonitor, WritePolicy,
 };
 use scadar_worm::ChainHead;
 
 use super::audit::{AuditSetup, Auditor};
 use super::error::EngineError;
+use super::pair::Pair;
 use crate::config::{DriverArea, HaMode, LoadedConfig, RunMode};
 
 /// Engine tuning not carried by the configuration file.
@@ -94,6 +95,7 @@ pub struct Engine {
     pub(super) sbo: SboGate,
     pub(super) fence: FencingGuard,
     pub(super) ha: HaController,
+    pub(super) pair: Option<Pair>,
     pub(super) witness: bool,
     pub(super) write_targets: BTreeMap<TagId, WriteTarget>,
     pub(super) pending: BTreeMap<u64, PendingWrite>,
@@ -116,6 +118,27 @@ fn tag_id(loaded: &LoadedConfig, name: &str) -> Result<TagId, EngineError> {
         .ok_or_else(|| EngineError::UnknownTagName {
             name: name.to_owned(),
         })
+}
+
+/// HA controller and pair state. A pair node mints terms in its own slot of two (the lower
+/// HA node id takes even terms, the higher odd), so the two nodes never lead at one term.
+fn ha_parts(loaded: &LoadedConfig) -> Result<(HaController, Option<Pair>), EngineError> {
+    let cfg = &loaded.config;
+    let ha_config = cfg.ha_config();
+    let paired = cfg.ha.mode == HaMode::Pair && cfg.mode != RunMode::Shadow;
+    let peer_id = cfg.ha.peer_id.clone().unwrap_or_default();
+    let slot = u64::from(ha_config.node_id > peer_id);
+    let mut ha = HaController::new(ha_config)?;
+    if !paired {
+        return Ok((ha, None));
+    }
+    ha = ha.with_term_slot(TermSlot::new(slot, 2)?);
+    let pair = Pair {
+        peer_id,
+        priority: cfg.ha.priority,
+        ..Pair::default()
+    };
+    Ok((ha, Some(pair)))
 }
 
 impl Engine {
@@ -191,6 +214,7 @@ impl Engine {
             );
         }
         let sec = &cfg.security;
+        let (ha, pair) = ha_parts(loaded)?;
         Ok(Self {
             node_id: cfg.node.id.clone(),
             shadow: cfg.mode == RunMode::Shadow,
@@ -218,7 +242,8 @@ impl Engine {
             bindings,
             sbo: SboGate::new(cfg.sbo)?,
             fence: FencingGuard::new(),
-            ha: HaController::new(cfg.ha_config())?,
+            ha,
+            pair,
             witness: false,
             write_targets,
             pending: BTreeMap::new(),

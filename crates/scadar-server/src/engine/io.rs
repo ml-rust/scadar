@@ -5,6 +5,7 @@ use scadar_core::{
 use scadar_store::IngestItem;
 
 use super::error::EngineError;
+use super::pair::PeerView;
 
 /// Condition code raised while a driver has lost communications.
 pub const SCADA_COMM_LOSS: &str = "SCADA_COMM_LOSS";
@@ -162,6 +163,11 @@ pub enum EngineInput {
         term: u64,
         /// Peer lease expiry in Unix milliseconds.
         lease_expires_at_ms: i64,
+    },
+    /// Result of one authenticated peer lease poll in pair mode.
+    HaPeer {
+        /// The peer's verified view; `None` when it could not be reached or verified.
+        view: Option<PeerView>,
     },
     /// Witness reachability for pair mode.
     Witness {

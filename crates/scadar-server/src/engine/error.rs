@@ -73,6 +73,19 @@ pub enum EngineError {
     #[error("write request ids exhausted")]
     RequestIdsExhausted,
 
+    /// A peer lease poll result reached a standalone node.
+    #[error("peer lease input on a node that is not in pair mode")]
+    NotPaired,
+
+    /// A peer lease view names a node other than the configured peer.
+    #[error("peer lease from '{found}' where '{expected}' was expected")]
+    WrongPeer {
+        /// Configured peer id.
+        expected: String,
+        /// Node id in the view.
+        found: String,
+    },
+
     /// An engine option is out of range.
     #[error("invalid engine option: {reason}")]
     InvalidOption {

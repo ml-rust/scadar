@@ -9,6 +9,7 @@ use super::api::{ApiParts, HostApi};
 use super::bridge::{ApiCall, Fanout};
 use super::engine_loop::CvtSnapshot;
 use super::error::HostError;
+use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
 use super::options::HostOptions;
 use super::users::{load_store, store_path};
@@ -26,6 +27,8 @@ pub(super) struct ServeParts {
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
     pub(super) stop: Arc<AtomicBool>,
+    /// Pair secret signing `/api/ha/lease`; `None` outside a pair.
+    pub(super) ha_secret: Option<PairSecret>,
 }
 
 /// Load the user store and bind the HTTP server on `http.bind` or the override.
@@ -61,6 +64,7 @@ pub(super) fn start_http(
         users_path,
         db_path: parts.db_path,
         tick_ms: parts.tick_ms,
+        ha_secret: parts.ha_secret,
     })?);
     let limits = HttpLimits {
         max_clients: usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),

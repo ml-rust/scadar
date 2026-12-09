@@ -9,6 +9,7 @@ use crate::http::response::Response;
 use crate::http::server::HttpLimits;
 use crate::http::state::{
     ApiBackend, HealthView, OperatorRequest, OperatorResponse, SessionInfo, SessionToken,
+    SignedLease,
 };
 
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -129,6 +130,13 @@ impl ApiBackend for MockBackend {
         limit: u32,
     ) -> Result<Vec<u8>, ApiError> {
         Ok(format!("{{\"from\":{from_seq},\"limit\":{limit}}}\n").into_bytes())
+    }
+
+    fn ha_lease(&self, nonce: &str) -> Result<SignedLease, ApiError> {
+        Ok(SignedLease {
+            body: format!("{{\"nonce\":\"{nonce}\"}}").into_bytes(),
+            mac: "ab".repeat(32),
+        })
     }
 }
 

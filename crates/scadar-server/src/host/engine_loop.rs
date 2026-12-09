@@ -47,6 +47,8 @@ pub(super) struct EngineWorker {
     /// Login audit inputs from the HTTP API, queued apart so a login flood cannot crowd
     /// out operator calls.
     pub(super) auth: Receiver<EngineInput>,
+    /// HA peer poll results; disconnected on a standalone node.
+    pub(super) peer: Receiver<EngineInput>,
     /// WebSocket delta fan-out fed with each step's CVT changes.
     pub(super) fanout: Arc<Fanout>,
 }
@@ -127,6 +129,7 @@ impl Loop {
     ///
     /// Login and operator queues each yield up to [`MAX_API_PER_STEP`] inputs per step.
     fn take_api(&mut self, inputs: &mut Vec<EngineInput>) {
+        inputs.extend(self.w.peer.try_iter().take(MAX_API_PER_STEP));
         for _ in 0..MAX_API_PER_STEP {
             let Ok(input) = self.w.auth.try_recv() else {
                 break;
@@ -247,6 +250,7 @@ impl Loop {
             driver_writes.len().saturating_add(abandoned_writes.len())
         };
         let state = &self.w.state;
+        state.ha.publish(self.w.engine.ha_view());
         for event in &siem {
             let counter = if self.w.siem.emit(event) {
                 &state.siem_sent

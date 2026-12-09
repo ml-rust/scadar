@@ -14,11 +14,11 @@ mod host;
 mod http;
 
 pub use config::{
-    AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DriverArea, DriverKind, DriverSpec,
-    EpochSource, HaMode, HaSection, HttpConfig, LoadedConfig, NodeConfig, PointDataKind, PointSpec,
-    RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource, SecuritySection, ServerConfig,
-    ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
-    SyncSpec, WordOrder, load, parse, validate,
+    AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DEFAULT_HA_POLL_MS, DriverArea,
+    DriverKind, DriverSpec, EpochSource, HaMode, HaSection, HttpConfig, LoadedConfig, NodeConfig,
+    PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource,
+    SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig,
+    SpillSection, StorageConfig, SyncSpec, WordOrder, load, parse, validate,
 };
 pub use driver::{
     BlockData, Clock, DriverError, DriverEvent, DriverRunner, FieldDriver, MAX_BACKOFF_MS,
@@ -28,15 +28,18 @@ pub use driver::{
 };
 pub use engine::{
     AUDIT_EXPORT, Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine,
-    EngineError, EngineInput, EngineOptions, OperatorAction, OperatorCommand, OperatorReply,
-    Outputs, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP,
+    EngineError, EngineInput, EngineOptions, HA_ROLE, OperatorAction, OperatorCommand,
+    OperatorReply, Outputs, PeerView, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH, SERVER_START,
+    SERVER_STOP,
 };
 pub use host::{
-    CommState, CvtSnapshot, DriverHealth, EngineSummary, HealthProbe, HealthReport, Host,
-    HostError, HostOptions, HostReport, ShutdownHandle, StorageHealth, StorageSummary, add_user,
+    CommState, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe, HealthReport, Host,
+    HostError, HostOptions, HostReport, PeerHealth, PeerOverride, PeerState, ShutdownHandle,
+    StorageHealth, StorageSummary, add_user,
 };
 pub use http::{
-    ApiBackend, ApiError, ControlVerb, DEFAULT_AUDIT_LIMIT, HealthView, HttpHandle, HttpLimits,
-    HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD, MAX_TOKEN_LEN, OperatorRequest,
-    OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken,
+    ApiBackend, ApiError, ControlVerb, DEFAULT_AUDIT_LIMIT, HA_LEASE_PATH, HA_MAC_HEADER,
+    HealthView, HttpHandle, HttpLimits, HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD,
+    MAX_TOKEN_LEN, OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken,
+    SignedLease,
 };

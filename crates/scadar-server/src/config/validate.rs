@@ -136,22 +136,70 @@ fn validate_audit(cfg: &ServerConfig, out: &mut Issues) {
 
 fn validate_ha(cfg: &ServerConfig, out: &mut Issues) {
     let ha = &cfg.ha;
-    match (ha.mode, ha.peer_url.as_deref()) {
-        (HaMode::Pair, None) => out.add("ha.peer_url", "required when mode is pair"),
-        (HaMode::Pair, Some(u)) if u.trim().is_empty() => {
-            out.add("ha.peer_url", "must not be empty");
-        }
-        (HaMode::Standalone, Some(_)) => {
-            out.add("ha.peer_url", "only valid when mode is pair");
-        }
-        _ => {}
-    }
     if cfg.mode == RunMode::Shadow && ha.mode == HaMode::Pair {
         out.add("ha.mode", "pair is not allowed when mode is shadow");
     }
-    if let Err(e) = cfg.ha_config().validate() {
+    let ha_config = cfg.ha_config();
+    if let Err(e) = ha_config.validate() {
         out.add("ha.config", e.to_string());
     }
+    if ha.mode == HaMode::Pair {
+        validate_pair(cfg, out);
+    }
+}
+
+/// Pair rules; a standalone node ignores every peer field.
+fn validate_pair(cfg: &ServerConfig, out: &mut Issues) {
+    let ha = &cfg.ha;
+    match ha.peer_url.as_deref() {
+        None => out.add("ha.peer_url", "required when mode is pair"),
+        Some(url) if peer_authority(url).is_none() => {
+            out.add("ha.peer_url", "must be http://HOST:PORT");
+        }
+        Some(_) => {}
+    }
+    match ha.peer_id.as_deref() {
+        None => out.add("ha.peer_id", "required when mode is pair"),
+        Some(id) if id.trim().is_empty() => out.add("ha.peer_id", "must not be empty"),
+        Some(id) if id == cfg.node.id => out.add("ha.peer_id", "must differ from node.id"),
+        Some(_) => {}
+    }
+    if ha.peer_secret.is_none() {
+        out.add("ha.peer_secret", "required when mode is pair");
+    }
+    if ha.poll_ms == 0 {
+        out.add("ha.poll_ms", "must be greater than zero");
+    }
+    let ha_config = cfg.ha_config();
+    let lease = u64::try_from(ha_config.lease_duration_ms).unwrap_or(0);
+    if ha.poll_ms > 0 && lease < ha.poll_ms.saturating_mul(3) {
+        out.add(
+            "ha.config.lease_duration_ms",
+            format!("must be at least 3 x ha.poll_ms ({})", ha.poll_ms),
+        );
+    }
+    if ha_config.node_id != cfg.node.id {
+        out.add("ha.config.node_id", "must equal node.id in pair mode");
+    }
+    if ha_config.require_witness {
+        out.add(
+            "ha.config.require_witness",
+            "must be false in pair mode: no witness is polled",
+        );
+    }
+}
+
+/// `HOST:PORT` of an `http://HOST:PORT` URL with an optional trailing slash.
+#[must_use]
+pub(crate) fn peer_authority(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("http://")?;
+    let authority = rest.strip_suffix('/').unwrap_or(rest);
+    let (host, port) = authority.rsplit_once(':')?;
+    let valid = !host.is_empty()
+        && !authority.contains(['/', '?', '#', '@'])
+        && !authority.chars().any(char::is_whitespace)
+        && port.parse::<u16>().is_ok_and(|p| p > 0);
+    valid.then_some(authority)
 }
 
 fn validate_security(cfg: &ServerConfig, out: &mut Issues) {

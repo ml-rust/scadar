@@ -2,6 +2,9 @@
 
 use std::fmt::Write;
 
+use scadar_core::HaRole;
+
+use super::ha_state::PeerState;
 use super::health::{CommState, HealthReport};
 
 /// Extra counts the health report does not carry.
@@ -171,6 +174,28 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
             u8::from(d.watchdog_expired)
         );
     }
+    let ha = &report.ha;
+    single(
+        &mut out,
+        "scadar_ha_leader",
+        "gauge",
+        "1 while this node is the active HA leader.",
+        u8::from(ha.role == HaRole::Active),
+    );
+    single(
+        &mut out,
+        "scadar_ha_term",
+        "gauge",
+        "HA leadership term of this node.",
+        ha.term,
+    );
+    single(
+        &mut out,
+        "scadar_ha_peer_up",
+        "gauge",
+        "1 while the last HA peer lease poll was verified; 0 otherwise or standalone.",
+        u8::from(ha.peer.as_ref().is_some_and(|p| p.state == PeerState::Up)),
+    );
     single(
         &mut out,
         "scadar_sessions_active",

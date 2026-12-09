@@ -6,8 +6,8 @@ use zeroize::Zeroize;
 use super::auth::{self, TokenSource};
 use super::error::ApiError;
 use super::request::Request;
-use super::response::{NDJSON, PROMETHEUS, Response};
-use super::state::{ApiBackend, ControlVerb, OperatorRequest};
+use super::response::{JSON, NDJSON, PROMETHEUS, Response};
+use super::state::{ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, OperatorRequest};
 
 /// Default `limit` of `GET /api/audit`.
 pub const DEFAULT_AUDIT_LIMIT: u32 = 1_000;
@@ -18,7 +18,10 @@ const MAX_FIELD_LEN: usize = 256;
 /// Longest login username in bytes.
 const MAX_USER_LEN: usize = 64;
 
-const KNOWN_PATHS: [&str; 8] = [
+/// Shortest and longest accepted lease nonce, in hex characters.
+const NONCE_HEX_LEN: std::ops::RangeInclusive<usize> = 32..=64;
+
+const KNOWN_PATHS: [&str; 9] = [
     "/healthz",
     "/readyz",
     "/metrics",
@@ -26,6 +29,7 @@ const KNOWN_PATHS: [&str; 8] = [
     "/api/cvt",
     "/api/control",
     "/api/audit",
+    HA_LEASE_PATH,
     "/ws",
 ];
 
@@ -41,6 +45,7 @@ pub(super) fn handle(backend: &dyn ApiBackend, req: &mut Request, peer: &str) ->
         ("GET", "/api/cvt") => cvt(backend, req),
         ("POST", "/api/control") => control(backend, req, peer),
         ("GET", "/api/audit") => audit(backend, req),
+        ("GET", HA_LEASE_PATH) => ha_lease(backend, req),
         (_, path) if KNOWN_PATHS.contains(&path) => Err(ApiError::MethodNotAllowed),
         _ => Err(ApiError::NotFound),
     };
@@ -212,4 +217,18 @@ fn audit(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> 
     }
     let lines = backend.audit_export(&token, from, limit)?;
     Ok(Response::ok(NDJSON, lines))
+}
+
+/// Peer lease for an HA pair: no session, the reply is authenticated by its HMAC.
+fn ha_lease(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> {
+    let nonce = req
+        .query_param("nonce")
+        .filter(|n| {
+            NONCE_HEX_LEN.contains(&n.len())
+                && n.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .ok_or_else(|| ApiError::BadRequest("nonce must be 32..=64 lowercase hex".into()))?;
+    let lease = backend.ha_lease(nonce)?;
+    Ok(Response::ok(JSON, lease.body).with_header(HA_MAC_HEADER, lease.mac))
 }

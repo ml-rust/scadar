@@ -10,6 +10,20 @@ use crate::engine::OperatorAction;
 /// Longest accepted session token.
 pub const MAX_TOKEN_LEN: usize = 128;
 
+/// Path of the HA pair lease endpoint.
+pub const HA_LEASE_PATH: &str = "/api/ha/lease";
+/// Response header carrying the lease body's lowercase hex HMAC-SHA256.
+pub const HA_MAC_HEADER: &str = "X-Scadar-Ha-Mac";
+
+/// Signed reply of `GET /api/ha/lease`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedLease {
+    /// JSON body.
+    pub body: Vec<u8>,
+    /// Lowercase hex HMAC-SHA256 of the body, sent in [`HA_MAC_HEADER`].
+    pub mac: String,
+}
+
 /// Runtime services the HTTP API reads and drives; implemented by the host.
 pub trait ApiBackend: Send + Sync {
     /// Current value table.
@@ -35,6 +49,13 @@ pub trait ApiBackend: Send + Sync {
         from_seq: u64,
         limit: u32,
     ) -> Result<Vec<u8>, ApiError>;
+    /// This node's HA lease view echoing `nonce`, signed with the pair secret.
+    ///
+    /// The default, for a node outside an HA pair, is [`ApiError::NotFound`].
+    fn ha_lease(&self, nonce: &str) -> Result<SignedLease, ApiError> {
+        let _ = nonce;
+        Err(ApiError::NotFound)
+    }
 }
 
 /// Liveness and readiness reported by the backend.

@@ -17,6 +17,8 @@ use super::bridge::{ApiCall, Fanout, send_within};
 use super::coerce::coerce;
 use super::engine_loop::CvtSnapshot;
 use super::error::HostError;
+use super::ha_poll::PairSecret;
+use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, sign};
 use super::health::HealthProbe;
 use super::metrics::{ApiCounts, render};
 use super::sessions::SessionTable;
@@ -25,7 +27,7 @@ use crate::driver::Clock;
 use crate::engine::{EngineInput, OperatorCommand, OperatorReply};
 use crate::http::{
     ApiBackend, ApiError, HealthView, MAX_AUDIT_LIMIT, OperatorRequest, OperatorResponse,
-    SessionInfo, SessionToken,
+    SessionInfo, SessionToken, SignedLease,
 };
 
 /// Operator and export inputs buffered for the engine.
@@ -50,6 +52,7 @@ pub(super) struct ApiParts {
     pub(super) users_path: PathBuf,
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
+    pub(super) ha_secret: Option<PairSecret>,
 }
 
 /// HTTP backend bound to one host.
@@ -71,6 +74,8 @@ pub(super) struct HostApi {
     db_path: PathBuf,
     next_correlation: AtomicU64,
     reply_wait: Duration,
+    /// Pair secret signing lease replies; `None` outside a pair.
+    ha_secret: Option<PairSecret>,
 }
 
 impl HostApi {
@@ -93,6 +98,7 @@ impl HostApi {
             db_path: parts.db_path,
             next_correlation: AtomicU64::new(1),
             reply_wait,
+            ha_secret: parts.ha_secret,
         })
     }
 
@@ -326,5 +332,17 @@ impl ApiBackend for HostApi {
             None,
         )?;
         Ok(lines)
+    }
+
+    /// Lease view of this node for its pair peer, signed with the pair secret.
+    fn ha_lease(&self, nonce: &str) -> Result<SignedLease, ApiError> {
+        let secret = self.ha_secret.as_ref().ok_or(ApiError::NotFound)?;
+        let message = LeaseMessage {
+            version: LEASE_WIRE_VERSION,
+            nonce: nonce.to_owned(),
+            now_ms: self.now(),
+            view: self.probe.state.ha.view(),
+        };
+        sign(secret, &message)
     }
 }

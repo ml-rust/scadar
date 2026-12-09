@@ -52,6 +52,7 @@ impl Engine {
                 term,
                 lease_expires_at_ms,
             } => self.on_peer_lease(now, &peer_id, term, lease_expires_at_ms, out),
+            EngineInput::HaPeer { view } => self.on_ha_peer(now, view, out),
             EngineInput::Witness { reachable } => {
                 self.witness = reachable;
                 Ok(())

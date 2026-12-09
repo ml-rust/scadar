@@ -5,6 +5,7 @@ mod error;
 mod ha;
 mod io;
 mod lifecycle;
+mod pair;
 mod process;
 mod security;
 mod state;
@@ -14,9 +15,11 @@ mod tests;
 
 pub use audit::{AuditHead, AuditSetup};
 pub use error::EngineError;
+pub use ha::HA_ROLE;
 pub use io::{
     Annunciation, ConditionChange, DriverWrite, EngineInput, OperatorAction, OperatorCommand,
     OperatorReply, Outputs, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
 };
 pub use lifecycle::{AUDIT_EXPORT, SERVER_START, SERVER_STOP};
+pub use pair::PeerView;
 pub use state::{Engine, EngineOptions};

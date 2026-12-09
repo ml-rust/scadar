@@ -22,12 +22,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `storage`: history and audit records are written on a separate thread and survive a database outage or a stop in the spill file, then are stored in their original order. A slow disk never delays control. No action needed.
 - `security`: security events are rate-limited and sent to standard error or a syslog collector over UDP, including time sync loss, certificate expiry, and failed-login bursts. Set `siem.sink` to `stderr` or `udp:host:port`.
 - `audit`: the audit chain records every server start and stop, and the stop record lists control writes cut off by the stop. No action needed.
+- `failover`: two `scadar run` nodes can run as an active-standby pair. Only one node writes to the plant at a time, the standby keeps live values and takes over when the leader's lease runs out, and a stale node's writes are refused by the controller's fence register. Set `ha.mode: pair` with `peer_url`, `peer_id`, the same `peer_secret` on both nodes, and a different `priority` on each, and give every driver a `fence_register`.
 - `simulator`: `scadar-sim` now runs four plant scenarios (wastewater, pump station, electrical feeder, tank farm), accepts commands, and can inject faults for testing. Run `scadar-sim --scenario pump-station --print-map` to see its registers.
 
 ### Changed
 
 - `catalog`: tag catalogs accept an optional `historian` block per tag; existing catalogs load unchanged. Rust users: tag catalog types no longer support exact `Eq` comparison, use `==` through `PartialEq`.
 - `drivers`: Modbus values are decoded by `fieldr-modbus` 0.3, and device exception codes outside the standard list are reported instead of treated as garbled replies. No action needed.
+- `audit`: failover role changes are recorded under one event type, `ha.role`, which names the old and new role, the term, and the reason. Update audit searches that look for `ha.promote` or `ha.demote`.
 
 ## [0.4.0] - 2026-12-09
 

@@ -4,6 +4,10 @@ use super::error::EngineError;
 use super::io::Outputs;
 use super::state::{Comm, Engine};
 
+/// Audit event type of every HA role change; the payload carries the transition kind,
+/// `from_role`, `to_role`, `term`, and `reason`.
+pub const HA_ROLE: &str = "ha.role";
+
 fn absorb(
     result: Result<Option<HaTransition>, CoreError>,
     transitions: &mut Vec<HaTransition>,
@@ -16,9 +20,12 @@ fn absorb(
 }
 
 impl Engine {
-    /// Refresh HA connectivity, expire or renew the lease, and promote when allowed.
+    /// Refresh HA connectivity, expire or renew the lease, clear a settled pair fence, and
+    /// promote when allowed.
     ///
-    /// Standalone nodes treat the witness as reachable. Shadow mode never leads.
+    /// Standalone nodes treat the witness as reachable. Shadow mode never leads. A pair node
+    /// promotes only when the pair rules allow it (see `pair.rs`). Every role change seals
+    /// one [`HA_ROLE`] record.
     pub(super) fn ha_step(&mut self, now: i64, out: &mut Outputs) {
         if self.shadow {
             return;
@@ -33,9 +40,12 @@ impl Engine {
             out,
         );
         absorb(self.ha.tick(now), &mut transitions, out);
+        self.pair_fence_step(now, &mut transitions);
         match self.ha.role() {
             HaRole::Standby => {
-                if let Ok(t) = self.ha.promote(now) {
+                if self.pair_may_promote(now)
+                    && let Ok(t) = self.ha.promote(now)
+                {
                     transitions.push(t);
                 }
             }
@@ -70,9 +80,7 @@ impl Engine {
             return Ok(());
         }
         let json = t.audit.to_canonical_json()?;
-        self.audit
-            .seal_json(out, now, t.audit.event_type(), json)
-            .map(|_| ())
+        self.audit.seal_json(out, now, HA_ROLE, json).map(|_| ())
     }
 
     /// Record a peer lease heartbeat; a conflicting term fences this node.

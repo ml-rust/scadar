@@ -196,3 +196,31 @@ fn audit_checks_role_and_limits() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn ha_lease_is_signed_and_needs_a_hex_nonce() -> TestResult {
+    let backend = MockBackend::new();
+    let nonce = "0123456789abcdef0123456789abcdef";
+    let resp = call(
+        &backend,
+        &get(&format!("/api/ha/lease?nonce={nonce}"), None),
+    )?;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        resp.header("X-Scadar-Ha-Mac"),
+        Some("ab".repeat(32).as_str())
+    );
+    assert!(String::from_utf8(resp.body().to_vec())?.contains(nonce));
+    for bad in [
+        "",
+        "?nonce=",
+        "?nonce=0123",
+        "?nonce=0123456789ABCDEF0123456789ABCDEF",
+    ] {
+        let resp = call(&backend, &get(&format!("/api/ha/lease{bad}"), None))?;
+        assert_eq!(resp.status(), 400, "{bad}");
+    }
+    let post = post(&format!("/api/ha/lease?nonce={nonce}"), None, "{}");
+    assert_eq!(call(&backend, &post)?.status(), 405);
+    Ok(())
+}

@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use scadar_core::IngestStats;
 use serde::Serialize;
 
+use super::ha_state::{HaCell, HaHealth};
+
 /// Driver communications state as seen by the engine thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -105,6 +107,8 @@ pub struct HealthReport {
     pub siem_dropped: u64,
     /// Active system conditions as `code:subject`.
     pub active_conditions: Vec<String>,
+    /// HA role, term, and peer link.
+    pub ha: HaHealth,
 }
 
 #[derive(Debug, Default)]
@@ -158,6 +162,7 @@ pub(super) struct HealthState {
     pub(super) store_failures: AtomicU64,
     pub(super) drivers: BTreeMap<String, DriverCell>,
     pub(super) conditions: Mutex<BTreeSet<String>>,
+    pub(super) ha: HaCell,
 }
 
 pub(super) fn add(counter: &AtomicU64, n: u64) {
@@ -169,12 +174,17 @@ pub(super) fn add_usize(counter: &AtomicU64, n: usize) {
 }
 
 impl HealthState {
-    pub(super) fn new<'a>(driver_ids: impl IntoIterator<Item = &'a str>, audit_next: u64) -> Self {
+    pub(super) fn new<'a>(
+        driver_ids: impl IntoIterator<Item = &'a str>,
+        audit_next: u64,
+        ha: HaCell,
+    ) -> Self {
         let state = Self {
             drivers: driver_ids
                 .into_iter()
                 .map(|id| (id.to_owned(), DriverCell::default()))
                 .collect(),
+            ha,
             ..Self::default()
         };
         state.store_ok.store(true, Ordering::Release);
@@ -269,6 +279,7 @@ impl HealthProbe {
                 .iter()
                 .cloned()
                 .collect(),
+            ha: s.ha.health(),
         }
     }
 }

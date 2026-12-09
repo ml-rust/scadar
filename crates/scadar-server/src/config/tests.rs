@@ -289,3 +289,96 @@ fn partial_auth_config_parses() -> TestResult {
     assert!(validate(&cfg, &catalog()?).is_empty());
     Ok(())
 }
+
+const PAIR: &str = "\
+ha:
+  mode: pair
+  peer_url: 'http://10.0.0.2:8080'
+  peer_id: m
+  peer_secret: 'env:PAIR_SECRET'
+  poll_ms: 500
+  priority: 10
+  config: { node_id: n, lease_duration_ms: 1500, clock_skew_margin_ms: 200, min_plc_reachability_pct: 50, require_witness: false }
+";
+
+#[test]
+fn pair_config_is_valid() -> TestResult {
+    let yaml = format!("{BASE}{PAIR}");
+    assert!(issues_for(&yaml)?.is_empty(), "{:?}", issues_for(&yaml)?);
+    let cfg = parse(&yaml)?;
+    assert_eq!(cfg.ha.priority, 10);
+    assert_eq!(cfg.ha.peer_id.as_deref(), Some("m"));
+    Ok(())
+}
+
+#[test]
+fn pair_defaults_need_no_witness_and_standalone_ignores_peer_fields() -> TestResult {
+    let pair = format!(
+        "{BASE}ha: {{ mode: pair, peer_url: 'http://p:1', peer_id: m, peer_secret: 'env:S' }}\n"
+    );
+    assert!(issues_for(&pair)?.is_empty(), "{:?}", issues_for(&pair)?);
+    let cfg = parse(&pair)?;
+    assert!(!cfg.ha_config().require_witness);
+    assert_eq!(cfg.ha.poll_ms, DEFAULT_HA_POLL_MS);
+    let standalone =
+        format!("{BASE}ha: {{ mode: standalone, peer_url: 'nonsense', poll_ms: 0, peer_id: n }}\n");
+    assert!(issues_for(&standalone)?.is_empty());
+    assert!(parse(BASE)?.ha_config().require_witness);
+    Ok(())
+}
+
+#[test]
+fn pair_requires_peer_fields() -> TestResult {
+    let issues = issues_for(&format!("{BASE}ha: {{ mode: pair }}\n"))?;
+    for path in ["ha.peer_url", "ha.peer_id", "ha.peer_secret"] {
+        assert!(has(&issues, path), "missing {path}: {issues:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn pair_rejects_bad_values() -> TestResult {
+    let cases = [
+        (
+            "peer_url: 'http://10.0.0.2:8080'",
+            "peer_url: 'https://p:1'",
+            "ha.peer_url",
+        ),
+        (
+            "peer_url: 'http://10.0.0.2:8080'",
+            "peer_url: 'http://p'",
+            "ha.peer_url",
+        ),
+        (
+            "peer_url: 'http://10.0.0.2:8080'",
+            "peer_url: 'http://p:1/x'",
+            "ha.peer_url",
+        ),
+        ("peer_id: m", "peer_id: n", "ha.peer_id"),
+        ("peer_id: m", "peer_id: ' '", "ha.peer_id"),
+        ("poll_ms: 500", "poll_ms: 0", "ha.poll_ms"),
+        (
+            "poll_ms: 500",
+            "poll_ms: 501",
+            "ha.config.lease_duration_ms",
+        ),
+        ("node_id: n,", "node_id: other,", "ha.config.node_id"),
+        (
+            "require_witness: false",
+            "require_witness: true",
+            "ha.config.require_witness",
+        ),
+    ];
+    for (from, to, path) in cases {
+        let yaml = format!("{BASE}{}", PAIR.replace(from, to));
+        let issues = issues_for(&yaml)?;
+        assert!(has(&issues, path), "{to}: expected {path}, got {issues:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn pair_peer_secret_must_be_a_source() {
+    let yaml = format!("{BASE}{}", PAIR.replace("'env:PAIR_SECRET'", "plain-text"));
+    assert!(parse(&yaml).is_err());
+}
