@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+use super::opcua::OpcUaSpec;
+
 /// Driver transport.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -8,6 +10,8 @@ pub enum DriverKind {
     ModbusTcp,
     /// In-process simulator.
     Sim,
+    /// OPC UA client; settings under `opcua`.
+    Opcua,
 }
 
 /// Modbus data area of a point.
@@ -105,10 +109,11 @@ pub struct DriverSpec {
     pub id: String,
     /// Transport kind.
     pub kind: DriverKind,
-    /// Endpoint, for example `10.0.0.5:502`.
+    /// Endpoint, for example `10.0.0.5:502` or `opc.tcp://10.0.0.6:4840`.
     pub endpoint: String,
-    /// Modbus unit id.
-    pub unit_id: u8,
+    /// Modbus unit id; required for `modbus_tcp`, refused for `opcua`.
+    #[serde(default)]
+    pub unit_id: Option<u8>,
     /// Poll period in milliseconds.
     pub poll_ms: u64,
     /// Request timeout in milliseconds.
@@ -118,7 +123,10 @@ pub struct DriverSpec {
     /// Optional holding register written to fence a deposed HA node.
     #[serde(default)]
     pub fence_register: Option<u16>,
-    /// Polled points.
+    /// Polled Modbus points.
     #[serde(default)]
     pub points: Vec<PointSpec>,
+    /// OPC UA client settings; required for `kind: opcua`, refused otherwise.
+    #[serde(default)]
+    pub opcua: Option<OpcUaSpec>,
 }

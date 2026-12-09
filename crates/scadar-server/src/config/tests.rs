@@ -5,11 +5,11 @@ use scadar_core::TagCatalogConfig;
 
 use super::*;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const CATALOG: &str = "schema_version: 1\ntags:\n  - { id: 1, name: A, data_type: float }\n  - { id: 2, name: B, data_type: bool }\n";
 
-const BASE: &str = "\
+pub(super) const BASE: &str = "\
 schema_version: 1
 node: { id: n, site: s }
 http: { bind: '127.0.0.1:8080', max_clients: 4, tick_ms: 250 }
@@ -39,11 +39,11 @@ fn catalog() -> Result<TagCatalogConfig, scadar_core::CoreError> {
     TagCatalogConfig::from_yaml_str(CATALOG)
 }
 
-fn issues_for(yaml: &str) -> Result<Vec<ConfigIssue>, Box<dyn std::error::Error>> {
+pub(super) fn issues_for(yaml: &str) -> Result<Vec<ConfigIssue>, Box<dyn std::error::Error>> {
     Ok(validate(&parse(yaml)?, &catalog()?))
 }
 
-fn has(issues: &[ConfigIssue], path: &str) -> bool {
+pub(super) fn has(issues: &[ConfigIssue], path: &str) -> bool {
     issues.iter().any(|i| i.path == path)
 }
 

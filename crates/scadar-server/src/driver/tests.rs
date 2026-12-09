@@ -36,12 +36,13 @@ pub(super) fn spec(kind: DriverKind, endpoint: &str, points: Vec<PointSpec>) -> 
         id: "d1".to_owned(),
         kind,
         endpoint: endpoint.to_owned(),
-        unit_id: 1,
+        unit_id: Some(1),
         poll_ms: 100,
         timeout_ms: 1_000,
         watchdog_timeout_ms: 1_000,
         fence_register: None,
         points,
+        opcua: None,
     }
 }
 

@@ -1,7 +1,8 @@
 //! SCADA server: a versioned YAML configuration schema that wires drivers, alarms, storage,
 //! audit signing, high availability, authentication, and security settings to a tag catalog,
 //! with all-errors cross-validation and file or environment secret sources; field drivers
-//! (Modbus TCP master and in-process simulator) run on one poll thread each; and a deterministic
+//! (Modbus TCP master, in-process simulator, and an OPC UA client behind the `opcua` feature)
+//! run on one poll thread each; and a deterministic
 //! runtime engine turns driver, operator, and clock inputs into CVT deltas, historian samples,
 //! sealed audit records, alarm annunciations, and gated writes; a host runs the engine, storage,
 //! and driver threads with orderly shutdown and health reporting; and an HTTP/1.1 API serves
@@ -14,13 +15,17 @@ mod engine;
 mod host;
 mod http;
 
+pub use config::node_id_is_valid;
 pub use config::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DEFAULT_HA_POLL_MS, DriverArea,
     DriverKind, DriverSpec, EpochSource, HaMode, HaSection, HttpConfig, LoadedConfig, NodeConfig,
-    PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource,
-    SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig,
-    SpillSection, StorageConfig, SyncSpec, WordOrder, load, parse, validate,
+    OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec,
+    OpcUaUserAuth, PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
+    SecretSource, SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink,
+    SignerConfig, SpillSection, StorageConfig, SyncSpec, WordOrder, load, parse, validate,
 };
+#[cfg(feature = "opcua")]
+pub use driver::OpcUaDriver;
 pub use driver::{
     BlockData, Clock, DriverError, DriverEvent, DriverRunner, FieldDriver, MAX_BACKOFF_MS,
     MAX_READ_GAP, ModbusTcpDriver, PlanError, PlanPoint, PointReading, PollPlan, ReadRequest,

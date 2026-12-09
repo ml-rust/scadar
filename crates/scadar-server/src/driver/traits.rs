@@ -86,7 +86,9 @@ pub(super) fn write_sequence(
 ///
 /// # Errors
 ///
-/// [`DriverError::Plan`] when the points do not resolve against `catalog`.
+/// [`DriverError::Plan`] when the points do not resolve against `catalog`;
+/// [`DriverError::Config`] for unusable settings, or for `kind: opcua` in a build without the
+/// `opcua` feature.
 pub fn build_driver(
     spec: &DriverSpec,
     catalog: &TagCatalogConfig,
@@ -94,5 +96,13 @@ pub fn build_driver(
     Ok(match spec.kind {
         DriverKind::ModbusTcp => Box::new(ModbusTcpDriver::new(spec, catalog)?),
         DriverKind::Sim => Box::new(SimDriver::new(spec, catalog)?),
+        #[cfg(feature = "opcua")]
+        DriverKind::Opcua => Box::new(super::opcua::OpcUaDriver::new(spec, catalog)?),
+        #[cfg(not(feature = "opcua"))]
+        DriverKind::Opcua => {
+            return Err(DriverError::Config(
+                "kind opcua needs scadar built with the opcua feature".to_owned(),
+            ));
+        }
     })
 }

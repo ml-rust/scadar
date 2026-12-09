@@ -129,6 +129,17 @@ pub enum DriverError {
     /// Simulated fault injected by a test script.
     #[error("injected fault")]
     Injected,
+    /// Driver settings cannot be used, for example a missing unit id or an unparsable node id.
+    #[error("driver config: {0}")]
+    Config(String),
+    /// OPC UA service failure or lost session.
+    #[error("opcua {op}: {message}")]
+    OpcUa {
+        /// Operation that failed.
+        op: &'static str,
+        /// Status code name or failure text.
+        message: String,
+    },
     /// Runner thread could not start or ended abnormally.
     #[error("runner thread: {0}")]
     Thread(String),

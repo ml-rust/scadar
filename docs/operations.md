@@ -84,6 +84,66 @@ head -c 32 /dev/urandom | od -An -vtx1 | tr -d ' \n' | sudo install -m 0600 -o s
 
 Then set `audit.signer.seed: file:/etc/scadar/seed.hex`. Keep a copy of the seed in secure offline storage. Chain verification depends on the matching public key.
 
+## OPC UA Client Driver
+
+A `kind: opcua` driver subscribes to nodes on an OPC UA server. It is in builds made with the `opcua` feature:
+
+```sh
+cargo install scadar --features opcua
+```
+
+A build without the feature refuses `kind: opcua` at startup.
+
+```yaml
+drivers:
+  - id: plc-2
+    kind: opcua
+    endpoint: opc.tcp://10.0.0.6:4840
+    poll_ms: 250              # how often received changes are applied
+    timeout_ms: 5000          # connect and per-request timeout
+    watchdog_timeout_ms: 10000
+    opcua:
+      security_policy: basic256sha256
+      security_mode: sign_and_encrypt
+      auth: { username: scadar, password: file:/etc/scadar/opcua.pass }
+      pki_dir: /var/lib/scadar/opcua-pki
+      points:
+        - { tag: TANK_01.LEVEL, node: "ns=2;s=Tank1.Level", sampling_ms: 250 }
+        - { tag: VALVE_01.COMMAND, node: "ns=2;i=1001", writable: true }
+```
+
+| Key | Notes |
+| --- | --- |
+| `endpoint` | `opc.tcp://host:port[/path]`. The host you give replaces the host the server advertises. |
+| `unit_id`, `fence_register`, `points` | Not used. Points go under `opcua.points`. |
+| `opcua.security_policy` | `basic256sha256`, `aes256_sha256_rsapss`, or `none`. |
+| `opcua.security_mode` | `sign` or `sign_and_encrypt`; `none` only with policy `none`. |
+| `opcua.allow_insecure` | Must be `true` to use policy `none`. Default `false`. |
+| `opcua.auth` | `anonymous` (default) or `{ username, password }`. `password` is a secret source. A password needs a policy other than `none`. |
+| `opcua.pki_dir` | Client certificate store. See trust steps below. |
+| `opcua.session_timeout_ms` | Requested session timeout. Default 60000. |
+| `opcua.publish_interval_ms` | Subscription publish interval. Default 500. |
+| `opcua.unfenced_writes` | Allow writes in an HA pair. Default `false`. See the security note. |
+| `opcua.points[].tag` | Catalog tag. Each tag once per driver. |
+| `opcua.points[].node` | Node id: `ns=<n>;i=<n>`, `ns=<n>;s=<text>`, `ns=<n>;g=<guid>`, or `ns=<n>;b=<base64>`. |
+| `opcua.points[].sampling_ms` | Server sampling interval. Default the publish interval. |
+| `opcua.points[].writable` | Allow control writes to the node. Default `false`. |
+
+Values: booleans and integers fill any tag type; `Float` and `Double` fill only float tags. Other node types read as quality `ConfigError`. The sample time is the source timestamp, then the server timestamp, then the receive time.
+
+Quality: Good stays Good, Uncertain stays Uncertain. Bad communication codes (for example `BadNoCommunication`) become `BadCommFailure`; bad node, access, and type codes become `ConfigError`; other Bad codes become `BadSensorFailure`. A lost session marks every point `BadCommFailure` and raises `SCADA_COMM_LOSS`, as for Modbus. The driver reconnects with backoff up to 30 s and restores the subscription.
+
+Writes read the node first to learn its data type, then write the value converted to that type. Out-of-range values are refused.
+
+Trust steps:
+
+1. Start scadar once. On first use with a security policy other than `none`, the driver creates its own certificate and key under `pki_dir/own` and `pki_dir/private`.
+2. The first connection fails because the server certificate is not trusted yet. The driver stores that certificate under `pki_dir/rejected`.
+3. Check its fingerprint against the server, then move it into `pki_dir/trusted`.
+4. Trust the client certificate `pki_dir/own/cert.der` on the server.
+
+Security note: OPC UA has no fence register. In an HA pair a deposed node cannot be fenced at the server, so writable OPC UA points are refused unless `unfenced_writes: true`. Set it only when the server itself guards against writes from two clients, or when a write from a deposed node is harmless.
+
 ## First User
 
 ```sh

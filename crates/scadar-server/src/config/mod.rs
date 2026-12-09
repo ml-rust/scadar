@@ -2,11 +2,15 @@ mod driver;
 mod error;
 mod load;
 mod model;
+mod opcua;
 mod secret;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_opcua;
 mod validate;
 mod validate_driver;
+mod validate_opcua;
 
 pub use driver::{DriverArea, DriverKind, DriverSpec, PointDataKind, PointSpec, WordOrder};
 pub use error::{ConfigIssue, ServerError, ServerResult};
@@ -16,6 +20,10 @@ pub use model::{
     HaSection, HttpConfig, NodeConfig, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
     SecuritySection, ServerConfig, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
     SyncSpec,
+};
+pub use opcua::{
+    OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec,
+    OpcUaUserAuth, node_id_is_valid,
 };
 pub use secret::SecretSource;
 pub(crate) use secret::wide_mode;

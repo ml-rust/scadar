@@ -358,6 +358,36 @@ impl PollPlan {
         })
     }
 
+    /// Plan without Modbus reads for a subscription driver: one read-only placeholder point per
+    /// tag, used only for comm-loss readings and tag lookup.
+    #[cfg(feature = "opcua")]
+    pub(crate) fn tags_only(tags: &[(TagId, String, TagDataType)]) -> Self {
+        let points: Vec<PlanPoint> = tags
+            .iter()
+            .map(|(tag_id, tag, tag_type)| PlanPoint {
+                tag_id: *tag_id,
+                tag: tag.clone(),
+                tag_type: *tag_type,
+                area: DriverArea::Input,
+                address: 0,
+                data: PointDataKind::U16,
+                word_order: WordOrder::Big,
+                scale: 1.0,
+                offset: 0.0,
+            })
+            .collect();
+        let mut by_tag = BTreeMap::new();
+        for (i, p) in points.iter().enumerate() {
+            by_tag.entry(p.tag_id).or_insert(i);
+        }
+        Self {
+            points,
+            requests: Vec::new(),
+            by_tag,
+            fence_register: None,
+        }
+    }
+
     /// Resolved points in config order.
     #[must_use]
     pub fn points(&self) -> &[PlanPoint] {

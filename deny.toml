@@ -13,7 +13,15 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # rsa: Marvin timing side channel (non-constant-time private-key operations); no fixed
+    # release exists. Reached only through the optional `opcua` feature (async-opcua). The
+    # OPC UA client uses its RSA key to sign and to decrypt the server's OpenSecureChannel
+    # replies; scadar offers only the OAEP policies (no PKCS#1 v1.5 Basic128Rsa15), and an
+    # attacker would need many timed decryptions of chosen ciphertexts by the client.
+    # Revisit when rsa 0.10 or a constant-time replacement ships in async-opcua.
+    { id = "RUSTSEC-2023-0071", reason = "optional opcua feature; see comment above" },
+]
 
 [licenses]
 version = 2

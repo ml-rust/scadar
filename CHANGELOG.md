@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `drivers`: OPC UA servers can feed tags through a subscription, with signed and encrypted sessions, user name login, automatic reconnect, and control writes to nodes marked writable. Build with `--features opcua` and describe the server as a `kind: opcua` driver, as shown in the operations guide.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

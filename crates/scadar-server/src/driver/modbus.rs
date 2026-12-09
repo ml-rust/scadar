@@ -56,12 +56,15 @@ impl ModbusTcpDriver {
     ///
     /// # Errors
     ///
-    /// [`DriverError::Plan`] when the points do not resolve against `catalog`.
+    /// [`DriverError::Plan`] when the points do not resolve against `catalog`;
+    /// [`DriverError::Config`] without a unit id.
     pub fn new(spec: &DriverSpec, catalog: &TagCatalogConfig) -> Result<Self, DriverError> {
         Ok(Self {
             id: spec.id.clone(),
             endpoint: spec.endpoint.clone(),
-            unit_id: spec.unit_id,
+            unit_id: spec
+                .unit_id
+                .ok_or_else(|| DriverError::Config("modbus_tcp needs unit_id".to_owned()))?,
             timeout: Duration::from_millis(spec.timeout_ms.max(1)),
             poll_ms: spec.poll_ms,
             plan: PollPlan::build(spec, catalog)?,

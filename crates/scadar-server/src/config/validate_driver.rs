@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::driver::{DriverArea, DriverSpec, PointDataKind};
+use super::driver::{DriverArea, DriverKind, DriverSpec, PointDataKind};
 use super::model::{RunMode, ServerConfig};
 use super::validate::Issues;
+use super::validate_opcua::validate_opcua;
 
 pub(super) fn validate_drivers(cfg: &ServerConfig, tags: &BTreeSet<&str>, out: &mut Issues) {
     let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
@@ -39,6 +40,15 @@ fn validate_driver(
             format!("{p}.watchdog_timeout_ms"),
             "must be greater than poll_ms",
         );
+    }
+    match (d.kind, &d.opcua) {
+        (DriverKind::Opcua, Some(ua)) => validate_opcua(cfg, d, ua, p, tags, out),
+        (DriverKind::Opcua, None) => out.add(format!("{p}.opcua"), "required for kind opcua"),
+        (_, Some(_)) => out.add(format!("{p}.opcua"), "only allowed for kind opcua"),
+        (_, None) => {}
+    }
+    if d.kind == DriverKind::ModbusTcp && d.unit_id.is_none() {
+        out.add(format!("{p}.unit_id"), "required for kind modbus_tcp");
     }
 
     // Occupied ranges as (area, start, exclusive end, point index).
