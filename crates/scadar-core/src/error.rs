@@ -312,4 +312,71 @@ pub enum CoreError {
     /// Break-glass emergency sessions cannot extend lifetime via password reauthentication.
     #[error("break-glass session cannot reauthenticate; start a standard user session")]
     BreakGlassCannotReauthenticate,
+
+    /// Invalid Active-Standby HA configuration parameter.
+    #[error("invalid HA config: {reason}")]
+    InvalidHaConfig {
+        /// Description of the invalid configuration value.
+        reason: String,
+    },
+
+    /// Requested HA state machine operation is invalid in the current role.
+    #[error("invalid HA transition: cannot perform '{action}' while role is '{role}'")]
+    InvalidHaTransition {
+        /// Current HA node role.
+        role: &'static str,
+        /// Rejected HA operation or action name.
+        action: &'static str,
+    },
+
+    /// HA node is fenced and blocked from PLC write authority or promotion until cleared.
+    #[error("HA node '{node_id}' is fenced at term {term}: {reason}")]
+    HaNodeFenced {
+        /// Fenced local node identifier.
+        node_id: String,
+        /// Leadership term at which fencing occurred.
+        term: u64,
+        /// Diagnostic fencing reason.
+        reason: String,
+    },
+
+    /// Standby promotion rejected because the prior peer lease and clock-skew window remain active.
+    #[error(
+        "HA lease and clock-skew margin not expired (safe promote at {safe_promote_at_ms} ms, now {now_ms} ms)"
+    )]
+    LeaseNotExpired {
+        /// Earliest Unix millisecond timestamp at which promotion becomes eligible.
+        safe_promote_at_ms: i64,
+        /// Current evaluation timestamp in Unix milliseconds.
+        now_ms: i64,
+    },
+
+    /// Standby promotion rejected because required witness quorum is unavailable.
+    #[error("witness quorum unavailable for HA node '{node_id}'")]
+    WitnessQuorumUnavailable {
+        /// Candidate node identifier attempting promotion.
+        node_id: String,
+    },
+
+    /// HA operation rejected because reachable PLC fraction is below the configured minimum.
+    #[error(
+        "insufficient PLC reachability: {reachable_plcs}/{total_plcs} reachable (minimum {min_pct}%)"
+    )]
+    InsufficientPlcReachability {
+        /// Number of currently reachable PLCs.
+        reachable_plcs: usize,
+        /// Total number of supervised PLCs.
+        total_plcs: usize,
+        /// Minimum required PLC reachability percentage (`1..=100`).
+        min_pct: u8,
+    },
+
+    /// PLC write rejected because the presented fencing token term lags behind the highest seen term.
+    #[error("stale fencing token term {token_term}; highest seen term is {highest_seen_term}")]
+    StaleFencingToken {
+        /// Rejected fencing token term.
+        token_term: u64,
+        /// Highest monotonic term observed by the fencing guard.
+        highest_seen_term: u64,
+    },
 }

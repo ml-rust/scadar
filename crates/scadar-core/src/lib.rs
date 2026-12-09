@@ -1,11 +1,13 @@
 //! Deterministic SCADA runtime core: VTQ Current Value Table, versioned tag catalog,
 //! ISA-18.2 alarm state machine, two-tier bounded ingest policy, Select-Before-Operate control
-//! gate, PLC heartbeat watchdog, shift handover logbook, and IEC 62443-4-2 RBAC authentication.
+//! gate, PLC heartbeat watchdog, shift handover logbook, IEC 62443-4-2 RBAC authentication,
+//! and lease-fenced Active-Standby HA state machine.
 
 mod alarm;
 mod auth;
 mod config;
 mod error;
+mod ha;
 mod handover;
 mod ingest;
 mod quality;
@@ -25,6 +27,11 @@ pub use auth::{
 };
 pub use config::{TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition};
 pub use error::{CoreError, CoreResult};
+pub use ha::{
+    DEFAULT_CLOCK_SKEW_MARGIN_MS, DEFAULT_LEASE_DURATION_MS, DEFAULT_MIN_PLC_REACHABILITY_PCT,
+    FencingGuard, FencingToken, HaAuditPayload, HaConfig, HaController, HaRole, HaTransition,
+    HaTransitionKind,
+};
 pub use handover::{
     AlarmSnapshotEntry, AlarmSnapshotSummary, BypassKind, BypassRecord, OperatorSignOff,
     ShiftHandover, ShiftLogbook,
