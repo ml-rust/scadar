@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-labelledby="title desc">
+<title id="title">scadar audit and evidence chain</title>
+<desc id="desc">Audit records are hash-chained: each hash covers the previous hash, HA epoch, sequence, and payload, and each record is signed. Records are sealed into a manifest with a Merkle root, packed into an archive bundle, and verified offline by scadar-verify against a pinned trust root.</desc>
+<defs><style>text{font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;font-size:12px;fill:#c9d1d9}.t{font-size:20px;font-weight:700;fill:#f0f6fc}.h{font-size:14px;font-weight:700;fill:#f0f6fc}.hs{font-size:13px;font-weight:700;fill:#f0f6fc}.b{font-weight:700;fill:#f0f6fc}.m{fill:#8b949e}.mono{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;font-size:15px;font-weight:600;fill:#f0f6fc}</style><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d29922"/></marker><marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a371f7"/></marker></defs>
+<rect width="960" height="500" rx="12" fill="#0d1117"/>
+  <text class="t" x="24" y="38">scadar audit and evidence chain</text>
+  <rect x="22" y="54" width="916" height="56" rx="8" fill="#0e1a12" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="f" x="480" y="79" text-anchor="middle">H(n) = SHA-256( H(n-1) ‖ epoch ‖ seq ‖ payload ),  then sign H(n)</text>
+  <text class="m" x="480" y="99" text-anchor="middle">Format v2 also binds time, signer key id, and event type. Every record and manifest is Ed25519-signed.</text>
+  <rect x="40" y="130" width="240" height="150" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="54" y="152">Record n-1</text>
+  <text class="m" x="54" y="174">seq</text>
+  <text class="mono" x="120" y="174" style="fill:#c9d1d9">1041</text>
+  <text class="m" x="54" y="191">epoch</text>
+  <text class="mono" x="120" y="191" style="fill:#c9d1d9">7 (HA term)</text>
+  <text class="m" x="54" y="208">payload</text>
+  <text class="mono" x="120" y="208" style="fill:#c9d1d9">alarm ack</text>
+  <text class="m" x="54" y="225">prev</text>
+  <text class="mono" x="120" y="225" style="fill:#c9d1d9">4b0d…</text>
+  <text class="m" x="54" y="242">hash</text>
+  <text class="mono" x="120" y="242" style="fill:#c9d1d9">9f3c…</text>
+  <text class="m" x="54" y="259">sig</text>
+  <text class="mono" x="120" y="259" style="fill:#c9d1d9">Ed25519</text>
+  <rect x="340" y="130" width="240" height="150" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="354" y="152">Record n</text>
+  <text class="m" x="354" y="174">seq</text>
+  <text class="mono" x="420" y="174" style="fill:#c9d1d9">1042</text>
+  <text class="m" x="354" y="191">epoch</text>
+  <text class="mono" x="420" y="191" style="fill:#c9d1d9">7 (HA term)</text>
+  <text class="m" x="354" y="208">payload</text>
+  <text class="mono" x="420" y="208" style="fill:#c9d1d9">SBO operate</text>
+  <text class="m" x="354" y="225">prev</text>
+  <text class="mono" x="420" y="225" style="fill:#c9d1d9">9f3c…</text>
+  <text class="m" x="354" y="242">hash</text>
+  <text class="mono" x="420" y="242" style="fill:#c9d1d9">a71e…</text>
+  <text class="m" x="354" y="259">sig</text>
+  <text class="mono" x="420" y="259" style="fill:#c9d1d9">Ed25519</text>
+  <path d="M280,241 L338,241" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <rect x="640" y="130" width="240" height="150" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="654" y="152">Record n+1</text>
+  <text class="m" x="654" y="174">seq</text>
+  <text class="mono" x="720" y="174" style="fill:#c9d1d9">1043</text>
+  <text class="m" x="654" y="191">epoch</text>
+  <text class="mono" x="720" y="191" style="fill:#c9d1d9">7 (HA term)</text>
+  <text class="m" x="654" y="208">payload</text>
+  <text class="mono" x="720" y="208" style="fill:#c9d1d9">lab sample</text>
+  <text class="m" x="654" y="225">prev</text>
+  <text class="mono" x="720" y="225" style="fill:#c9d1d9">a71e…</text>
+  <text class="m" x="654" y="242">hash</text>
+  <text class="mono" x="720" y="242" style="fill:#c9d1d9">c28f…</text>
+  <text class="m" x="654" y="259">sig</text>
+  <text class="mono" x="720" y="259" style="fill:#c9d1d9">Ed25519</text>
+  <path d="M580,241 L638,241" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <text class="m" x="310" y="234" text-anchor="middle">H(n-1)</text>
+  <text class="m" x="610" y="234" text-anchor="middle">H(n)</text>
+  <path d="M40,296 L40,304 L880,304 L880,296" stroke="#3fb950" stroke-width="1.4" fill="none"/>
+  <path d="M140,304 L140,334" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <text class="m" x="152" y="324">all records in the segment</text>
+  <rect x="40" y="336" width="200" height="76" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="140.0" y="361.0" text-anchor="middle">Sealed manifest</text>
+  <text class="s" x="140.0" y="380.0" text-anchor="middle">Merkle root of segment</text>
+  <text class="s" x="140.0" y="397.0" text-anchor="middle">Ed25519 signature</text>
+  <rect x="270" y="336" width="200" height="76" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="370.0" y="361.0" text-anchor="middle">Archive bundle</text>
+  <text class="s" x="370.0" y="380.0" text-anchor="middle">records + manifest</text>
+  <text class="s" x="370.0" y="397.0" text-anchor="middle">+ root-anchored keys</text>
+  <rect x="500" y="336" width="200" height="76" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="600.0" y="361.0" text-anchor="middle">scadar-verify</text>
+  <text class="s" x="600.0" y="380.0" text-anchor="middle">offline, no database</text>
+  <text class="s" x="600.0" y="397.0" text-anchor="middle">chain, root, signer</text>
+  <rect x="730" y="336" width="200" height="76" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="830.0" y="361.0" text-anchor="middle">Pinned trust root</text>
+  <text class="s" x="830.0" y="380.0" text-anchor="middle">plant root public key</text>
+  <text class="s" x="830.0" y="397.0" text-anchor="middle">--trust-root on CLI</text>
+  <path d="M240,374 L268,374" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <path d="M470,374 L498,374" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <path d="M728,374 L702,374" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <path d="M600,412 L600,430" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <rect x="480" y="432" width="240" height="46" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="600.0" y="459.0" text-anchor="middle">PASS or FAIL report</text>
+  <text class="m" x="40" y="446">Root key signs every key admission,</text>
+  <text class="m" x="40" y="463">rotation, and revocation.</text>
+</svg>
