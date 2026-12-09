@@ -54,6 +54,18 @@ impl CriticalSpill<u32> for VecSpill {
         Ok(self.items.iter().take(max).copied().collect())
     }
 
+    fn prepend_batch(&mut self, items: &[u32]) -> CoreResult<()> {
+        if self.items.len().saturating_add(items.len()) > self.limit {
+            return Err(CoreError::CriticalSpillFailed {
+                reason: "spill full".to_owned(),
+            });
+        }
+        for item in items.iter().rev() {
+            self.items.push_front(*item);
+        }
+        Ok(())
+    }
+
     fn ack_front(&mut self) -> CoreResult<()> {
         self.items.pop_front();
         Ok(())
@@ -64,14 +76,14 @@ impl CriticalSpill<u32> for VecSpill {
     }
 }
 
-fn push<S: CriticalSpill<u32>>(
+pub(super) fn push<S: CriticalSpill<u32>>(
     policy: &mut TwoTierIngestPolicy<u32, S>,
     item: u32,
 ) -> CoreResult<IngestAction> {
     policy.push_critical(item).map_err(|r| r.error)
 }
 
-fn drain(policy: &mut TwoTierIngestPolicy<u32, VecSpill>) -> CoreResult<Vec<u32>> {
+pub(super) fn drain(policy: &mut TwoTierIngestPolicy<u32, VecSpill>) -> CoreResult<Vec<u32>> {
     let mut out = Vec::new();
     while let Some((_, item)) = policy.pop_next()? {
         out.push(item);

@@ -201,6 +201,41 @@ impl<T, S: CriticalSpill<T>> TwoTierIngestPolicy<T, S> {
         Ok(next)
     }
 
+    /// Move every critical item held in memory into the spill, ahead of the spilled items.
+    ///
+    /// Memory items are always older than spilled items: an item enters memory directly only
+    /// while the spill is empty, and otherwise only from the spill front. Storing them in
+    /// front of the spill therefore keeps global FIFO order, and a restart replays them
+    /// before the items spilled earlier. Call it at shutdown when memory items could not be
+    /// delivered. Telemetry stays in memory. Returns the number of items moved.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::IngestClaimOpen`] while a claim is unsettled, or the spill error from
+    /// [`CriticalSpill::prepend_batch`]; on error every item stays in memory.
+    pub fn spill_memory(&mut self) -> CoreResult<usize> {
+        if self.claims.is_open() {
+            return Err(CoreError::IngestClaimOpen);
+        }
+        let moved = self.critical.len();
+        if moved == 0 {
+            return Ok(0);
+        }
+        let result = self.spill.prepend_batch(self.critical.make_contiguous());
+        if let Err(err) = result {
+            self.note_spill_failure();
+            self.evaluate();
+            return Err(err);
+        }
+        self.critical.clear();
+        self.critical_spilled = self
+            .critical_spilled
+            .saturating_add(u64::try_from(moved).unwrap_or(u64::MAX));
+        self.monitor.record_spill_success();
+        self.evaluate();
+        Ok(moved)
+    }
+
     /// Return the edge-triggered degraded condition change since the last call.
     pub fn take_condition_change(&mut self) -> Option<SystemCondition> {
         let active = self.monitor.is_active();

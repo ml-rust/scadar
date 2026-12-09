@@ -7,6 +7,8 @@ mod tier;
 #[cfg(test)]
 mod claim_tests;
 #[cfg(test)]
+mod spill_tests;
+#[cfg(test)]
 mod tests;
 
 pub use claim::{Claim, MAX_CLAIM_BATCH};

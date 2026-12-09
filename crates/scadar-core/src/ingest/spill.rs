@@ -18,6 +18,19 @@ pub trait CriticalSpill<T> {
         }
         Ok(self.peek_front()?.into_iter().collect())
     }
+    /// Store `items` ahead of every stored item, keeping their order; all or nothing.
+    ///
+    /// On success the spill replays `items` first, then the items it held before. On error
+    /// the spill is unchanged. The default accepts only an empty `items`; a spill that can
+    /// replace its contents atomically overrides it.
+    fn prepend_batch(&mut self, items: &[T]) -> CoreResult<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        Err(CoreError::CriticalSpillFailed {
+            reason: "spill cannot store items ahead of its contents".to_owned(),
+        })
+    }
     /// Remove the front item after it was consumed.
     fn ack_front(&mut self) -> CoreResult<()>;
     /// Number of stored items.

@@ -63,10 +63,10 @@ pub struct SpillStats {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Entry {
-    seq: u64,
-    offset: u64,
-    len: u32,
+pub(super) struct Entry {
+    pub(super) seq: u64,
+    pub(super) offset: u64,
+    pub(super) len: u32,
 }
 
 /// Append-only file spill for critical ingest items with checksummed frames.
@@ -79,23 +79,23 @@ struct Entry {
 /// budget applies to data appends; ack frames are always written so the spill can drain.
 #[derive(Debug)]
 pub struct FileSpill<T> {
-    file: File,
-    config: SpillConfig,
-    unacked: VecDeque<Entry>,
-    next_seq: u64,
-    len: u64,
-    appends_since_sync: u32,
-    acks_since_sync: u32,
+    pub(super) file: File,
+    pub(super) config: SpillConfig,
+    pub(super) unacked: VecDeque<Entry>,
+    pub(super) next_seq: u64,
+    pub(super) len: u64,
+    pub(super) appends_since_sync: u32,
+    pub(super) acks_since_sync: u32,
     recovered_truncated_bytes: u64,
     _item: PhantomData<fn() -> T>,
 }
 
-fn io_err(context: &str, err: &io::Error) -> StoreError {
+pub(super) fn io_err(context: &str, err: &io::Error) -> StoreError {
     StoreError::SpillIo(format!("{context}: {err}"))
 }
 
 #[cfg(unix)]
-fn sync_parent_dir(path: &Path) -> StoreResult<()> {
+pub(super) fn sync_parent_dir(path: &Path) -> StoreResult<()> {
     let dir = match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
         _ => Path::new("."),
@@ -106,7 +106,7 @@ fn sync_parent_dir(path: &Path) -> StoreResult<()> {
 }
 
 #[cfg(not(unix))]
-fn sync_parent_dir(_path: &Path) -> StoreResult<()> {
+pub(super) fn sync_parent_dir(_path: &Path) -> StoreResult<()> {
     Ok(())
 }
 
@@ -294,17 +294,7 @@ impl<T> FileSpill<T> {
     }
 
     fn append_payload(&mut self, payload: &[u8]) -> StoreResult<()> {
-        let payload_len = u64::try_from(payload.len()).unwrap_or(u64::MAX);
-        if payload_len > u64::from(MAX_FRAME_PAYLOAD) {
-            return Err(StoreError::SpillFrameTooLarge {
-                len: payload_len,
-                max: u64::from(MAX_FRAME_PAYLOAD),
-            });
-        }
-        let len = u32::try_from(payload.len()).map_err(|_| StoreError::SpillFrameTooLarge {
-            len: payload_len,
-            max: u64::from(MAX_FRAME_PAYLOAD),
-        })?;
+        let len = payload_len(payload)?;
         let bytes = frame::encode(FrameKind::Data, self.next_seq, payload)
             .map_err(|e| io_err("encode spill frame", &e))?;
         let frame_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -345,7 +335,7 @@ impl<T> FileSpill<T> {
     }
 
     /// Read and verify the data frame payload of `entry`.
-    fn read_entry(&self, entry: Entry) -> StoreResult<Vec<u8>> {
+    pub(super) fn read_entry(&self, entry: Entry) -> StoreResult<Vec<u8>> {
         let corrupt = StoreError::SpillCorrupt {
             offset: entry.offset,
         };
@@ -389,6 +379,19 @@ impl<T> FileSpill<T> {
     }
 }
 
+/// Payload length as stored in a frame; refused above [`MAX_FRAME_PAYLOAD`].
+pub(super) fn payload_len(payload: &[u8]) -> StoreResult<u32> {
+    let too_large = || StoreError::SpillFrameTooLarge {
+        len: u64::try_from(payload.len()).unwrap_or(u64::MAX),
+        max: u64::from(MAX_FRAME_PAYLOAD),
+    };
+    let len = u32::try_from(payload.len()).map_err(|_| too_large())?;
+    if len > MAX_FRAME_PAYLOAD {
+        return Err(too_large());
+    }
+    Ok(len)
+}
+
 fn core_err(err: &StoreError) -> CoreError {
     CoreError::CriticalSpillFailed {
         reason: err.to_string(),
@@ -401,12 +404,29 @@ fn decode<T: DeserializeOwned>(payload: &[u8]) -> CoreResult<T> {
     })
 }
 
+fn encode_item<T: Serialize>(item: &T) -> CoreResult<Vec<u8>> {
+    serde_json::to_vec(item).map_err(|e| CoreError::CriticalSpillFailed {
+        reason: format!("serialize spill item: {e}"),
+    })
+}
+
 impl<T: Serialize + DeserializeOwned> CriticalSpill<T> for FileSpill<T> {
     fn append(&mut self, item: &T) -> CoreResult<()> {
-        let payload = serde_json::to_vec(item).map_err(|e| CoreError::CriticalSpillFailed {
-            reason: format!("serialize spill item: {e}"),
-        })?;
+        let payload = encode_item(item)?;
         self.append_payload(&payload).map_err(|e| core_err(&e))
+    }
+
+    /// Rewrites the whole file through a synced temporary file and an atomic rename, so a
+    /// crash leaves either the old contents or `items` followed by the old contents.
+    fn prepend_batch(&mut self, items: &[T]) -> CoreResult<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let front = items
+            .iter()
+            .map(encode_item)
+            .collect::<CoreResult<Vec<_>>>()?;
+        self.rewrite_with_front(front).map_err(|e| core_err(&e))
     }
 
     fn peek_front(&mut self) -> CoreResult<Option<T>> {

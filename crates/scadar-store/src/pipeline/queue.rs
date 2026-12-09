@@ -113,6 +113,21 @@ impl<S: CriticalSpill<IngestItem>> IngestQueue<S> {
         self.policy.requeue_batch(batch.claims);
     }
 
+    /// Move every critical item held in memory into the spill, ahead of the spilled items.
+    ///
+    /// Call at shutdown when memory items could not be delivered, after every claimed
+    /// batch is settled: the items then survive the restart and replay first, in their
+    /// original order. With [`crate::FileSpill`] the spill file is rewritten atomically.
+    /// Returns the number of items moved.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::IngestClaimOpen`] while a batch is unsettled, or the spill failure; on
+    /// error every item stays in memory.
+    pub fn spill_memory(&mut self) -> StoreResult<usize> {
+        Ok(self.policy.spill_memory()?)
+    }
+
     /// Current policy queue lengths and counters.
     #[must_use]
     pub fn stats(&self) -> IngestStats {
