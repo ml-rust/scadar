@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
 ### Added
 
 - `server`: `scadar run --config site.yaml` runs the whole site in one program: device polling, alarms, control, history, and an audit chain that records each start and stop and continues after a restart. Check the config first with `scadar check-config site.yaml`, keep secrets in `env:NAME` or a mode 0600 `file:/path`, and stop it with Ctrl+C or SIGTERM.
@@ -96,7 +98,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ml-rust/scadar/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ml-rust/scadar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ml-rust/scadar/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ml-rust/scadar/compare/v0.1.0...v0.2.0
