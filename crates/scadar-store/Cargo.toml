@@ -12,6 +12,9 @@ publish.workspace = true
 rusqlite = { workspace = true }
 scadar-core = { workspace = true }
 scadar-worm = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

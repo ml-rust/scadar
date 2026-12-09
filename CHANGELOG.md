@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `scadar-core`: add RFC 5424 Syslog and CEF security event formatters (`SecurityEvent`, `SecuritySeverity`, `SecurityEventKind`, `format_rfc5424`, `format_cef`) and `TagCatalogConfig::to_yaml_string`.
+- `scadar-store`: add bitemporal manual lab sample storage (`LabSample`, `LabSampleQuery`, `SqliteStore::record_lab_sample`, `SqliteStore::query_lab_samples`) and sealed effluent compliance report generation (`EffluentStandard`, `ComplianceReport`, `SealedComplianceReport`).
+- `scadar`: add `scadar-sim` Modbus TCP virtual PLC simulator, `scadar-migrate` OpenSCADA CSV/SQLite to `schema_version = 1` YAML importer, `scadar-shadow` read-only shadow historian and ES2022 Canvas 2D web UI, and Phase 0 end-to-end integration tests.
+
 ## [0.1.0] - 2026-12-08
 
 ### Added

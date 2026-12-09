@@ -25,4 +25,16 @@ pub enum StoreError {
     /// WORM integrity error detected while reading or writing audit records.
     #[error("worm integrity error: {0}")]
     Worm(#[from] scadar_worm::WormError),
+
+    /// Invalid bitemporal manual laboratory sample payload.
+    #[error("invalid lab sample: {0}")]
+    InvalidLabSample(String),
+
+    /// Invalid compliance report configuration or period.
+    #[error("invalid compliance configuration: {0}")]
+    InvalidComplianceConfig(String),
+
+    /// Canonical JSON serialization failure.
+    #[error("serialization error: {0}")]
+    Serialization(String),
 }

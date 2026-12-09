@@ -4,8 +4,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use scadar_core::{Quality, TagId};
 use scadar_worm::WormRecord;
 
-use crate::error::StoreResult;
-use crate::traits::{AuditStore, HistorianSample, HistorianStore, HistoryQuery};
+use crate::error::{StoreError, StoreResult};
+use crate::traits::{
+    AuditStore, HistorianSample, HistorianStore, HistoryQuery, LabSample, LabSampleQuery,
+};
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS historian_samples (
@@ -25,6 +27,18 @@ CREATE TABLE IF NOT EXISTS worm_audit (
     prev_hash    TEXT    NOT NULL,
     record_hash  TEXT    NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS lab_samples (
+    parameter              TEXT    NOT NULL,
+    sample_collected_ts_ns INTEGER NOT NULL,
+    revision               INTEGER NOT NULL,
+    entered_ts_ns          INTEGER NOT NULL,
+    value                  REAL    NOT NULL,
+    unit                   TEXT    NOT NULL,
+    lab_id                 TEXT    NOT NULL,
+    operator_id            TEXT    NOT NULL,
+    PRIMARY KEY (parameter, sample_collected_ts_ns, revision)
+) WITHOUT ROWID;
 ";
 
 /// Permanent Tier-1 embedded SQLite store implementing [`HistorianStore`] and [`AuditStore`].
@@ -48,6 +62,102 @@ impl SqliteStore {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA_SQL)?;
         Ok(Self { conn })
+    }
+
+    /// Record a bitemporal manual laboratory sample.
+    ///
+    /// Rejects non-finite values, empty metadata fields, `revision == 0`, or duplicate
+    /// `(parameter, sample_collected_ts_ns, revision)` keys to preserve append-only revision history.
+    pub fn record_lab_sample(&mut self, sample: &LabSample) -> StoreResult<()> {
+        if !sample.value.is_finite() {
+            return Err(StoreError::InvalidLabSample(
+                "lab sample value must be finite".to_owned(),
+            ));
+        }
+        if sample.parameter.trim().is_empty() {
+            return Err(StoreError::InvalidLabSample(
+                "lab sample parameter must not be empty".to_owned(),
+            ));
+        }
+        if sample.unit.trim().is_empty() {
+            return Err(StoreError::InvalidLabSample(
+                "lab sample unit must not be empty".to_owned(),
+            ));
+        }
+        if sample.lab_id.trim().is_empty() {
+            return Err(StoreError::InvalidLabSample(
+                "lab_id must not be empty".to_owned(),
+            ));
+        }
+        if sample.operator_id.trim().is_empty() {
+            return Err(StoreError::InvalidLabSample(
+                "operator_id must not be empty".to_owned(),
+            ));
+        }
+        if sample.revision == 0 {
+            return Err(StoreError::InvalidLabSample(
+                "revision must be >= 1".to_owned(),
+            ));
+        }
+
+        self.conn.execute(
+            "INSERT INTO lab_samples
+             (parameter, sample_collected_ts_ns, revision, entered_ts_ns, value, unit, lab_id, operator_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                sample.parameter,
+                sample.sample_collected_ts_ns,
+                i64::from(sample.revision),
+                sample.entered_ts_ns,
+                sample.value,
+                sample.unit,
+                sample.lab_id,
+                sample.operator_id,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Query bitemporal manual laboratory samples by valid time range, optional parameter,
+    /// and optional transaction-time cutoff (`as_of_entered_ts_ns`).
+    pub fn query_lab_samples(&self, query: &LabSampleQuery) -> StoreResult<Vec<LabSample>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT parameter, sample_collected_ts_ns, revision, entered_ts_ns, value, unit, lab_id, operator_id
+             FROM lab_samples
+             WHERE sample_collected_ts_ns >= ?1
+               AND sample_collected_ts_ns <= ?2
+               AND (?3 IS NULL OR parameter = ?3)
+               AND (?4 IS NULL OR entered_ts_ns <= ?4)
+             ORDER BY sample_collected_ts_ns ASC, parameter ASC, revision ASC",
+        )?;
+
+        let rows = stmt.query_map(
+            params![
+                query.valid_start_ns,
+                query.valid_end_ns,
+                query.parameter.as_deref(),
+                query.as_of_entered_ts_ns,
+            ],
+            |row| {
+                let rev: i64 = row.get(2)?;
+                Ok(LabSample {
+                    parameter: row.get(0)?,
+                    sample_collected_ts_ns: row.get(1)?,
+                    revision: u32::try_from(rev).unwrap_or(0),
+                    entered_ts_ns: row.get(3)?,
+                    value: row.get(4)?,
+                    unit: row.get(5)?,
+                    lab_id: row.get(6)?,
+                    operator_id: row.get(7)?,
+                })
+            },
+        )?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 }
 

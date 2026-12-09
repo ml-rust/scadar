@@ -1,5 +1,6 @@
 use scadar_core::{Quality, TagId};
 use scadar_worm::WormRecord;
+use serde::{Deserialize, Serialize};
 
 use crate::error::StoreResult;
 
@@ -48,4 +49,39 @@ pub trait AuditStore {
 
     /// Return the latest stored audit record, if any.
     fn latest_audit(&self) -> StoreResult<Option<WormRecord>>;
+}
+
+/// Bitemporal manual laboratory sample separating valid time (collection) from
+/// transaction time (entry) for backdated assays such as 5-day BOD (`BOD5`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LabSample {
+    /// Valid time when the physical sample was collected (Unix nanoseconds).
+    pub sample_collected_ts_ns: i64,
+    /// Transaction time when the laboratory result was entered (Unix nanoseconds).
+    pub entered_ts_ns: i64,
+    /// Measured parameter code (for example, `"BOD5"`, `"COD"`, `"TSS"`, `"AMMONIA_N"`).
+    pub parameter: String,
+    /// Measured numeric laboratory value.
+    pub value: f64,
+    /// Engineering unit (for example, `"mg/L"`, `"pH"`).
+    pub unit: String,
+    /// Accredited laboratory or sample chain-of-custody identifier.
+    pub lab_id: String,
+    /// Operator or analyst identifier who recorded the entry.
+    pub operator_id: String,
+    /// Monotonic revision number (`>= 1`) for append-only bitemporal corrections.
+    pub revision: u32,
+}
+
+/// Filter parameters for querying bitemporal manual laboratory samples.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabSampleQuery {
+    /// Optional parameter filter (`None` matches all parameters).
+    pub parameter: Option<String>,
+    /// Inclusive valid-time start in Unix nanoseconds.
+    pub valid_start_ns: i64,
+    /// Inclusive valid-time end in Unix nanoseconds.
+    pub valid_end_ns: i64,
+    /// Optional transaction-time cutoff (`entered_ts_ns <= as_of_entered_ts_ns`).
+    pub as_of_entered_ts_ns: Option<i64>,
 }

@@ -62,6 +62,12 @@ impl TagCatalogConfig {
         Ok(cfg)
     }
 
+    /// Validate and serialize this tag catalog to canonical YAML (`schema_version = 1`).
+    pub fn to_yaml_string(&self) -> CoreResult<String> {
+        self.validate()?;
+        serde_saphyr::to_string(self).map_err(|e| CoreError::ConfigParse(e.to_string()))
+    }
+
     /// Validate schema version, tag name syntax, and id/name uniqueness.
     pub fn validate(&self) -> CoreResult<()> {
         if self.schema_version != TAG_CATALOG_SCHEMA_VERSION {

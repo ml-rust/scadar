@@ -51,10 +51,13 @@ publish.workspace = true
 exclude = [".agents/", ".claude/", "resource/", ".github/", "crates/"]
 
 [dependencies]
+fieldr-modbus = "0.1.0"
+rusqlite = { workspace = true }
 scadar-worm = { workspace = true }
 scadar-core = { workspace = true }
 scadar-store = { workspace = true }
 scadar-hmi = { workspace = true, optional = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [features]
@@ -64,6 +67,19 @@ hmi = ["dep:scadar-hmi"]
 [[bin]]
 name = "scadar-verify"
 path = "src/bin/scadar-verify.rs"
+
+[[bin]]
+name = "scadar-sim"
+path = "src/bin/scadar-sim.rs"
+
+[[bin]]
+name = "scadar-migrate"
+path = "src/bin/scadar-migrate.rs"
+
+[[bin]]
+name = "scadar-shadow"
+path = "src/bin/scadar-shadow.rs"
+required-features = ["hmi"]
 
 [lints]
 workspace = true
