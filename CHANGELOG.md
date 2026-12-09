@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-09
+
 ### Added
 
 - `history`: trends and reports can read stored history from the web API, as raw samples or as averages, minimums, maximums, totals, and data quality over fixed intervals, without slowing the running site. Query `/api/history/raw` or `/api/history/agg` with a viewer login, as shown in the operations guide.
@@ -132,7 +134,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ml-rust/scadar/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ml-rust/scadar/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ml-rust/scadar/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ml-rust/scadar/compare/v0.5.0...v0.6.0
