@@ -94,4 +94,23 @@ pub enum StoreError {
         /// Conflicting audit sequence.
         sequence: u64,
     },
+
+    /// History query parameters are malformed (for example, an empty or inverted window).
+    #[error("invalid history query: {0}")]
+    InvalidQuery(String),
+
+    /// History query asks for more than the bounded result size.
+    #[error("history query asks for {requested} {what}; the limit is {max}")]
+    QueryTooLarge {
+        /// Bounded quantity (`"intervals"` or `"samples"`).
+        what: &'static str,
+        /// Requested amount.
+        requested: u64,
+        /// Largest accepted amount.
+        max: u64,
+    },
+
+    /// History query ran past its deadline and was abandoned.
+    #[error("history query exceeded its deadline")]
+    QueryDeadline,
 }

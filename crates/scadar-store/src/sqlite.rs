@@ -1,6 +1,7 @@
 use std::path::Path;
+use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use scadar_core::{Quality, TagId};
 use scadar_worm::{SigAlg, WormRecord};
 
@@ -47,6 +48,9 @@ CREATE TABLE IF NOT EXISTS lab_samples (
 /// Database schema version stored in `PRAGMA user_version`.
 const SCHEMA_VERSION: i64 = 2;
 
+/// Longest wait for a lock held by the writer before a read-only query fails.
+const READ_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
 const AUDIT_COLUMNS: &str = "sequence, epoch, timestamp_ms, signer_kid, event_type, payload, \
      prev_hash, record_hash, sig_alg, signature";
 
@@ -74,6 +78,12 @@ fn init_schema(conn: &Connection) -> StoreResult<()> {
         found,
         expected: SCHEMA_VERSION,
     })
+}
+
+/// Stored quality column to its 1-byte code; out-of-range values are refused.
+pub(crate) fn quality_code(raw: i64) -> StoreResult<u8> {
+    u8::try_from(raw)
+        .map_err(|_| StoreError::Serialization(format!("stored quality {raw} out of range")))
 }
 
 fn sig_alg_from_sql(raw: &str) -> rusqlite::Result<SigAlg> {
@@ -121,6 +131,31 @@ impl SqliteStore {
         conn.pragma_update(None, "synchronous", "FULL")?;
         init_schema(&conn)?;
         Ok(Self { conn })
+    }
+
+    /// Open an existing store read-only, for queries beside the writer.
+    ///
+    /// WAL mode lets this connection read while the storage thread writes. Refuses a
+    /// database whose schema version differs from this release.
+    pub fn open_read_only(path: impl AsRef<Path>) -> StoreResult<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(READ_BUSY_TIMEOUT)?;
+        let found: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if found != SCHEMA_VERSION {
+            return Err(StoreError::UnsupportedSchemaVersion {
+                found,
+                expected: SCHEMA_VERSION,
+            });
+        }
+        Ok(Self { conn })
+    }
+
+    /// Underlying connection, for crate-internal readers.
+    pub(crate) const fn conn(&self) -> &Connection {
+        &self.conn
     }
 
     /// Open an isolated in-memory SQLite store (useful for testing and ephemeral edge nodes).
@@ -252,7 +287,9 @@ impl HistorianStore for SqliteStore {
 
     fn query_range(&self, query: HistoryQuery) -> StoreResult<Vec<HistorianSample>> {
         let mut out = Vec::new();
-        let limit = query.limit.map_or(-1_i64, |n| n as i64);
+        let limit = query
+            .limit
+            .map_or(-1_i64, |n| i64::try_from(n).unwrap_or(i64::MAX));
         let mut stmt = self.conn.prepare(
             "SELECT tag_id, timestamp_ms, value, quality
              FROM historian_samples
@@ -279,9 +316,12 @@ impl HistorianStore for SqliteStore {
 
         for row in rows {
             let (tag_id, timestamp_ms, value, quality_raw) = row?;
-            let quality = Quality::from_u8(quality_raw as u8)?;
+            let quality = Quality::from_u8(quality_code(quality_raw)?)?;
+            let tag_id = u32::try_from(tag_id).map_err(|e| {
+                StoreError::Serialization(format!("stored tag id out of range: {e}"))
+            })?;
             out.push(HistorianSample {
-                tag_id: TagId(tag_id as u32),
+                tag_id: TagId(tag_id),
                 timestamp_ms,
                 value,
                 quality,

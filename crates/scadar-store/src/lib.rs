@@ -1,10 +1,11 @@
 //! Tier-1 SCADA storage traits, embedded SQLite historian/audit store,
 //! bitemporal manual laboratory sample storage, effluent compliance reporting,
-//! Swinging Door Trending (SDT) analog stream compressor, durable critical file spill, and
-//! at-least-once ingest pipeline.
+//! Swinging Door Trending (SDT) analog stream compressor, historian range and aggregate
+//! queries, durable critical file spill, and at-least-once ingest pipeline.
 
 mod compliance;
 mod error;
+mod history;
 mod pipeline;
 mod route;
 mod sdt;
@@ -21,6 +22,10 @@ pub use compliance::{
     ParameterLimit, SealedComplianceReport,
 };
 pub use error::{StoreError, StoreResult};
+pub use history::{
+    Aggregate, AggregateSpec, Aggregator, InterpolatedValue, Interpolation, IntervalAggregate,
+    IntervalQuality, MAX_INTERVALS, MAX_RAW_LIMIT, RawQuery, interpolate_at,
+};
 pub use pipeline::{
     Batch, DeliveryReport, IngestItem, IngestPipeline, IngestQueue, IngestSink, PumpReport,
     recover_audit_head,

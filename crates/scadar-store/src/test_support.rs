@@ -21,19 +21,30 @@ impl TempPath {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let name = format!("scadar-store-{}-{n}-{tag}", std::process::id());
         let path = std::env::temp_dir().join(name);
-        let _ = std::fs::remove_file(&path);
-        Self(path)
+        let this = Self(path);
+        this.remove_all();
+        this
     }
 
     /// Borrow the path.
     pub(crate) fn path(&self) -> &Path {
         &self.0
     }
+
+    /// Remove the file and any SQLite `-wal` / `-shm` siblings.
+    fn remove_all(&self) {
+        let _ = std::fs::remove_file(&self.0);
+        for suffix in ["-wal", "-shm"] {
+            let mut sibling = self.0.clone().into_os_string();
+            sibling.push(suffix);
+            let _ = std::fs::remove_file(sibling);
+        }
+    }
 }
 
 impl Drop for TempPath {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        self.remove_all();
     }
 }
 
