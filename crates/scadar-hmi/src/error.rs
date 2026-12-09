@@ -85,4 +85,26 @@ pub enum HmiError {
     /// Mimic layout specification failed validation.
     #[error("invalid mimic specification: {0}")]
     InvalidMimicSpec(String),
+
+    /// Fan-out tick interval was outside the supported range.
+    #[error("invalid fan-out tick interval {tick_ms} ms: must be within {min}..={max} ms")]
+    InvalidTickInterval {
+        /// Requested interval in milliseconds.
+        tick_ms: u32,
+        /// Minimum accepted interval in milliseconds.
+        min: u32,
+        /// Maximum accepted interval in milliseconds.
+        max: u32,
+    },
+
+    /// Fan-out operation referenced a client that is not registered.
+    #[error("unknown fan-out client {client_id}")]
+    UnknownClient {
+        /// Raw identifier of the missing client.
+        client_id: u64,
+    },
+
+    /// Fan-out client identifier space was exhausted.
+    #[error("fan-out client id space exhausted")]
+    ClientIdOverflow,
 }
