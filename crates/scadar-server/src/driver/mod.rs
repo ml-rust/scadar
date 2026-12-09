@@ -1,5 +1,4 @@
 mod clock;
-mod codec;
 mod error;
 mod modbus;
 mod plan;

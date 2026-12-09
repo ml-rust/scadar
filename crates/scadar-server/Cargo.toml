@@ -9,7 +9,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-fieldr-core = { workspace = true }
 fieldr-modbus = { workspace = true }
 scadar-core = { workspace = true }
 scadar-store = { workspace = true }

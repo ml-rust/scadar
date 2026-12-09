@@ -52,6 +52,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `scadar-core`: `TagDefinition` gains `historian` and `TagDefinition` and `TagCatalogConfig` no longer implement `Eq` because they now hold `f64`. Add `historian: None` to struct literals and compare with `PartialEq` only.
+- `scadar-server`: drivers convert register values with `fieldr-modbus` 0.3, and Modbus exception codes outside the named set are reported as `DriverError::Exception` instead of `DriverError::Codec`. Match on `DriverError::Exception` for every device exception.
 
 ## [0.4.0] - 2026-12-09
 

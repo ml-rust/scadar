@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
+use fieldr_modbus::{RegisterValue, WordOrder as WireOrder, encode_registers};
 use scadar_core::{Quality, TagCatalogConfig, TagId, TagValue};
 
-use super::codec::{self, Raw};
 use super::*;
 use crate::config::{DriverArea, DriverKind, DriverSpec, PointDataKind, PointSpec, WordOrder};
 
@@ -131,69 +131,104 @@ fn refuses_bad_bindings() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn decodes_every_type_and_word_order() {
-    use PointDataKind::{F32, I16, I32, U16, U32};
-    use WordOrder::{Big, Little};
-    assert_eq!(
-        codec::words_to_raw(U16, Big, &[0xFFFF]),
-        Some(Raw::Unsigned(65_535))
-    );
-    assert_eq!(
-        codec::words_to_raw(I16, Big, &[0xFFFE]),
-        Some(Raw::Signed(-2))
-    );
-    assert_eq!(
-        codec::words_to_raw(U32, Big, &[0x0001, 0x0002]),
-        Some(Raw::Unsigned(0x0001_0002))
-    );
-    assert_eq!(
-        codec::words_to_raw(U32, Little, &[0x0002, 0x0001]),
-        Some(Raw::Unsigned(0x0001_0002))
-    );
-    assert_eq!(
-        codec::words_to_raw(I32, Big, &[0xFFFF, 0xFFFD]),
-        Some(Raw::Signed(-3))
-    );
-    assert_eq!(
-        codec::words_to_raw(I32, Little, &[0xFFFD, 0xFFFF]),
-        Some(Raw::Signed(-3))
-    );
-    // 1.5f32 = 0x3FC0_0000.
-    assert_eq!(
-        codec::words_to_raw(F32, Big, &[0x3FC0, 0]),
-        Some(Raw::Float(1.5))
-    );
-    assert_eq!(
-        codec::words_to_raw(F32, Little, &[0, 0x3FC0]),
-        Some(Raw::Float(1.5))
-    );
-    assert_eq!(codec::words_to_raw(U32, Big, &[1]), None);
+fn one_point_plan(
+    data: PointDataKind,
+    order: WordOrder,
+) -> Result<PollPlan, Box<dyn std::error::Error>> {
+    let mut p = point("F", DriverArea::Holding, 0, data);
+    p.word_order = order;
+    plan(vec![p])
+}
+
+fn decode_one(p: &PollPlan, words: &[u16]) -> Result<TagValue, Box<dyn std::error::Error>> {
+    let req = p.requests().first().ok_or("no request")?;
+    let out = p.decode(req, &BlockData::Registers(words.to_vec()), 1)?;
+    Ok(out.first().ok_or("no reading")?.vtq.value.clone())
+}
+
+fn encode_one(p: &PollPlan, v: f64) -> Result<Vec<u16>, Box<dyn std::error::Error>> {
+    let point = p.point(TagId(1)).ok_or("unbound")?;
+    Ok(match point.encode_write(&TagValue::Float(v))? {
+        WireWrite::Register { value, .. } => vec![value],
+        WireWrite::Registers { values, .. } => values,
+        WireWrite::Coil { .. } => return Err("unexpected coil".into()),
+    })
 }
 
 #[test]
-fn encodes_round_trip_for_every_type() {
-    use PointDataKind::{I16, I32, U16, U32};
-    for order in [WordOrder::Big, WordOrder::Little] {
-        for (kind, v) in [(U16, 65_535), (I16, -2), (U32, 70_000), (I32, -70_000)] {
-            let words = codec::int_to_words(kind, order, v).unwrap_or_default();
-            let back = codec::words_to_raw(kind, order, &words).and_then(Raw::to_i64);
-            assert_eq!(back, Some(v), "{kind:?} {order:?}");
-        }
-        let words = codec::f32_to_words(order, -2.25);
+fn decodes_every_type_and_word_order() -> TestResult {
+    use PointDataKind::{F32, I16, I32, U16, U32};
+    use WordOrder::{Big, Little};
+    // 1.5f32 = 0x3FC0_0000.
+    let cases: [(PointDataKind, WordOrder, &[u16], f64); 10] = [
+        (U16, Big, &[0xFFFF], 65_535.0),
+        (I16, Big, &[0xFFFE], -2.0),
+        (U32, Big, &[0x0001, 0x0002], 65_538.0),
+        (U32, Little, &[0x0002, 0x0001], 65_538.0),
+        (I32, Big, &[0xFFFF, 0xFFFD], -3.0),
+        (I32, Little, &[0xFFFD, 0xFFFF], -3.0),
+        (F32, Big, &[0x3FC0, 0], 1.5),
+        (F32, Little, &[0, 0x3FC0], 1.5),
+        (U16, Little, &[7], 7.0),
+        (I16, Little, &[0xFFFF], -1.0),
+    ];
+    for (kind, order, words, want) in cases {
+        let p = one_point_plan(kind, order)?;
         assert_eq!(
-            codec::words_to_raw(PointDataKind::F32, order, &words),
-            Some(Raw::Float(-2.25))
+            decode_one(&p, words)?,
+            TagValue::Float(want),
+            "{kind:?} {order:?}"
         );
     }
-    assert_eq!(codec::int_to_words(U16, WordOrder::Big, 65_536), None);
-    assert_eq!(codec::int_to_words(I16, WordOrder::Big, -32_769), None);
-    assert_eq!(codec::u64_to_words(0x0001_0002_0003_0004), vec![1, 2, 3, 4]);
-    assert_eq!(codec::f64_to_i64(2.5), Some(3));
-    assert_eq!(codec::f64_to_i64(-2.5), Some(-3));
-    assert_eq!(codec::f64_to_i64(f64::NAN), None);
-    assert_eq!(codec::f64_to_f32(0.1), Some(0.1_f32));
-    assert_eq!(codec::f64_to_f32(1e300), None);
+    // A short block is refused.
+    let p = one_point_plan(U32, Big)?;
+    let req = p.requests().first().ok_or("no request")?;
+    assert!(p.decode(req, &BlockData::Registers(vec![1]), 1).is_err());
+    Ok(())
+}
+
+#[test]
+fn encodes_round_trip_for_every_type() -> TestResult {
+    use PointDataKind::{F32, I16, I32, U16, U32};
+    for order in [WordOrder::Big, WordOrder::Little] {
+        for (kind, v) in [
+            (U16, 65_535.0),
+            (I16, -2.0),
+            (U32, 70_000.0),
+            (I32, -70_000.0),
+            (F32, -2.25),
+        ] {
+            let p = one_point_plan(kind, order)?;
+            let words = encode_one(&p, v)?;
+            assert_eq!(
+                decode_one(&p, &words)?,
+                TagValue::Float(v),
+                "{kind:?} {order:?}"
+            );
+        }
+        let p = one_point_plan(U16, order)?;
+        assert!(encode_one(&p, 65_536.0).is_err());
+        assert!(encode_one(&p, f64::NAN).is_err());
+        assert!(encode_one(&one_point_plan(I16, order)?, -32_769.0).is_err());
+        assert!(encode_one(&one_point_plan(F32, order)?, 1e300).is_err());
+        // Integer wire types round half away from zero.
+        assert_eq!(
+            encode_one(&one_point_plan(I16, order)?, -2.5)?,
+            vec![0xFFFD]
+        );
+        assert_eq!(encode_one(&p, 2.5)?, vec![3]);
+    }
+    // 0.1 rounds to the nearest f32.
+    let p = one_point_plan(F32, WordOrder::Big)?;
+    assert_eq!(encode_one(&p, 0.1)?, vec![0x3DCC, 0xCCCD]);
+    assert_eq!(
+        encode_registers(
+            RegisterValue::U64(0x0001_0002_0003_0004),
+            WireOrder::BigEndian
+        ),
+        vec![1, 2, 3, 4]
+    );
+    Ok(())
 }
 
 #[test]

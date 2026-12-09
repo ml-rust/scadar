@@ -1,13 +1,46 @@
 use std::collections::BTreeMap;
 
-use fieldr_core::RegisterItem;
-use fieldr_modbus::{coalesce_coils, coalesce_holding_registers};
+use fieldr_modbus::{
+    RegisterItem, RegisterType, RegisterValue, WordOrder as WireOrder, coalesce_coils,
+    coalesce_holding_registers, decode_registers, encode_registers,
+};
 use scadar_core::{Quality, TagCatalogConfig, TagDataType, TagId, TagValue, VtqSample};
 
-use super::codec::{self, Raw};
 use super::error::PlanError;
 use super::traits::PointReading;
 use crate::config::{DriverArea, DriverSpec, PointDataKind, WordOrder};
+
+impl From<WordOrder> for WireOrder {
+    fn from(order: WordOrder) -> Self {
+        match order {
+            WordOrder::Big => Self::BigEndian,
+            WordOrder::Little => Self::LittleEndian,
+        }
+    }
+}
+
+impl From<PointDataKind> for RegisterType {
+    fn from(kind: PointDataKind) -> Self {
+        match kind {
+            PointDataKind::U16 => Self::U16,
+            PointDataKind::I16 => Self::I16,
+            PointDataKind::U32 => Self::U32,
+            PointDataKind::I32 => Self::I32,
+            PointDataKind::F32 => Self::F32,
+        }
+    }
+}
+
+/// Integer view of a decoded value; `None` for floats and 64-bit types.
+fn value_as_i64(value: RegisterValue) -> Option<i64> {
+    match value {
+        RegisterValue::U16(v) => Some(i64::from(v)),
+        RegisterValue::I16(v) => Some(i64::from(v)),
+        RegisterValue::U32(v) => Some(i64::from(v)),
+        RegisterValue::I32(v) => Some(i64::from(v)),
+        _ => None,
+    }
+}
 
 /// Largest unused gap, in registers or bits, merged into one read request.
 pub const MAX_READ_GAP: u32 = 8;
@@ -101,13 +134,38 @@ impl PlanPoint {
         self.scale == 1.0 && self.offset == 0.0
     }
 
-    fn to_value(&self, raw: Raw) -> Result<TagValue, PlanError> {
+    fn to_value(&self, raw: RegisterValue) -> Result<TagValue, PlanError> {
         let err = || PlanError::ValueType(self.tag_id);
         match self.tag_type {
             TagDataType::Float => Ok(TagValue::Float(raw.to_f64() * self.scale + self.offset)),
-            TagDataType::Int => raw.to_i64().map(TagValue::Int).ok_or_else(err),
-            TagDataType::Bool => raw.to_i64().map(|v| TagValue::Bool(v != 0)).ok_or_else(err),
+            TagDataType::Int => value_as_i64(raw).map(TagValue::Int).ok_or_else(err),
+            TagDataType::Bool => value_as_i64(raw)
+                .map(|v| TagValue::Bool(v != 0))
+                .ok_or_else(err),
         }
+    }
+
+    /// Wire value for an integer; `None` when out of range or the wire type is `F32`.
+    fn int_register(&self, v: i64) -> Option<RegisterValue> {
+        match self.data {
+            PointDataKind::U16 => u16::try_from(v).ok().map(RegisterValue::U16),
+            PointDataKind::I16 => i16::try_from(v).ok().map(RegisterValue::I16),
+            PointDataKind::U32 => u32::try_from(v).ok().map(RegisterValue::U32),
+            PointDataKind::I32 => i32::try_from(v).ok().map(RegisterValue::I32),
+            PointDataKind::F32 => None,
+        }
+    }
+
+    /// Wire value for an engineering float; integer wire types round half away from zero.
+    fn float_register(&self, eng: f64) -> Option<RegisterValue> {
+        let raw = self.raw_from_eng(eng);
+        let ty = RegisterType::from(self.data);
+        let raw = if ty == RegisterType::F32 {
+            raw
+        } else {
+            raw.round()
+        };
+        RegisterValue::from_f64(ty, raw).ok()
     }
 
     fn raw_from_eng(&self, v: f64) -> f64 {
@@ -133,7 +191,13 @@ impl PlanPoint {
                 let bit = match (int, value) {
                     (Some(i), _) => i,
                     (None, TagValue::Float(f)) => {
-                        codec::f64_to_i64(self.raw_from_eng(*f)).ok_or(PlanError::ValueRange(id))?
+                        match RegisterValue::from_f64(
+                            RegisterType::U16,
+                            self.raw_from_eng(*f).round(),
+                        ) {
+                            Ok(RegisterValue::U16(b)) => i64::from(b),
+                            _ => return Err(PlanError::ValueRange(id)),
+                        }
                     }
                     _ => return Err(PlanError::ValueType(id)),
                 };
@@ -146,20 +210,13 @@ impl PlanPoint {
                 }
             }
             DriverArea::Holding => {
-                let words = match (int, value) {
-                    (Some(i), _) => codec::int_to_words(self.data, self.word_order, i),
-                    (None, TagValue::Float(f)) => {
-                        let raw = self.raw_from_eng(*f);
-                        if self.data == PointDataKind::F32 {
-                            codec::f64_to_f32(raw).map(|v| codec::f32_to_words(self.word_order, v))
-                        } else {
-                            codec::f64_to_i64(raw)
-                                .and_then(|i| codec::int_to_words(self.data, self.word_order, i))
-                        }
-                    }
+                let register = match (int, value) {
+                    (Some(i), _) => self.int_register(i),
+                    (None, TagValue::Float(f)) => self.float_register(*f),
                     _ => return Err(PlanError::ValueType(id)),
                 }
                 .ok_or(PlanError::ValueRange(id))?;
+                let words = encode_registers(register, self.word_order.into());
                 let single = match words.as_slice() {
                     &[value] => Some(value),
                     _ => None,
@@ -342,7 +399,7 @@ impl PollPlan {
         }
         Ok(Some(WireWrite::Registers {
             start,
-            values: codec::u64_to_words(term),
+            values: encode_registers(RegisterValue::U64(term), WireOrder::BigEndian),
         }))
     }
 
@@ -380,11 +437,11 @@ impl PollPlan {
                 actual,
             };
             let raw = match data {
-                BlockData::Bits(bits) => Raw::Unsigned(u32::from(*bits.get(at).ok_or(short)?)),
+                BlockData::Bits(bits) => RegisterValue::U16(u16::from(*bits.get(at).ok_or(short)?)),
                 BlockData::Registers(words) => {
                     let slice = words.get(at..at + usize::from(p.width())).ok_or(short)?;
-                    codec::words_to_raw(p.data, p.word_order, slice)
-                        .ok_or(PlanError::ValueType(p.tag_id))?
+                    decode_registers(slice, p.data.into(), p.word_order.into())
+                        .map_err(|_| PlanError::ValueType(p.tag_id))?
                 }
             };
             let value = p.to_value(raw)?;
