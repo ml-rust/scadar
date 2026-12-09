@@ -1,117 +1,111 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="680" viewBox="0 0 960 680" role="img" aria-labelledby="title desc">
 <title id="title">scadar roadmap</title>
-<desc id="desc">Four capability stages without dates: Shipped, In progress, Next, and Later, each listing its capabilities.</desc>
+<desc id="desc">Shipped in v0.1 to v0.4: supervisory libraries and tools. Next: v0.5 single integrated server, v0.6 OPC UA server and client, v0.7 historian aggregates and cold archive, then later capabilities. No dates.</desc>
 <defs><style>text{font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;font-size:12px;fill:#c9d1d9}.t{font-size:20px;font-weight:700;fill:#f0f6fc}.h{font-size:14px;font-weight:700;fill:#f0f6fc}.hs{font-size:13px;font-weight:700;fill:#f0f6fc}.b{font-weight:700;fill:#f0f6fc}.m{fill:#8b949e}.mono{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;font-size:15px;font-weight:600;fill:#f0f6fc}</style><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d29922"/></marker><marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a371f7"/></marker></defs>
-<rect width="960" height="620" rx="12" fill="#0d1117"/>
+<rect width="960" height="680" rx="12" fill="#0d1117"/>
   <text class="t" x="24" y="38">scadar roadmap</text>
-  <text class="m" x="936" y="38" text-anchor="end">capability stages, no dates</text>
-  <polygon points="20,58 226,58 240,76 226,94 20,94" fill="#161b22" stroke="#3fb950" stroke-width="1.8"/>
-  <text class="h" x="134.0" y="81" text-anchor="middle" style="fill:#3fb950">Shipped</text>
-  <rect x="20" y="104" width="220" height="486" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
-  <circle cx="36" cy="126" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="130">Modbus TCP polling</text>
-  <circle cx="36" cy="150" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="154">VTQ value table, catalog</text>
-  <circle cx="36" cy="174" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="178">ISA-18.2 alarms + shelve</text>
-  <text class="s" x="46" y="195">OOS, flood, suppression</text>
-  <circle cx="36" cy="215" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="219">Quality and stale alarms</text>
-  <circle cx="36" cy="239" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="243">SBO gate, four-eyes</text>
-  <circle cx="36" cy="263" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="267">PLC heartbeat watchdog</text>
-  <circle cx="36" cy="287" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="291">Lease-fenced HA, witness</text>
-  <circle cx="36" cy="311" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="315">RBAC, break-glass login</text>
-  <circle cx="36" cy="335" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="339">Ed25519-signed chain v2</text>
-  <text class="s" x="46" y="356">HA epoch in every hash</text>
-  <circle cx="36" cy="376" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="380">scadar-verify with</text>
-  <text class="s" x="46" y="397">pinned trust root</text>
-  <circle cx="36" cy="417" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="421">SQLite historian + SDT</text>
-  <circle cx="36" cy="441" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="445">Lab samples, effluent</text>
-  <text class="s" x="46" y="462">compliance reports</text>
-  <circle cx="36" cy="482" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="486">Syslog and CEF events</text>
-  <circle cx="36" cy="506" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="510">ISA-101 mimics, deltas</text>
-  <circle cx="36" cy="530" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="534">FAT suite, simulator,</text>
-  <text class="s" x="46" y="551">OpenSCADA importer</text>
-  <circle cx="36" cy="571" r="3" fill="#3fb950"/>
-  <text class="s" x="46" y="575">Offline vendored builds</text>
-  <polygon points="253,58 459,58 473,76 459,94 253,94 267,76" fill="#161b22" stroke="#d29922" stroke-width="1.8"/>
-  <text class="h" x="367.0" y="81" text-anchor="middle" style="fill:#d29922">In progress</text>
-  <rect x="253" y="104" width="220" height="486" rx="8" fill="#161b22" stroke="#d29922" stroke-width="1.5"/>
-  <circle cx="269" cy="126" r="3" fill="#d29922"/>
-  <text class="s" x="279" y="130">SBO TTL cap</text>
-  <circle cx="269" cy="150" r="3" fill="#d29922"/>
-  <text class="s" x="279" y="154">Per-tag write policy</text>
-  <circle cx="269" cy="174" r="3" fill="#d29922"/>
-  <text class="s" x="279" y="178">Write authorizer</text>
-  <circle cx="269" cy="198" r="3" fill="#d29922"/>
-  <text class="s" x="279" y="202">Runtime + start counters</text>
-  <circle cx="269" cy="222" r="3" fill="#d29922"/>
-  <text class="s" x="279" y="226">Argon2id fallback login</text>
-  <polygon points="486,58 692,58 706,76 692,94 486,94 500,76" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
-  <text class="h" x="600.0" y="81" text-anchor="middle" style="fill:#58a6ff">Next</text>
-  <rect x="486" y="104" width="220" height="486" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <circle cx="502" cy="126" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="130">Alarm and command</text>
-  <text class="s" x="512" y="147">runtime wiring</text>
-  <circle cx="502" cy="167" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="171">mTLS HA transport</text>
-  <circle cx="502" cy="191" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="195">Replicated audit, alarm,</text>
-  <text class="s" x="512" y="212">and command log</text>
-  <circle cx="502" cy="232" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="236">6-hour forensic bundle</text>
-  <circle cx="502" cy="256" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="260">OT security alerts</text>
-  <circle cx="502" cy="280" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="284">Cert expiry alerts</text>
-  <circle cx="502" cy="304" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="308">Time-sync health</text>
-  <circle cx="502" cy="328" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="332">Signed FAT sheets</text>
-  <circle cx="502" cy="352" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="356">Config reload: two-person</text>
-  <text class="s" x="512" y="373">approval, rollback</text>
-  <circle cx="502" cy="393" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="397">Operator training replay</text>
-  <circle cx="502" cy="417" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="421">systemd/hardware watchdog</text>
-  <circle cx="502" cy="441" r="3" fill="#58a6ff"/>
-  <text class="s" x="512" y="445">Backup and restore</text>
-  <polygon points="719,58 925,58 939,76 925,94 719,94 733,76" fill="#161b22" stroke="#8b949e" stroke-width="1.8"/>
-  <text class="h" x="833.0" y="81" text-anchor="middle" style="fill:#8b949e">Later</text>
-  <rect x="719" y="104" width="220" height="486" rx="8" fill="#161b22" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <circle cx="735" cy="126" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="130">Parquet cold archive,</text>
-  <text class="s" x="745" y="147">open frozen schema</text>
-  <circle cx="735" cy="167" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="171">Signed PDF/A-3 reports</text>
-  <circle cx="735" cy="191" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="195">TPM-backed signer</text>
-  <circle cx="735" cy="215" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="219">DNP3, IEC-104,</text>
-  <text class="s" x="745" y="236">Sparkplug B telemetry</text>
-  <circle cx="735" cy="256" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="260">One-way data-diode</text>
-  <text class="s" x="745" y="277">replicator</text>
-  <circle cx="735" cy="297" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="301">Advisory process twin</text>
-  <text class="s" x="745" y="318">(activated sludge)</text>
+  <text class="m" x="936" y="38" text-anchor="end">capability stages by release tag, no dates</text>
+  <rect x="20" y="54" width="920" height="150" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text class="h" x="36" y="78" style="fill:#3fb950">Shipped · v0.1 to v0.4</text>
+  <text class="m" x="924" y="78" text-anchor="end">libraries and CLI tools</text>
+  <circle cx="40" cy="104" r="3" fill="#3fb950"/>
+  <text class="s" x="50" y="108">Modbus TCP polling</text>
+  <circle cx="268" cy="104" r="3" fill="#3fb950"/>
+  <text class="s" x="278" y="108">Live value table, tag catalog</text>
+  <circle cx="496" cy="104" r="3" fill="#3fb950"/>
+  <text class="s" x="506" y="108">ISA-18.2 alarm manager</text>
+  <circle cx="724" cy="104" r="3" fill="#3fb950"/>
+  <text class="s" x="734" y="108">Quality and stale alarms</text>
+  <circle cx="40" cy="128" r="3" fill="#3fb950"/>
+  <text class="s" x="50" y="132">SBO gate, four-eyes approval</text>
+  <circle cx="268" cy="128" r="3" fill="#3fb950"/>
+  <text class="s" x="278" y="132">Write authorizer, fencing</text>
+  <circle cx="496" cy="128" r="3" fill="#3fb950"/>
+  <text class="s" x="506" y="132">PLC heartbeat watchdog</text>
+  <circle cx="724" cy="128" r="3" fill="#3fb950"/>
+  <text class="s" x="734" y="132">Lease-fenced HA, witness</text>
+  <circle cx="40" cy="152" r="3" fill="#3fb950"/>
+  <text class="s" x="50" y="156">RBAC, break-glass, Argon2id</text>
+  <circle cx="268" cy="152" r="3" fill="#3fb950"/>
+  <text class="s" x="278" y="156">Signed audit chain, verifier</text>
+  <circle cx="496" cy="152" r="3" fill="#3fb950"/>
+  <text class="s" x="506" y="156">SQLite historian, SDT</text>
+  <circle cx="724" cy="152" r="3" fill="#3fb950"/>
+  <text class="s" x="734" y="156">At-least-once ingest, spill</text>
+  <circle cx="40" cy="176" r="3" fill="#3fb950"/>
+  <text class="s" x="50" y="180">Security event monitors</text>
+  <circle cx="268" cy="176" r="3" fill="#3fb950"/>
+  <text class="s" x="278" y="180">ISA-101 mimics, fan-out</text>
+  <circle cx="496" cy="176" r="3" fill="#3fb950"/>
+  <text class="s" x="506" y="180">FAT suite, sim, importer</text>
+  <circle cx="724" cy="176" r="3" fill="#3fb950"/>
+  <text class="s" x="734" y="180">Offline vendored builds</text>
+  <path d="M130,204 L130,222" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#ag)"/>
+  <polygon points="20,224 226,224 240,242 226,260 20,260" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+  <text class="h" x="134.0" y="247" text-anchor="middle" style="fill:#58a6ff">v0.5</text>
+  <rect x="20" y="270" width="220" height="360" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="b" x="34" y="292">Integrated server</text>
+  <circle cx="36" cy="314" r="3" fill="#58a6ff"/>
+  <text class="s" x="46" y="318">One binary: drivers,</text>
+  <text class="s" x="46" y="335">alarms, historian, HMI</text>
+  <circle cx="36" cy="355" r="3" fill="#58a6ff"/>
+  <text class="s" x="46" y="359">Control writes gated by</text>
+  <text class="s" x="46" y="376">the write authorizer</text>
+  <circle cx="36" cy="396" r="3" fill="#58a6ff"/>
+  <text class="s" x="46" y="400">FAT run against</text>
+  <text class="s" x="46" y="417">the binary</text>
+  <circle cx="36" cy="437" r="3" fill="#58a6ff"/>
+  <text class="s" x="46" y="441">72 h fault-injection soak</text>
+  <polygon points="253,224 459,224 473,242 459,260 253,260 267,242" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+  <text class="h" x="367.0" y="247" text-anchor="middle" style="fill:#58a6ff">v0.6</text>
+  <rect x="253" y="270" width="220" height="360" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="b" x="267" y="292">OPC UA</text>
+  <circle cx="269" cy="314" r="3" fill="#58a6ff"/>
+  <text class="s" x="279" y="318">OPC UA server</text>
+  <circle cx="269" cy="338" r="3" fill="#58a6ff"/>
+  <text class="s" x="279" y="342">OPC UA client</text>
+  <text class="s" x="279" y="359">as a driver</text>
+  <polygon points="486,224 692,224 706,242 692,260 486,260 500,242" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+  <text class="h" x="600.0" y="247" text-anchor="middle" style="fill:#58a6ff">v0.7</text>
+  <rect x="486" y="270" width="220" height="360" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="b" x="500" y="292">Historian queries</text>
+  <circle cx="502" cy="314" r="3" fill="#58a6ff"/>
+  <text class="s" x="512" y="318">Aggregates</text>
+  <circle cx="502" cy="338" r="3" fill="#58a6ff"/>
+  <text class="s" x="512" y="342">Interpolation</text>
+  <circle cx="502" cy="362" r="3" fill="#58a6ff"/>
+  <text class="s" x="512" y="366">Totalizers</text>
+  <circle cx="502" cy="386" r="3" fill="#58a6ff"/>
+  <text class="s" x="512" y="390">Cold archive with an</text>
+  <text class="s" x="512" y="407">open schema</text>
+  <polygon points="719,224 925,224 939,242 925,260 719,260 733,242" fill="#161b22" stroke="#8b949e" stroke-width="1.8"/>
+  <text class="h" x="833.0" y="247" text-anchor="middle" style="fill:#8b949e">Later</text>
+  <rect x="719" y="270" width="220" height="360" rx="8" fill="#161b22" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text class="b" x="733" y="292">Parity backlog</text>
+  <circle cx="735" cy="314" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="318">Signed incident bundle</text>
   <circle cx="735" cy="338" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="342">Energy optimisation</text>
-  <circle cx="735" cy="362" r="3" fill="#8b949e"/>
-  <text class="s" x="745" y="366">Air-gapped operator</text>
-  <text class="s" x="745" y="383">copilot</text>
-  <text class="m" x="24" y="610">Shipped means present in the code today. Order inside a column is not a priority.</text>
+  <text class="s" x="745" y="342">Config reload with</text>
+  <text class="s" x="745" y="359">two-person approval</text>
+  <circle cx="735" cy="379" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="383">HA replicated log, mTLS</text>
+  <circle cx="735" cy="403" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="407">Directory sign-in:</text>
+  <text class="s" x="745" y="424">LDAP, OIDC, MFA</text>
+  <circle cx="735" cy="444" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="448">Equipment templates,</text>
+  <text class="s" x="745" y="465">CSV round-trip</text>
+  <circle cx="735" cy="485" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="489">Operator screens</text>
+  <text class="s" x="745" y="506">(ISA-101)</text>
+  <circle cx="735" cy="526" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="530">Alarm call-out</text>
+  <circle cx="735" cy="550" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="554">DNP3, IEC 60870-5-104,</text>
+  <text class="s" x="745" y="571">MQTT Sparkplug</text>
+  <circle cx="735" cy="591" r="3" fill="#8b949e"/>
+  <text class="s" x="745" y="595">Importers from other</text>
+  <text class="s" x="745" y="612">SCADA systems</text>
+  <text class="m" x="24" y="662">Shipped means present in the code today. Tag numbers are plans and move with their content.</text>
 </svg>
