@@ -87,10 +87,18 @@ fn validate_driver(
                 "not allowed when mode is shadow",
             );
         }
+        // The u64 fencing term spans four holding registers.
         let f = u32::from(f);
+        let f_end = f.saturating_add(4);
+        if f_end > 65_536 {
+            out.add(
+                format!("{p}.fence_register"),
+                "four-register fencing term extends past address 65535",
+            );
+        }
         if let Some((_, _, _, k)) = spans
             .iter()
-            .find(|(a, s, e, _)| *a == DriverArea::Holding && *s <= f && f < *e)
+            .find(|(a, s, e, _)| *a == DriverArea::Holding && *s < f_end && f < *e)
         {
             out.add(
                 format!("{p}.fence_register"),

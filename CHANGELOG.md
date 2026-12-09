@@ -31,6 +31,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-sim`: add an event sequence number in input registers 900 and 901 (high word first) that increments on every discrete state change. Compare it before and after a test to prove no event was lost.
 - `scadar-sim`: add `--control <addr:port>`, a plain-text line port with `pause <ms>`, `rst`, `freeze`, `thaw`, `step <register> <value>`, and `stats`; unknown commands answer `ERR`. Use it to inject faults in soak tests.
 - `scadar-sim`: move the simulator into the `scadar::sim` library module (`SimCore`, `SimServer`, `Scenario`). Embed it to run the simulator in tests without a subprocess.
+- `scadar-server`: add the `FieldDriver` trait, `PointReading`, `WriteCommand`, `WriteAck`, and `build_driver`, which builds a Modbus TCP or simulator driver from a `DriverSpec` and the tag catalog. Build drivers with `build_driver` after `load`.
+- `scadar-server`: add `PollPlan`, which coalesces points per area into reads of at most 125 registers or 2000 bits, merges gaps up to 8, decodes u16, i16, u32, i32, and f32 in big or little word order, and applies scale and offset. Int and bool tags need scale 1 and offset 0; f32 points need float tags.
+- `scadar-server`: add `ModbusTcpDriver`, a blocking Modbus TCP master that checks transaction id, unit id, and function, reports exceptions as `DriverError::Exception`, writes with FC05, FC06, or FC16, and reconnects with backoff from `poll_ms` doubling to 30 s. Set `timeout_ms` to the device response time.
+- `scadar-server`: with `fence_register` set, every write first writes the u64 fencing term as four holding registers (most significant word first) in one FC16, and a write without a term is refused; config validation now reserves `fence_register` to `fence_register + 3`. Keep those four registers free on the PLC and reject lower terms there.
+- `scadar-server`: add `SimDriver`, an in-process driver over a register image with scripted value changes, injected poll faults, and fencing-term checks. Use it for engine and host tests without sockets.
+- `scadar-server`: add `DriverRunner`, one poll thread per driver that emits `DriverEvent` (`Readings`, `CommLost` with BadCommFailure points, `CommRestored`, `WriteResult`) on a bounded channel, applies queued writes between polls, and tracks the last good poll for `watchdog_expired`. Drop the event receiver or call `join` to stop it.
+- `scadar-server`: add `Clock`, `SystemClock`, and `VirtualClock`. Pass `VirtualClock` to `DriverRunner::spawn` for deterministic tests.
 
 ### Changed
 

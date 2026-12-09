@@ -1,8 +1,10 @@
 //! SCADA server configuration: a versioned YAML schema that wires drivers, alarms, storage,
 //! audit signing, high availability, authentication, and security settings to a tag catalog,
-//! with all-errors cross-validation and file or environment secret sources.
+//! with all-errors cross-validation and file or environment secret sources, plus field drivers
+//! (Modbus TCP master and in-process simulator) run on one poll thread each.
 
 mod config;
+mod driver;
 
 pub use config::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DriverArea, DriverKind, DriverSpec,
@@ -10,4 +12,10 @@ pub use config::{
     RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource, SecuritySection, ServerConfig,
     ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
     SyncSpec, WordOrder, load, parse, validate,
+};
+pub use driver::{
+    BlockData, Clock, DriverError, DriverEvent, DriverRunner, FieldDriver, MAX_BACKOFF_MS,
+    MAX_READ_GAP, ModbusTcpDriver, PlanError, PlanPoint, PointReading, PollPlan, ReadRequest,
+    RunnerConfig, SimDriver, SystemClock, VirtualClock, WireWrite, WriteAck, WriteCommand,
+    backoff_delay_ms, build_driver,
 };

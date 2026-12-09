@@ -3,12 +3,14 @@ name = "scadar-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "SCADA server configuration: versioned YAML schema, secret sources, and cross-validation against the tag catalog"
+description = "SCADA server configuration (versioned YAML schema, secret sources, catalog cross-validation) and Modbus TCP and simulator field drivers"
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+fieldr-core = { workspace = true }
+fieldr-modbus = { workspace = true }
 scadar-core = { workspace = true }
 scadar-store = { workspace = true }
 serde = { workspace = true }
