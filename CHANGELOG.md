@@ -12,13 +12,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `server`: new `scadar` program that loads one YAML config for the whole site and checks it against the tag catalog, listing every problem at once. Run `scadar check-config site.yaml` before each deployment.
 - `server`: signing keys and other secrets are read from an environment variable or a locked-down file instead of the config. Point the config at `env:NAME` or `file:/path` and keep the file at mode 0600.
 - `server`: `scadar run --config site.yaml` runs the whole site: device polling, alarms, control, history, and the audit chain, which continues where it stopped after a restart. Stop it with `--stop-file <path>` or `--stop-on-stdin-eof`; it finishes pending writes to disk before exiting.
-- `security`: security events go to standard error or to a syslog collector over UDP. Set `siem.sink` to `stderr` or `udp:host:port`.
+- `server`: a built-in web API serves health and readiness probes, Prometheus metrics, operator login, live values, alarm and control commands, and audit export. Point load balancers at `/healthz` and `/readyz` and scrapers at `/metrics`.
+- `HMI`: browsers can stream live process values over a WebSocket at `/ws` after signing in, and slow viewers are disconnected rather than delaying others. Open the socket with the session cookie or a `token` query parameter, and reconnect when it closes.
 - `drivers`: Modbus TCP devices are polled on their own thread with batched reads, automatic reconnect, and per-point scaling and word order. A lost device marks its values bad and raises an alarm. Describe each device under `drivers` in the config.
 - `control`: operator writes go through select-before-operate, are logged in the audit chain before they reach the device, and are confirmed by reading the value back. Writes are refused in shadow mode and from a standby node.
 - `alarms`: high and low limits with deadband are evaluated live, and every alarm, acknowledgement, and shelve is recorded in the audit chain. Set limits under `alarms` in the config.
 - `historian`: compression can be tuned per tag in the catalog, with site-wide defaults. Set `historian.sdt_deviation` on telemetry tags that need finer or coarser trends.
 - `storage`: history and audit records are written on a separate thread and survive a database outage in the spill file, so a slow disk never delays control. No action needed.
-- `security`: security events are rate-limited before they reach your SIEM, and time sync, certificate expiry, and failed-login bursts are reported. Sections in the config set the thresholds.
+- `security`: security events are rate-limited and sent to standard error or a syslog collector over UDP, including time sync loss, certificate expiry, and failed-login bursts. Set `siem.sink` to `stderr` or `udp:host:port`.
 - `simulator`: `scadar-sim` now runs four plant scenarios (wastewater, pump station, electrical feeder, tank farm), accepts commands, and can inject faults for testing. Run `scadar-sim --scenario pump-station --print-map` to see its registers.
 
 ### Changed

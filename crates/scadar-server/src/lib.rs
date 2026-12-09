@@ -3,13 +3,15 @@
 //! with all-errors cross-validation and file or environment secret sources; field drivers
 //! (Modbus TCP master and in-process simulator) run on one poll thread each; and a deterministic
 //! runtime engine turns driver, operator, and clock inputs into CVT deltas, historian samples,
-//! sealed audit records, alarm annunciations, and gated writes; and a host runs the engine,
-//! storage, and driver threads with orderly shutdown and health reporting.
+//! sealed audit records, alarm annunciations, and gated writes; a host runs the engine, storage,
+//! and driver threads with orderly shutdown and health reporting; and an HTTP/1.1 API serves
+//! health, metrics, login, CVT, control, audit export, and a WebSocket binary delta feed.
 
 mod config;
 mod driver;
 mod engine;
 mod host;
+mod http;
 
 pub use config::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DriverArea, DriverKind, DriverSpec,
@@ -32,4 +34,9 @@ pub use engine::{
 pub use host::{
     CommState, CvtSnapshot, DriverHealth, EngineSummary, HealthProbe, HealthReport, Host,
     HostError, HostOptions, HostReport, ShutdownHandle, StorageHealth, StorageSummary,
+};
+pub use http::{
+    ApiBackend, ApiError, ControlVerb, DEFAULT_AUDIT_LIMIT, HealthView, HttpHandle, HttpLimits,
+    HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD, MAX_TOKEN_LEN, OperatorRequest,
+    OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken,
 };

@@ -1,0 +1,194 @@
+use std::fmt;
+use std::sync::mpsc::Receiver;
+
+use scadar_core::{Role, TagValue, VtqSample};
+use serde::{Deserialize, Serialize};
+
+use super::error::ApiError;
+use crate::engine::OperatorAction;
+
+/// Longest accepted session token.
+pub const MAX_TOKEN_LEN: usize = 128;
+
+/// Runtime services the HTTP API reads and drives; implemented by the host.
+pub trait ApiBackend: Send + Sync {
+    /// Current value table.
+    fn snapshot(&self) -> Vec<VtqSample>;
+    /// Bounded per-client delta feed; `None` when the subscriber limit is reached.
+    ///
+    /// Drop the sender to disconnect a slow client.
+    fn subscribe(&self) -> Option<Receiver<Vec<VtqSample>>>;
+    /// Liveness and readiness.
+    fn health(&self) -> HealthView;
+    /// Prometheus text exposition.
+    fn metrics(&self) -> String;
+    /// Forward an operator request to the engine; blocks at most the engine timeout.
+    fn operator(&self, request: OperatorRequest) -> Result<OperatorResponse, ApiError>;
+    /// Authenticate a remote user and open a session.
+    fn login(&self, user: &str, password: &str, peer: &str) -> Result<SessionToken, ApiError>;
+    /// Look up a live session.
+    fn session(&self, token: &SessionToken) -> Option<SessionInfo>;
+    /// Export sealed audit records as JSON lines from `from_seq`, at most `limit` records.
+    fn audit_export(
+        &self,
+        token: &SessionToken,
+        from_seq: u64,
+        limit: u32,
+    ) -> Result<Vec<u8>, ApiError>;
+}
+
+/// Liveness and readiness reported by the backend.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HealthView {
+    /// Process is alive.
+    pub live: bool,
+    /// Ready to serve traffic.
+    pub ready: bool,
+    /// Component detail.
+    pub detail: serde_json::Value,
+}
+
+/// Opaque session token: 1 to [`MAX_TOKEN_LEN`] URL-safe characters.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct SessionToken(String);
+
+impl SessionToken {
+    /// Validate and wrap a token.
+    pub fn new(token: impl Into<String>) -> Result<Self, ApiError> {
+        let token = token.into();
+        let valid = !token.is_empty()
+            && token.len() <= MAX_TOKEN_LEN
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+        if valid {
+            Ok(Self(token))
+        } else {
+            Err(ApiError::Unauthorized)
+        }
+    }
+
+    /// Token text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SessionToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SessionToken(<redacted>)")
+    }
+}
+
+/// Live session details.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionInfo {
+    /// Username.
+    pub username: String,
+    /// Effective role.
+    pub role: Role,
+}
+
+/// Operator verb accepted by `POST /api/control`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlVerb {
+    /// Reserve an SBO tag.
+    Select,
+    /// Second-operator approval.
+    Approve,
+    /// Execute a command.
+    Operate,
+    /// Cancel a reservation.
+    Cancel,
+    /// Acknowledge an alarm.
+    Ack,
+    /// Shelve an alarm.
+    Shelve,
+    /// Unshelve an alarm.
+    Unshelve,
+}
+
+/// Operator request parsed from `POST /api/control`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OperatorRequest {
+    /// Session the request runs under.
+    pub token: SessionToken,
+    /// Remote peer address.
+    pub peer: String,
+    /// Requested verb.
+    pub verb: ControlVerb,
+    /// Target tag name.
+    pub tag: String,
+    /// Command correlation id (select, approve, operate, cancel).
+    pub command_id: Option<String>,
+    /// Commanded value (select, operate).
+    pub value: Option<TagValue>,
+    /// Reason (select, operate, cancel, shelve).
+    pub reason: Option<String>,
+    /// Shelve duration in milliseconds.
+    pub duration_ms: Option<i64>,
+}
+
+fn need<T: Clone>(field: Option<&T>, name: &str) -> Result<T, ApiError> {
+    field
+        .cloned()
+        .ok_or_else(|| ApiError::BadRequest(format!("missing field '{name}'")))
+}
+
+impl OperatorRequest {
+    /// Build the engine action for the resolved `tag_id`; refuses missing fields.
+    pub fn to_action(&self, tag_id: u32) -> Result<OperatorAction, ApiError> {
+        let command_id = || need(self.command_id.as_ref(), "command_id");
+        let value = || need(self.value.as_ref(), "value");
+        let reason = || need(self.reason.as_ref(), "reason");
+        Ok(match self.verb {
+            ControlVerb::Select => OperatorAction::Select {
+                tag_id,
+                command_id: command_id()?,
+                value: value()?,
+                reason: reason()?,
+            },
+            ControlVerb::Approve => OperatorAction::Approve {
+                tag_id,
+                command_id: command_id()?,
+            },
+            ControlVerb::Operate => OperatorAction::Operate {
+                tag_id,
+                command_id: command_id()?,
+                value: value()?,
+                reason: reason()?,
+            },
+            ControlVerb::Cancel => OperatorAction::Cancel {
+                tag_id,
+                command_id: command_id()?,
+                reason: reason()?,
+            },
+            ControlVerb::Ack => OperatorAction::Ack { tag_id },
+            ControlVerb::Shelve => {
+                let duration_ms = need(self.duration_ms.as_ref(), "duration_ms")?;
+                if duration_ms <= 0 {
+                    return Err(ApiError::BadRequest("duration_ms must be positive".into()));
+                }
+                OperatorAction::Shelve {
+                    tag_id,
+                    duration_ms,
+                    reason: reason()?,
+                }
+            }
+            ControlVerb::Unshelve => OperatorAction::Unshelve { tag_id },
+        })
+    }
+}
+
+/// Engine reply to an accepted operator request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OperatorResponse {
+    /// Correlation id of the engine command.
+    pub correlation_id: u64,
+    /// Verb executed.
+    pub verb: ControlVerb,
+    /// Target tag name.
+    pub tag: String,
+}
