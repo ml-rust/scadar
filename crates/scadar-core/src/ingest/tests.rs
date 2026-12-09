@@ -263,3 +263,63 @@ fn zero_capacity_rejected() {
         Err(CoreError::ZeroCapacity)
     ));
 }
+
+fn claim(policy: &mut TwoTierIngestPolicy<u32, VecSpill>) -> CoreResult<Claim<u32>> {
+    policy.claim_next()?.ok_or(CoreError::ZeroCapacity)
+}
+
+#[test]
+fn spill_claim_is_acked_only_on_commit() -> CoreResult<()> {
+    let (spill, _) = VecSpill::new(10);
+    let mut policy = TwoTierIngestPolicy::with_spill(2, 1, spill)?;
+    push(&mut policy, 1)?;
+    push(&mut policy, 2)?;
+    let first = claim(&mut policy)?;
+    assert_eq!((first.tier, first.item), (IngestTier::Critical, 1));
+    policy.commit_claim(first)?;
+    let second = claim(&mut policy)?;
+    assert_eq!(second.item, 2);
+    assert_eq!(policy.stats().spill_len, 1);
+    policy.requeue_claim(second);
+    assert_eq!(policy.stats().spill_len, 1);
+    let again = claim(&mut policy)?;
+    assert_eq!(again.item, 2);
+    policy.commit_claim(again)?;
+    assert_eq!(policy.stats().spill_len, 0);
+    assert!(policy.claim_next()?.is_none());
+    Ok(())
+}
+
+#[test]
+fn memory_requeue_keeps_order_beyond_capacity() -> CoreResult<()> {
+    let (spill, _) = VecSpill::new(10);
+    let mut policy = TwoTierIngestPolicy::with_spill(2, 2, spill)?;
+    push(&mut policy, 1)?;
+    push(&mut policy, 2)?;
+    let first = claim(&mut policy)?;
+    assert_eq!(push(&mut policy, 3)?, IngestAction::Enqueued);
+    policy.requeue_claim(first);
+    assert_eq!(policy.stats().critical_len, 3);
+    let mut out = Vec::new();
+    while let Some(next) = policy.claim_next()? {
+        out.push(next.item);
+        policy.commit_claim(next)?;
+    }
+    assert_eq!(out, vec![1, 2, 3]);
+    Ok(())
+}
+
+#[test]
+fn open_claim_blocks_claim_and_pop() -> CoreResult<()> {
+    let mut policy = TwoTierIngestPolicy::<u32>::new(2, 2)?;
+    push(&mut policy, 1)?;
+    let open = policy.claim_next()?.ok_or(CoreError::ZeroCapacity)?;
+    assert!(matches!(
+        policy.claim_next(),
+        Err(CoreError::IngestClaimOpen)
+    ));
+    assert!(matches!(policy.pop_next(), Err(CoreError::IngestClaimOpen)));
+    policy.commit_claim(open)?;
+    assert!(policy.claim_next()?.is_none());
+    Ok(())
+}

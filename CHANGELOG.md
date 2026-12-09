@@ -14,6 +14,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: add `FailureBurstDetector` that raises a warning at 5 failures and an error at 20 within 60 s per actor. Call `record_failure` on each failed login and `record_success` on success.
 - `scadar-core`: add `TimeSyncMonitor` with hysteresis, `SCADA_TIME_DEGRADED` and `SCADA_TIME_UNSYNCED` conditions, clock step detection, and a `TimeSyncConfig::ptp` preset. Feed it `TimeSample` values and call `tick` regularly to catch stale samples.
 - `scadar-core`: add `CertWatcher` that reports certificate expiry at 90, 60, 30, and 0 days once per tier and a cleared event after renewal. Pass `CertEntry` values parsed by the caller to `evaluate`.
+- `scadar-core`: add `TwoTierIngestPolicy::claim_next`, `commit_claim`, and `requeue_claim` so a spilled critical item is acknowledged only after delivery. Settle every `Claim` before claiming the next one.
 
 ## [0.3.0] - 2026-12-09
 

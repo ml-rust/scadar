@@ -87,6 +87,10 @@ pub enum CoreError {
     #[error("ingest tier capacity must be greater than zero")]
     ZeroCapacity,
 
+    /// A critical ingest claim is still open; commit or requeue it first.
+    #[error("critical ingest claim still open; commit or requeue it first")]
+    IngestClaimOpen,
+
     /// Configuration parse error (YAML or JSON).
     #[error("config parse error: {0}")]
     ConfigParse(String),

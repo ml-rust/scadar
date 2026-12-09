@@ -52,7 +52,7 @@ pub use handover::{
     ShiftHandover, ShiftLogbook,
 };
 pub use ingest::{
-    CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction, IngestStats, IngestTier,
+    Claim, CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction, IngestStats, IngestTier,
     NoSpill, SCADA_STORAGE_DEGRADED, SystemCondition, TwoTierIngestPolicy,
 };
 pub use quality::Quality;
