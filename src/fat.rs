@@ -326,13 +326,13 @@ fn run_fat_02_isa18_alarm_cycle() -> Result<String, String> {
 
     // Shelving retains physical condition across Unshelve.
     alarm
-        .apply(AlarmEvent::Shelve, 7_000)
+        .shelve(7_000, 60_000, "FAT shelve", "fat-runner")
         .map_err(|e| format!("Shelve failed: {e}"))?;
     alarm
         .apply(AlarmEvent::Activate, 8_000)
         .map_err(|e| format!("Activate while Shelved failed: {e}"))?;
     alarm
-        .apply(AlarmEvent::Unshelve, 9_000)
+        .unshelve(9_000)
         .map_err(|e| format!("Unshelve failed: {e}"))?;
     expect_alarm_state(&alarm, AlarmState::UnackActive)?;
     alarm

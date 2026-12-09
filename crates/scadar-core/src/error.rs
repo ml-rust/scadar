@@ -379,4 +379,57 @@ pub enum CoreError {
         /// Highest monotonic term observed by the fencing guard.
         highest_seen_term: u64,
     },
+
+    /// Shelve or remove-from-service requested without an explicit bounded duration.
+    #[error("event {event} requires an explicit bounded duration")]
+    DurationRequired {
+        /// Rejected event name.
+        event: &'static str,
+    },
+
+    /// Bypass duration is not positive or exceeds the configured maximum.
+    #[error("invalid bypass duration {duration_ms} ms; allowed range is 1..={max_ms} ms")]
+    InvalidDuration {
+        /// Requested duration in milliseconds.
+        duration_ms: i64,
+        /// Maximum allowed duration in milliseconds.
+        max_ms: i64,
+    },
+
+    /// Alarm management configuration failed validation.
+    #[error("invalid alarm configuration: {reason}")]
+    InvalidAlarmConfig {
+        /// Static description of the violated rule.
+        reason: &'static str,
+    },
+
+    /// Alarm machine already registered for the tag.
+    #[error("alarm for tag {tag_id} already registered")]
+    DuplicateAlarmTag {
+        /// Conflicting tag identifier.
+        tag_id: u32,
+    },
+
+    /// No alarm machine is registered for the tag.
+    #[error("no alarm registered for tag {tag_id}")]
+    AlarmTagNotFound {
+        /// Missing tag identifier.
+        tag_id: u32,
+    },
+
+    /// Suppression group identifier already registered.
+    #[error("duplicate suppression group '{id}'")]
+    DuplicateSuppressionGroup {
+        /// Conflicting group identifier.
+        id: String,
+    },
+
+    /// Tag staleness limit is not positive.
+    #[error("invalid max_age_ms {max_age_ms} for tag {tag_id}: must be greater than zero")]
+    InvalidMaxAge {
+        /// Tag identifier.
+        tag_id: u32,
+        /// Rejected limit.
+        max_age_ms: i64,
+    },
 }

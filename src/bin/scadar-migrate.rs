@@ -201,6 +201,7 @@ fn validate_and_convert(rows: &[LegacyTagRow]) -> Result<TagCatalogConfig, Strin
             data_type,
             unit,
             faceplate,
+            max_age_ms: None,
         });
     }
 

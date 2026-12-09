@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
+use crate::vtq::TagId;
 
 /// Supported `schema_version` for [`TagCatalogConfig`].
 pub const TAG_CATALOG_SCHEMA_VERSION: u32 = 1;
@@ -34,6 +35,9 @@ pub struct TagDefinition {
     /// Optional faceplate template name associated with this tag.
     #[serde(default)]
     pub faceplate: Option<String>,
+    /// Optional maximum sample age in milliseconds before the value is marked stale.
+    #[serde(default)]
+    pub max_age_ms: Option<i64>,
 }
 
 /// Versioned tag catalog configuration loadable from YAML or JSON.
@@ -86,6 +90,14 @@ impl TagCatalogConfig {
                     name: tag.name.clone(),
                 });
             }
+            if let Some(max_age_ms) = tag.max_age_ms
+                && max_age_ms <= 0
+            {
+                return Err(CoreError::InvalidMaxAge {
+                    tag_id: tag.id,
+                    max_age_ms,
+                });
+            }
             if !seen_ids.insert(tag.id) {
                 return Err(CoreError::DuplicateTagId { id: tag.id });
             }
@@ -96,6 +108,15 @@ impl TagCatalogConfig {
             }
         }
         Ok(())
+    }
+
+    /// Collect per-tag staleness limits for [`Cvt::mark_stale`](crate::vtq::Cvt::mark_stale).
+    #[must_use]
+    pub fn max_age_map(&self) -> BTreeMap<TagId, i64> {
+        self.tags
+            .iter()
+            .filter_map(|t| t.max_age_ms.map(|m| (TagId(t.id), m)))
+            .collect()
     }
 
     /// Look up a tag definition by symbolic name.
@@ -140,6 +161,23 @@ tags:
             serde_json::to_string(&from_yaml).map_err(|e| CoreError::ConfigParse(e.to_string()))?;
         let from_json = TagCatalogConfig::from_json_str(&json)?;
         assert_eq!(from_yaml, from_json);
+        Ok(())
+    }
+
+    #[test]
+    fn max_age_is_optional_and_must_be_positive() -> CoreResult<()> {
+        let ok = r#"{"schema_version":1,"tags":[
+            {"id":1,"name":"A","data_type":"float","max_age_ms":2000},
+            {"id":2,"name":"B","data_type":"float"}]}"#;
+        let cfg = TagCatalogConfig::from_json_str(ok)?;
+        assert_eq!(cfg.max_age_map().get(&TagId(1)), Some(&2000));
+        assert_eq!(cfg.max_age_map().len(), 1);
+        let bad = r#"{"schema_version":1,"tags":[
+            {"id":1,"name":"A","data_type":"float","max_age_ms":0}]}"#;
+        assert!(matches!(
+            TagCatalogConfig::from_json_str(bad),
+            Err(CoreError::InvalidMaxAge { tag_id: 1, .. })
+        ));
         Ok(())
     }
 

@@ -272,6 +272,7 @@ mod tests {
                     data_type: TagDataType::Float,
                     unit: Some("m3/h".to_owned()),
                     faceplate: Some("pump-standard".to_owned()),
+                    max_age_ms: None,
                 },
                 TagDefinition {
                     id: 2,
@@ -279,6 +280,7 @@ mod tests {
                     data_type: TagDataType::Float,
                     unit: Some("m".to_owned()),
                     faceplate: None,
+                    max_age_ms: None,
                 },
             ],
         }

@@ -150,7 +150,7 @@ mod tests {
             Err(HmiError::Core(_))
         ));
 
-        let nan_wire = BinaryDelta::new(7, f64::NAN, Quality::Bad).encode();
+        let nan_wire = BinaryDelta::new(7, f64::NAN, Quality::BadCommFailure).encode();
         assert!(matches!(
             BinaryDelta::decode(&nan_wire),
             Err(HmiError::NonFiniteDeltaValue { tag_id: 7 })

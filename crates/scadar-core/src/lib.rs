@@ -16,7 +16,13 @@ mod siem;
 mod vtq;
 mod watchdog;
 
-pub use alarm::{AlarmEvent, AlarmMachine, AlarmState, AlarmTransition};
+pub use alarm::{
+    AlarmEvent, AlarmMachine, AlarmManager, AlarmOutcome, AlarmPolicy, AlarmPriority, AlarmState,
+    AlarmTransition, BypassBanner, BypassCategory, BypassEntry, BypassLimits, FloodChange,
+    FloodConfig, FloodDetector, FloodReport, FloodSuppression, MAX_CALIBRATION_MS,
+    MAX_MAINTENANCE_MS, MAX_OUT_OF_SERVICE_MS, MAX_SHELVE_MS, OosKind, QualityAlarmKind,
+    RemoveFromServiceRequest, SuppressionGroup, SuppressionReason,
+};
 pub use auth::{
     AuthConfig, AuthSession, BREAK_GLASS_EVENT_TYPE, BreakGlassAuditPayload, BreakGlassOutcome,
     BreakGlassRequest, BreakGlassToken, CredentialStore, DEFAULT_BREAK_GLASS_TTL_MS,

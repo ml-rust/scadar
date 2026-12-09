@@ -424,6 +424,7 @@ fn build_tag_catalog() -> TagCatalogConfig {
             data_type: TagDataType::Float,
             unit: Some(spec.unit.to_owned()),
             faceplate: faceplate_for_tag(spec.name).map(str::to_owned),
+            max_age_ms: None,
         })
         .collect();
     TagCatalogConfig {

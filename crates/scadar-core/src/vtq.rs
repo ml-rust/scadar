@@ -103,6 +103,25 @@ impl Cvt {
         Ok(true)
     }
 
+    /// Mark samples older than their per-tag maximum age as [`Quality::Stale`].
+    ///
+    /// A sample is stale when `now_ms - timestamp_ms` exceeds its limit. Only samples that allow
+    /// process evaluation are changed; bad and config-error samples keep their quality. Returns
+    /// the newly stale tags in [`TagId`] order.
+    pub fn mark_stale(&mut self, now_ms: i64, max_age_ms: &BTreeMap<TagId, i64>) -> Vec<TagId> {
+        let mut marked = Vec::new();
+        for (tag, max_age) in max_age_ms {
+            if let Some(sample) = self.entries.get_mut(tag)
+                && sample.quality.allows_process_evaluation()
+                && now_ms.saturating_sub(sample.timestamp_ms) > *max_age
+            {
+                sample.quality = Quality::Stale;
+                marked.push(*tag);
+            }
+        }
+        marked
+    }
+
     /// Read the current VTQ sample for `tag_id`.
     #[must_use]
     pub fn get(&self, tag_id: TagId) -> Option<&VtqSample> {
@@ -158,6 +177,29 @@ mod tests {
             Quality::Good,
         ));
         assert!(matches!(err, Err(CoreError::NonFiniteValue { tag_id: 1 })));
+        Ok(())
+    }
+
+    #[test]
+    fn mark_stale_flags_only_expired_evaluable_samples() -> CoreResult<()> {
+        let mut cvt = Cvt::new();
+        let mk = |id, ts, q| VtqSample::new(TagId(id), TagValue::Float(1.0), ts, q);
+        cvt.update(mk(1, 1_000, Quality::Good))?;
+        cvt.update(mk(2, 1_000, Quality::Good))?;
+        cvt.update(mk(3, 1_000, Quality::BadCommFailure))?;
+        cvt.update(mk(4, 1_000, Quality::Good))?;
+        let limits = BTreeMap::from([(TagId(1), 500), (TagId(2), 5_000), (TagId(3), 500)]);
+        // Exactly at the limit is not stale; one millisecond later is.
+        assert!(cvt.mark_stale(1_500, &limits).is_empty());
+        assert_eq!(cvt.mark_stale(1_501, &limits), vec![TagId(1)]);
+        assert_eq!(cvt.get(TagId(1)).map(|s| s.quality), Some(Quality::Stale));
+        assert_eq!(cvt.get(TagId(2)).map(|s| s.quality), Some(Quality::Good));
+        assert_eq!(
+            cvt.get(TagId(3)).map(|s| s.quality),
+            Some(Quality::BadCommFailure)
+        );
+        assert_eq!(cvt.get(TagId(4)).map(|s| s.quality), Some(Quality::Good));
+        assert!(cvt.mark_stale(1_501, &limits).is_empty());
         Ok(())
     }
 }

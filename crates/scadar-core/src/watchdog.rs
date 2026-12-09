@@ -147,7 +147,7 @@ impl WatchdogTransition {
         hostname: impl Into<String>,
         app_name: impl Into<String>,
     ) -> SecurityEvent {
-        let severity = if self.to_quality == Quality::Bad {
+        let severity = if self.to_quality == Quality::BadCommFailure {
             SecuritySeverity::Critical
         } else {
             SecuritySeverity::Warning
@@ -281,7 +281,7 @@ impl PlcWatchdog {
         Ok(None)
     }
 
-    /// Evaluate heartbeat timeout at `now_ms`, setting [`Quality::Bad`] and reverting to
+    /// Evaluate heartbeat timeout at `now_ms`, setting [`Quality::BadCommFailure`] and reverting to
     /// [`ControlMode::LocalAuto`] when `elapsed >= timeout_ms`.
     pub fn tick(&mut self, now_ms: i64) -> CoreResult<Option<WatchdogTransition>> {
         self.check_monotonic(now_ms)?;
@@ -299,16 +299,16 @@ impl PlcWatchdog {
 
         let prev_mode = self.mode;
         let prev_quality = self.quality;
-        self.quality = Quality::Bad;
+        self.quality = Quality::BadCommFailure;
         self.mode = ControlMode::LocalAuto;
 
-        if prev_mode != ControlMode::LocalAuto || prev_quality != Quality::Bad {
+        if prev_mode != ControlMode::LocalAuto || prev_quality != Quality::BadCommFailure {
             return Ok(Some(WatchdogTransition {
                 plc_id: self.config.plc_id.clone(),
                 from_mode: prev_mode,
                 to_mode: ControlMode::LocalAuto,
                 from_quality: prev_quality,
-                to_quality: Quality::Bad,
+                to_quality: Quality::BadCommFailure,
                 reason: WatchdogReason::Timeout,
                 timestamp_ms: now_ms,
             }));
@@ -372,9 +372,11 @@ const fn quality_str(quality: Quality) -> &'static str {
     match quality {
         Quality::Good => "Good",
         Quality::Uncertain => "Uncertain",
-        Quality::Bad => "Bad",
+        Quality::BadCommFailure => "BadCommFailure",
         Quality::Substituted => "Substituted",
         Quality::ConfigError => "ConfigError",
+        Quality::BadSensorFailure => "BadSensorFailure",
+        Quality::Stale => "Stale",
     }
 }
 
@@ -444,10 +446,10 @@ mod tests {
         assert_eq!(tr.from_mode, ControlMode::Remote);
         assert_eq!(tr.to_mode, ControlMode::LocalAuto);
         assert_eq!(tr.from_quality, Quality::Good);
-        assert_eq!(tr.to_quality, Quality::Bad);
+        assert_eq!(tr.to_quality, Quality::BadCommFailure);
         assert_eq!(tr.reason, WatchdogReason::Timeout);
         assert_eq!(wd.health().mode, ControlMode::LocalAuto);
-        assert_eq!(wd.health().quality, Quality::Bad);
+        assert_eq!(wd.health().quality, Quality::BadCommFailure);
 
         // Emits PlcCommsLoss SIEM event compatible with RFC 5424 and CEF.
         let ev = tr.to_security_event("edge-wwtp-01", "scadar-core");
@@ -485,7 +487,7 @@ mod tests {
             });
         };
         assert_eq!(esc.reason, WatchdogReason::Timeout);
-        assert_eq!(esc.to_quality, Quality::Bad);
+        assert_eq!(esc.to_quality, Quality::BadCommFailure);
         Ok(())
     }
 
@@ -498,7 +500,7 @@ mod tests {
         wd.set_mode(ControlMode::Advisory, 2_500)?;
 
         // Non-Good quality immediately reverts Advisory to LocalAuto.
-        let transition = wd.heartbeat(1, Quality::Bad, 3_000)?;
+        let transition = wd.heartbeat(1, Quality::BadCommFailure, 3_000)?;
         let Some(tr) = transition else {
             return Err(CoreError::InvalidWatchdogConfig {
                 reason: "expected bad quality transition".to_owned(),
@@ -507,7 +509,7 @@ mod tests {
         assert_eq!(tr.reason, WatchdogReason::BadQuality);
         assert_eq!(tr.from_mode, ControlMode::Advisory);
         assert_eq!(tr.to_mode, ControlMode::LocalAuto);
-        assert_eq!(tr.to_quality, Quality::Bad);
+        assert_eq!(tr.to_quality, Quality::BadCommFailure);
 
         // Regressive timestamps are rejected.
         let regressive = wd.heartbeat(2, Quality::Good, 2_999);

@@ -418,7 +418,7 @@ mod tests {
         m1.apply(AlarmEvent::Activate, 1_000)?;
 
         let mut m2 = AlarmMachine::new(TagId(10));
-        m2.apply(AlarmEvent::Shelve, 1_100)?;
+        m2.shelve(1_100, 60_000, "test", "op")?;
 
         let m3 = AlarmMachine::new(TagId(30));
 

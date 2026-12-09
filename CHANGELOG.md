@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `release`: attach an offline vendored source archive, its lockfile, and SHA256SUMS to each GitHub Release, built and tested offline first. Build it with `cargo build --offline --locked --release`.
 - `scadar-hmi`: add deterministic delta fan-out (`DeltaFanout`) with per-tick change detection, one shared encoded frame per distinct viewport, and lossless merge for slow clients. Call `tick` every 250 to 500 ms and `take` per client.
+- `scadar-core`: add `AlarmManager` with shelve and out-of-service banner (`BypassBanner`), flood detection (`FloodDetector`, `FloodReport`), visible designed and flood-only suppression (`SuppressionGroup`, `FloodSuppression`), and quality alarms (`QualityAlarmKind`). Call `AlarmManager::tick` regularly to expire bypasses and release suppressed alarms.
+- `scadar-core`: add `AlarmPriority`, `OosKind`, `AlarmPolicy` duration limits, and `Cvt::mark_stale` with optional per-tag `max_age_ms` in the tag catalog. Set `max_age_ms` on tags that must go stale.
 - `scadar-hmi`, `scadar`: add ISA-101 SVG mimic composer (`compose_isa101_mimic`), `symblr` sprite sheet builder (`build_sprite_sheet`), live P&ID mimic rendering, and `POST /api/lab` endpoint in `scadar-shadow`.
 - `scadar-core`, `scadar`: add lease-fenced Active-Standby HA state machine (`HaController`, `FencingGuard`, `FencingToken`) and automated `scadar-fat` FAT/SAT acceptance CLI and report suite (`run_fat_suite`, `FatReport`).
 - `scadar-core`: add IEC 62443-4-2 RBAC (`Role`, `Permission`), PBKDF2-HMAC-SHA256 `CredentialStore`, break-glass emergency override, and idle `AuthSession` downgrade.
@@ -18,6 +20,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: add RFC 5424 Syslog and CEF security event formatters (`SecurityEvent`, `SecuritySeverity`, `SecurityEventKind`, `format_rfc5424`, `format_cef`) and `TagCatalogConfig::to_yaml_string`.
 - `scadar-store`: add bitemporal manual lab sample storage (`LabSample`, `LabSampleQuery`, `SqliteStore::record_lab_sample`, `SqliteStore::query_lab_samples`) and sealed effluent compliance report generation (`EffluentStandard`, `ComplianceReport`, `SealedComplianceReport`).
 - `scadar`: add `scadar-sim` Modbus TCP virtual PLC simulator, `scadar-migrate` OpenSCADA CSV/SQLite to `schema_version = 1` YAML importer, `scadar-shadow` read-only shadow historian and ES2022 Canvas 2D web UI, and Phase 0 end-to-end integration tests.
+
+### Changed
+
+- `scadar-core`: shelve and out-of-service now require a bounded duration. Use `AlarmMachine::shelve` and `AlarmMachine::remove_from_service`; `apply(AlarmEvent::Shelve)` and `apply(AlarmEvent::RemoveFromService)` return `CoreError::DurationRequired`.
+- `scadar-core`: `AlarmMachine::apply` rejects timestamps older than the last transition with `CoreError::NonMonotonicTimestamp`. Pass monotonic times.
+- `scadar-core`: `Quality::Bad` renamed `Quality::BadCommFailure`, JSON alias `"Bad"` kept. Update Rust callers.
+- `scadar-core`, `scadar-hmi`: new quality wire codes 5 (`BadSensorFailure`) and 6 (`Stale`) now appear in 13-byte deltas. Update HMI clients before upgrading the server.
+- `scadar-core`: bad, stale, and config-error samples no longer raise or clear process alarms; they hold the condition and raise a quality alarm. Handle `AlarmOutcome::QualityAlarm`.
 
 ## [0.1.0] - 2026-12-08
 

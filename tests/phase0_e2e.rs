@@ -334,6 +334,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     data_type: TagDataType::Float,
                     unit: Some("m3/h".to_owned()),
                     faceplate: Some("instrument-analog".to_owned()),
+                    max_age_ms: None,
                 },
                 TagDefinition {
                     id: 2,
@@ -341,6 +342,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     data_type: TagDataType::Float,
                     unit: Some("mg/L".to_owned()),
                     faceplate: Some("aeration-basin".to_owned()),
+                    max_age_ms: None,
                 },
                 TagDefinition {
                     id: 3,
@@ -348,6 +350,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     data_type: TagDataType::Float,
                     unit: Some("mg/L".to_owned()),
                     faceplate: Some("clarifier-tss".to_owned()),
+                    max_age_ms: None,
                 },
                 TagDefinition {
                     id: 4,
@@ -355,6 +358,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     data_type: TagDataType::Float,
                     unit: Some("pH".to_owned()),
                     faceplate: Some("effluent-valve".to_owned()),
+                    max_age_ms: None,
                 },
             ],
         };
