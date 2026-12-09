@@ -16,7 +16,7 @@ Designed for water, power distribution, oil and gas, manufacturing, and building
   ·
   <a href="#try-it-in-60-seconds"><strong>Try It</strong></a>
   ·
-  <a href="#roadmap"><strong>Roadmap</strong></a>
+  <a href="#features"><strong>Features</strong></a>
   ·
   <a href="#cli-tools"><strong>CLI Tools</strong></a>
   ·
@@ -57,8 +57,6 @@ Designed for water, power distribution, oil and gas, manufacturing, and building
 
 `scadar` is an open, general-purpose supervisory control and data acquisition (SCADA) platform written in Rust. The goal is parity with commercial SCADA across water, power distribution, oil and gas, and manufacturing or building sites.
 
-Today `scadar` is a set of libraries and CLI tools: Modbus TCP polling, ISA-18.2 alarms, a SQLite historian, gated control writes, lease-fenced HA, and a signed audit chain with an offline verifier. The single integrated server that wires them together is the next release. See [What Works Today](#what-works-today) and the [Roadmap](#roadmap).
-
 The demo simulator and the screen above model a wastewater plant. The tag, alarm, and write models are industry-neutral.
 
 ## Why scadar
@@ -83,38 +81,19 @@ The demo simulator and the screen above model a wastewater plant. The tag, alarm
 - `scadar-store` and `scadar-worm` persist history, ingest, and the audit chain. `scadar-worm` has no SQLite dependency.
 - Data leaves the OT zone one way. IT systems receive syslog, reports, and archive bundles. Nothing writes back.
 
-## What Works Today
+## Features
 
-Each version below is published on crates.io.
+- **Runtime:** one `scadar run` server polls field devices, evaluates alarms, records history and seals the audit chain. It serves a web API, a live WebSocket feed and Prometheus metrics.
+- **Connectivity:** Modbus TCP drivers. An OPC UA client driver is available with `--features opcua`.
+- **Alarms:** ISA-18.2 lifecycle with shelving, out-of-service, flood detection and visible suppression. Bad or stale input holds the alarm and raises a quality alarm.
+- **Control:** select-before-operate, per-tag write policy (single, SBO, four-eyes), readback, and fencing against a stale HA node.
+- **History:** embedded SQLite historian with Swinging Door compression. Compliance and sequence-of-events tags are stored raw and survive storage outages through a crash-safe spill.
+- **Audit:** Ed25519-signed SHA-256 hash chain with Merkle roots, key rotation and an offline verifier.
+- **Security:** role-based access designed to IEC 62443-4-2 SL-2 requirements (not certified), Argon2id logins, syslog and CEF security events, time-sync and certificate monitors.
+- **High availability:** lease-fenced active-standby pair with a witness.
+- **Commissioning:** PLC simulator, FAT suite against the real binaries, shadow historian, importer and an offline vendored source release.
 
-| Capability | Crate | Released in |
-| --- | --- | --- |
-| VTQ live value table (`Cvt`), versioned YAML/JSON tag catalog | `scadar-core` | v0.1.0 |
-| ISA-18.2 alarm state machine | `scadar-core` | v0.1.0 |
-| SQLite WAL historian and audit store, Swinging Door Trending | `scadar-store` | v0.1.0 |
-| SHA-256 hash chain, Merkle root, offline bundle verifier | `scadar-worm` | v0.1.0 |
-| SVG binding validator, binary WebSocket delta codec | `scadar-hmi` | v0.1.0 |
-| Alarm manager: bounded shelve and out-of-service, flood detection, visible suppression, quality alarms | `scadar-core` | v0.2.0 |
-| Select-before-operate gate, per-tag write policy (`single`, `sbo`, `sbo_four_eyes`), `WriteAuthorizer` | `scadar-core` | v0.2.0 |
-| PLC heartbeat watchdog, run-hour and start counters | `scadar-core` | v0.2.0 |
-| Lease-fenced Active-Standby HA state machine with witness | `scadar-core` | v0.2.0 |
-| Role-based access control designed to IEC 62443-4-2 SL-2 requirements (not certified), break-glass, idle read-only downgrade | `scadar-core` | v0.2.0 |
-| RFC 5424 syslog and CEF security events, shift handover logbook | `scadar-core` | v0.2.0 |
-| Bitemporal manual samples, sealed compliance reports (effluent standards today) | `scadar-store` | v0.2.0 |
-| Ed25519-signed records and manifests, HA epoch in every hash, root-anchored key trust store | `scadar-worm` | v0.2.0 |
-| ISA-101 mimic composer, delta fan-out per viewport | `scadar-hmi` | v0.2.0 |
-| Modbus TCP shadow historian, simulator, migrator, FAT suite, offline vendored release | `scadar` | v0.2.0 |
-| Tag classes (`telemetry`, `compliance`, `soe`): compliance and SOE tags stored raw, never compressed or dropped | `scadar-core`, `scadar-store` | v0.3.0 |
-| Critical ingest routed to a spill, `SCADA_STORAGE_DEGRADED` condition | `scadar-core` | v0.3.0 |
-| Argon2id password hashing with rehash on login, FIPS-approved PBKDF2 mode | `scadar-core` | v0.3.0 |
-| Security monitors: event aggregator, login failure bursts, time sync, certificate expiry | `scadar-core` | v0.4.0 |
-| At-least-once ingest pipeline, crash-safe checksummed spill file | `scadar-store` | v0.4.0 |
-| One `scadar run` server: Modbus TCP drivers, live alarms, select-before-operate writes with readback, history, audit chain | `scadar-server`, `scadar` | v0.5.0 |
-| Web API, Prometheus metrics, operator logins (`scadar add-user`), live WebSocket feed | `scadar-server` | v0.5.0 |
-| Active-standby pair with signed lease polling and per-node fencing terms | `scadar-server`, `scadar-core` | v0.5.0 |
-| `scadar-fat` runs `FAT-01`..`FAT-08` against the real binaries; [operations guide](docs/operations.md), [threat model](docs/threat-model.md), systemd unit | `scadar` | v0.5.0 |
-
-Not yet available: protocols other than Modbus TCP, OPC UA, and state replication between the two nodes of a pair.
+See the [changelog](CHANGELOG.md) for what changed in each release, and the [operations guide](docs/operations.md) to run it.
 
 ## Try It in 60 Seconds
 
@@ -169,20 +148,9 @@ target/debug/scadar-fat run --workdir fat-work --report fat-report.json --markdo
 
 ## Roadmap
 
-<p align="center">
-  <img src="assets/roadmap.svg" alt="scadar roadmap: shipped v0.1 to v0.4, then v0.5 integrated server, v0.6 OPC UA, v0.7 historian queries, then later capabilities" width="900">
-</p>
+Next: OPC UA server, historian aggregates and interpolation, signed incident bundles, config reload with two-person approval, replicated HA over mTLS, directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
 
-Tag numbers are plans, not dates. A tag moves with its content.
-
-| Stage | Capabilities |
-| --- | --- |
-| Shipped (v0.1 to v0.5) | Everything in [What Works Today](#what-works-today). |
-| v0.6: OPC UA | OPC UA server. OPC UA client as a driver. |
-| v0.7: historian queries | Aggregates, interpolation, totalizers. Cold archive in an open schema. |
-| Later | Signed incident bundle. Config reload with two-person approval and rollback. Replicated HA log over mTLS. Directory sign-in (LDAP, OIDC, MFA). Equipment templates with CSV round-trip. Built-in operator screens (ISA-101). Alarm call-out. DNP3, IEC 60870-5-104, and MQTT Sparkplug. Importers from other SCADA systems. |
-
-Interlocks stay in the PLC at every stage.
+Interlocks stay in the PLC.
 
 ## CLI Tools
 
