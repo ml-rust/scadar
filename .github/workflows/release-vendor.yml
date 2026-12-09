@@ -1,0 +1,96 @@
+# Reusable offline release gate. Builds and tests the workspace from a vendored
+# copy of every crates.io dependency and packages that tree as a release asset.
+#
+# The lockfile is generated here from crates.io only. Cargo.lock and
+# .cargo/config.toml are never committed, so a tree with a lockfile, a local
+# cargo config, or a [patch] section is refused.
+#
+# The caller grants the job permissions. Uploading needs `contents: write`.
+# No top-level permissions block: it would cap the caller's grant at read.
+
+name: Release Vendor
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to build (a v* tag)"
+        required: true
+        type: string
+      version:
+        description: "Release version without the leading v"
+        required: true
+        type: string
+      upload:
+        description: "Upload the archive, lockfile, and checksums to the GitHub Release"
+        required: false
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  vendor:
+    name: Vendored offline build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Installs the toolchain pinned in rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Refuse a tainted tree
+        run: |
+          set -euo pipefail
+          if [[ -e .cargo/config.toml ]]; then
+            echo "::error::.cargo/config.toml must not exist in a release tree"
+            exit 1
+          fi
+          if git ls-files --error-unmatch Cargo.lock > /dev/null 2>&1; then
+            echo "::error::Cargo.lock is tracked; the release lock is generated from crates.io"
+            exit 1
+          fi
+          if git ls-files -z '*Cargo.toml' | xargs -0 grep -nE '^\s*\[(patch|replace)'; then
+            echo "::error::A Cargo.toml carries a [patch] or [replace] section"
+            exit 1
+          fi
+
+      - name: Set version from tag
+        run: bash scripts/ci/stamp_version.sh "${{ inputs.version }}"
+
+      - name: Resolve and vendor dependencies
+        run: |
+          set -euo pipefail
+          cargo generate-lockfile
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
+
+      - name: Build offline
+        run: cargo build --offline --locked --release --workspace
+
+      - name: Test offline
+        run: cargo test --offline --locked --release --workspace
+
+      - name: Package vendored archive
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar --exclude=./target --exclude=./.git --exclude=./dist \
+            --transform "s,^\.,scadar-${VERSION}," -cf - . \
+            | zstd -19 -T0 -o "dist/scadar-${VERSION}-vendored.tar.zst"
+          cp Cargo.lock "dist/scadar-${VERSION}-Cargo.lock"
+          (cd dist && sha256sum "scadar-${VERSION}-vendored.tar.zst" "scadar-${VERSION}-Cargo.lock" > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Upload to GitHub Release
+        if: inputs.upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: gh release upload "v${VERSION}" dist/* --clobber

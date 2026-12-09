@@ -1,7 +1,7 @@
 # Manual distribution workflow for the scadar workspace.
 # Push a v* tag first; `Release Prepare` checks the tag and runs the full suite.
 # Then dispatch this workflow with that tag to publish crates in topological order
-# and create the GitHub Release.
+# and create the GitHub Release, then attach the vendored source archive.
 #
 # Required secret: CARGO_REGISTRY_TOKEN, readable from environment `crates-io`.
 
@@ -40,9 +40,20 @@ jobs:
     with:
       ref: ${{ inputs.tag }}
 
+  # Offline vendored build and test. Crate publishing and the GitHub Release
+  # wait for it, so a tree that fails offline never ships.
+  vendor-gate:
+    name: Vendor Gate
+    needs: validate-version
+    uses: ./.github/workflows/release-vendor.yml
+    with:
+      ref: ${{ inputs.tag }}
+      version: ${{ needs.validate-version.outputs.version }}
+      upload: false
+
   publish-crate:
     name: Publish workspace to crates.io
-    needs: validate-version
+    needs: [validate-version, vendor-gate]
     if: inputs.publish_crate
     runs-on: ubuntu-latest
     environment: crates-io
@@ -52,7 +63,7 @@ jobs:
           ref: ${{ inputs.tag }}
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        run: rustup toolchain install
 
       - name: Set version from tag
         run: bash scripts/ci/stamp_version.sh "${{ needs.validate-version.outputs.version }}"
@@ -105,7 +116,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: validate-version
+    needs: [validate-version, vendor-gate]
     if: inputs.github_release
     runs-on: ubuntu-latest
     permissions:
@@ -134,3 +145,16 @@ jobs:
           else
             gh release create "$TAG" --title "scadar $TAG" --notes-file /tmp/release-notes.md "${FLAGS[@]}"
           fi
+
+  # Rebuilds the tree and attaches the vendored archive, lockfile, and checksums
+  # to the release created above.
+  vendor-upload:
+    name: Upload vendored archive
+    needs: [validate-version, github-release]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-vendor.yml
+    with:
+      ref: ${{ inputs.tag }}
+      version: ${{ needs.validate-version.outputs.version }}
+      upload: true

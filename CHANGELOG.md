@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `release`: attach an offline vendored source archive, its lockfile, and SHA256SUMS to each GitHub Release, built and tested offline first. Build it with `cargo build --offline --locked --release`.
 - `scadar-hmi`, `scadar`: add ISA-101 SVG mimic composer (`compose_isa101_mimic`), `symblr` sprite sheet builder (`build_sprite_sheet`), live P&ID mimic rendering, and `POST /api/lab` endpoint in `scadar-shadow`.
 - `scadar-core`, `scadar`: add lease-fenced Active-Standby HA state machine (`HaController`, `FencingGuard`, `FencingToken`) and automated `scadar-fat` FAT/SAT acceptance CLI and report suite (`run_fat_suite`, `FatReport`).
 - `scadar-core`: add IEC 62443-4-2 RBAC (`Role`, `Permission`), PBKDF2-HMAC-SHA256 `CredentialStore`, break-glass emergency override, and idle `AuthSession` downgrade.

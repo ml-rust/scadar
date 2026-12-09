@@ -1,5 +1,6 @@
 # Tag gate for a releasable scadar workspace build. Pushing a v* tag validates
-# the tag, checks CHANGELOG.md, and runs the full test suite. Nothing is published.
+# the tag, checks CHANGELOG.md, runs the full test suite, and builds and tests
+# the vendored tree offline. Nothing is published.
 
 name: Release Prepare
 run-name: Release Prepare ${{ github.ref_name }}
@@ -30,9 +31,18 @@ jobs:
     needs: validate-version
     uses: ./.github/workflows/test.yml
 
+  vendor:
+    name: Vendor Gate
+    needs: validate-version
+    uses: ./.github/workflows/release-vendor.yml
+    with:
+      ref: ${{ github.ref_name }}
+      version: ${{ needs.validate-version.outputs.version }}
+      upload: false
+
   summary:
     name: Release instructions
-    needs: [validate-version, ci]
+    needs: [validate-version, ci, vendor]
     runs-on: ubuntu-latest
     steps:
       - name: Write summary
@@ -43,7 +53,7 @@ jobs:
           {
             echo "## Prepared v${VERSION}"
             echo
-            echo "The tag check, the changelog check, and the full suite pass."
+            echo "The tag check, the changelog check, the full suite, and the offline vendored build pass."
             echo "Publish with:"
             echo
             echo '```sh'

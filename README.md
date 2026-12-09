@@ -149,6 +149,8 @@ cargo nextest run --workspace --all-targets
 cargo test --workspace --doc
 ```
 
+The vendored release archive builds offline: `cargo build --offline --locked --release`.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
