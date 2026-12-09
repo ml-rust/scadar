@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - `release`: attach an offline vendored source archive, its lockfile, and SHA256SUMS to each GitHub Release, built and tested offline first. Build it with `cargo build --offline --locked --release`.
@@ -49,5 +51,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-hmi`: add SVG `data-tag`/`data-bind`/`data-faceplate` binding validator and 13-byte binary WebSocket delta codec.
 - `scadar`: add facade crate re-exports and standalone `scadar-verify` offline archive verifier binary.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ml-rust/scadar/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ml-rust/scadar/releases/tag/v0.1.0
