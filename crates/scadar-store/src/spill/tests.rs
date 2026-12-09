@@ -247,3 +247,19 @@ fn byte_budget_refuses_append() -> StoreResult<()> {
     assert_eq!(spill.len(), 1);
     Ok(())
 }
+
+#[test]
+fn peek_front_n_reads_in_order_without_acking() -> StoreResult<()> {
+    let tmp = TempPath::new("peek-n");
+    let mut spill = open(&tmp)?;
+    for item in 1..=4u64 {
+        spill.append(&item)?;
+    }
+    assert_eq!(spill.peek_front_n(3)?, vec![1, 2, 3]);
+    assert_eq!(spill.peek_front_n(9)?, vec![1, 2, 3, 4]);
+    assert!(spill.peek_front_n(0)?.is_empty());
+    assert_eq!(spill.len(), 4);
+    spill.ack_front()?;
+    assert_eq!(spill.peek_front_n(2)?, vec![2, 3]);
+    Ok(())
+}

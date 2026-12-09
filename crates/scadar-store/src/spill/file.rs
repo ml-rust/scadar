@@ -341,6 +341,11 @@ impl<T> FileSpill<T> {
         let Some(entry) = self.unacked.front().copied() else {
             return Ok(None);
         };
+        self.read_entry(entry).map(Some)
+    }
+
+    /// Read and verify the data frame payload of `entry`.
+    fn read_entry(&self, entry: Entry) -> StoreResult<Vec<u8>> {
         let corrupt = StoreError::SpillCorrupt {
             offset: entry.offset,
         };
@@ -352,7 +357,7 @@ impl<T> FileSpill<T> {
                     && frame.seq == entry.seq
                     && u32::try_from(frame.payload.len()).ok() == Some(entry.len) =>
             {
-                Ok(Some(frame.payload))
+                Ok(frame.payload)
             }
             _ => Err(corrupt),
         }
@@ -390,6 +395,12 @@ fn core_err(err: &StoreError) -> CoreError {
     }
 }
 
+fn decode<T: DeserializeOwned>(payload: &[u8]) -> CoreResult<T> {
+    serde_json::from_slice(payload).map_err(|e| CoreError::CriticalSpillFailed {
+        reason: format!("deserialize spill item: {e}"),
+    })
+}
+
 impl<T: Serialize + DeserializeOwned> CriticalSpill<T> for FileSpill<T> {
     fn append(&mut self, item: &T) -> CoreResult<()> {
         let payload = serde_json::to_vec(item).map_err(|e| CoreError::CriticalSpillFailed {
@@ -402,11 +413,18 @@ impl<T: Serialize + DeserializeOwned> CriticalSpill<T> for FileSpill<T> {
         let Some(payload) = self.read_front().map_err(|e| core_err(&e))? else {
             return Ok(None);
         };
-        serde_json::from_slice(&payload)
-            .map(Some)
-            .map_err(|e| CoreError::CriticalSpillFailed {
-                reason: format!("deserialize spill item: {e}"),
+        decode(&payload).map(Some)
+    }
+
+    fn peek_front_n(&mut self, max: usize) -> CoreResult<Vec<T>> {
+        self.unacked
+            .iter()
+            .take(max)
+            .map(|&entry| {
+                let payload = self.read_entry(entry).map_err(|e| core_err(&e))?;
+                decode(&payload)
             })
+            .collect()
     }
 
     fn ack_front(&mut self) -> CoreResult<()> {

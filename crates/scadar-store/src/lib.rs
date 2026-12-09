@@ -20,7 +20,10 @@ pub use compliance::{
     ParameterLimit, SealedComplianceReport,
 };
 pub use error::{StoreError, StoreResult};
-pub use pipeline::{IngestItem, IngestPipeline, PumpReport};
+pub use pipeline::{
+    Batch, DeliveryReport, IngestItem, IngestPipeline, IngestQueue, IngestSink, PumpReport,
+    recover_audit_head,
+};
 pub use route::HistorianWriter;
 pub use sdt::{SdtConfig, SdtPoint, SwingingDoorCompressor};
 pub use spill::{FileSpill, MAX_FRAME_PAYLOAD, SpillConfig, SpillStats, SyncPolicy};

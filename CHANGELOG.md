@@ -7,6 +7,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `scadar-core`: add `TwoTierIngestPolicy::claim_batch`, `commit_batch`, and `requeue_batch` (at most `MAX_CLAIM_BATCH` items per claim), keeping FIFO order across a partly delivered batch. Commit the delivered prefix before requeuing the rest.
+- `scadar-core`: add `CriticalSpill::peek_front_n` (default returns the front item only) and `CoreError::IngestClaimOutOfOrder`. Override `peek_front_n` in custom spills so batch claims read past the spill front.
+- `scadar-store`: add `FileSpill::peek_front_n`, which reads several spilled items in one call. No action needed.
+- `scadar-store`: add `IngestPipeline::from_parts` and `into_parts`, which compose and split an `IngestQueue` and an `IngestSink`. Split the pipeline when storage writes run on their own thread.
+- `scadar-store`: add `IngestQueue` and `Batch`, the spill-durable producer side of ingest that performs no storage I/O. Share it as `Arc<Mutex<IngestQueue<_>>>` and hold the lock only for one call.
+- `scadar-store`: add `IngestSink` and `DeliveryReport` that write a claimed `Batch` into historian and audit stores and report the settled prefix. Run `deliver` on a storage thread, then `ack_batch` the settled prefix and `requeue_batch` the rest.
+- `scadar-store`: add `recover_audit_head` that returns the audit chain head across stored and spilled records. Call it at startup before appending audit records.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

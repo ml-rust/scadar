@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use scadar_core::{CoreError, Quality, TagClass, TagId, TwoTierIngestPolicy};
-use scadar_worm::{Ed25519SoftwareSigner, HashChain, WormRecord};
+use scadar_core::{CoreError, TagClass, TagId, TwoTierIngestPolicy};
+use scadar_worm::HashChain;
 
 use super::{IngestItem, IngestPipeline};
 use crate::error::{StoreError, StoreResult};
@@ -9,7 +9,7 @@ use crate::route::HistorianWriter;
 use crate::sdt::{SdtConfig, SwingingDoorCompressor};
 use crate::spill::{FileSpill, SpillConfig};
 use crate::sqlite::SqliteStore;
-use crate::test_support::TempPath;
+use crate::test_support::{TempPath, accepted, chain_with_seed, historian_sample};
 use crate::traits::{AuditStore, HistorianSample, HistorianStore, HistoryQuery};
 
 type Pipeline = IngestPipeline<SqliteStore, SqliteStore, FileSpill<IngestItem>>;
@@ -32,38 +32,13 @@ fn stores() -> StoreResult<(SqliteStore, SqliteStore)> {
     ))
 }
 
-fn chain(count: u64, payload: &str) -> StoreResult<Vec<WormRecord>> {
-    let signer = Ed25519SoftwareSigner::from_seed("k1", [3u8; 32]);
-    let mut chain = HashChain::with_epoch(1);
-    for n in 0..count {
-        let ts = i64::try_from(n).map_err(|e| StoreError::Serialization(e.to_string()))?;
-        chain.append(&signer, ts, "event", payload)?;
-    }
-    Ok(chain.records().to_vec())
-}
-
-fn submit(p: &mut Pipeline, item: IngestItem) -> StoreResult<()> {
-    p.submit_critical(item)
-        .map(|_| ())
-        .map_err(|r| StoreError::Core(r.error))
-}
-
-fn sample(tag: u32, ts: i64, value: f64) -> HistorianSample {
-    HistorianSample {
-        tag_id: TagId(tag),
-        timestamp_ms: ts,
-        value,
-        quality: Quality::Good,
-    }
-}
-
 #[test]
 fn crash_replay_delivers_audit_once_in_order() -> StoreResult<()> {
     let spill = TempPath::new("pipe-crash");
-    let records = chain(100, "{}")?;
+    let records = chain_with_seed(3, 100, "{}")?;
     let mut p = pipeline(&spill, 2, HistorianWriter::default(), stores()?)?;
     for rec in &records {
-        submit(&mut p, IngestItem::Audit(rec.clone()))?;
+        accepted(p.submit_critical(IngestItem::Audit(rec.clone())))?;
     }
     assert_eq!(p.ingest_stats().spill_len, 98);
     assert_eq!(p.pump(12)?.delivered_critical, 12);
@@ -89,8 +64,8 @@ fn crash_replay_delivers_audit_once_in_order() -> StoreResult<()> {
 #[test]
 fn duplicate_audit_replay_is_checked_by_hash() -> StoreResult<()> {
     let spill = TempPath::new("pipe-dup");
-    let records = chain(2, "{}")?;
-    let forged = chain(2, r#"{"x":1}"#)?;
+    let records = chain_with_seed(3, 2, "{}")?;
+    let forged = chain_with_seed(3, 2, r#"{"x":1}"#)?;
     let (first, second, other) = match (records.first(), records.get(1), forged.get(1)) {
         (Some(a), Some(b), Some(c)) => (a.clone(), b.clone(), c.clone()),
         _ => return Err(StoreError::Serialization("missing records".to_owned())),
@@ -100,10 +75,10 @@ fn duplicate_audit_replay_is_checked_by_hash() -> StoreResult<()> {
     audit.append_audit(&second)?;
     let mut p = pipeline(&spill, 1, HistorianWriter::default(), (historian, audit))?;
 
-    submit(&mut p, IngestItem::Audit(first))?;
+    accepted(p.submit_critical(IngestItem::Audit(first)))?;
     assert_eq!(p.pump(1)?.delivered_critical, 1);
 
-    submit(&mut p, IngestItem::Audit(other))?;
+    accepted(p.submit_critical(IngestItem::Audit(other)))?;
     for _ in 0..2 {
         assert!(matches!(
             p.pump(1),
@@ -129,14 +104,14 @@ fn compliance_sample_is_stored_raw() -> StoreResult<()> {
     )?;
     let mut p = pipeline(&spill, 1, writer, stores()?)?;
     let raw: Vec<HistorianSample> = (0..5_i32)
-        .map(|i| sample(1, i64::from(i) * 1000, f64::from(i)))
+        .map(|i| historian_sample(1, i64::from(i) * 1000, f64::from(i)))
         .collect();
     for s in &raw {
-        submit(&mut p, IngestItem::Sample(*s))?;
+        accepted(p.submit_critical(IngestItem::Sample(*s)))?;
     }
     assert_eq!(p.pump(100)?.delivered_critical, 5);
     for i in 0..20_i32 {
-        p.submit_telemetry(sample(2, i64::from(i) * 1000, f64::from(i)));
+        p.submit_telemetry(historian_sample(2, i64::from(i) * 1000, f64::from(i)));
         assert_eq!(p.pump(1)?.delivered_telemetry, 1);
     }
     assert_eq!(p.flush_sdt()?, 1);
@@ -156,7 +131,7 @@ fn compliance_sample_is_stored_raw() -> StoreResult<()> {
 fn non_finite_critical_sample_is_refused() -> StoreResult<()> {
     let spill = TempPath::new("pipe-nan");
     let mut p = pipeline(&spill, 1, HistorianWriter::default(), stores()?)?;
-    let refused = p.submit_critical(IngestItem::Sample(sample(1, 0, f64::NAN)));
+    let refused = p.submit_critical(IngestItem::Sample(historian_sample(1, 0, f64::NAN)));
     assert!(matches!(
         refused.map_err(|r| r.error),
         Err(CoreError::NonFiniteValue { tag_id: 1 })
