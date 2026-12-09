@@ -1,4 +1,4 @@
-//! Phase 0 Shadow Historian and Read-Only Browser Web UI server.
+//! Shadow Historian and Read-Only Browser Web UI server.
 //!
 //! Polls a Modbus TCP PLC via `fieldr-modbus`, updates the deterministic [`scadar_core::Cvt`],
 //! persists Swinging Door Trending (SDT) compressed samples and WORM [`scadar_worm::HashChain`]
@@ -140,6 +140,7 @@ struct SharedState {
     earliest_lab_ms: Option<i64>,
     plc_connected: bool,
     poll_count: u64,
+    ingest_errors: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -178,6 +179,7 @@ struct TagSnapshotDto {
 struct CvtResponseDto {
     plc_connected: bool,
     poll_count: u64,
+    ingest_errors: u64,
     worm_records: usize,
     worm_head_hash: Option<String>,
     tags: Vec<TagSnapshotDto>,
@@ -353,6 +355,34 @@ fn poll_modbus_holding_registers(
     }
 }
 
+/// Build a historian with one swinging-door compressor per register spec.
+fn build_historian() -> Result<HistorianWriter, String> {
+    let mut historian = HistorianWriter::new(BTreeMap::new());
+    for spec in &REGISTER_SPECS {
+        let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
+            .map_err(|e| format!("invalid SDT config: {e}"))?;
+        historian
+            .register_compressor(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg))
+            .map_err(|e| format!("register compressor: {e}"))?;
+    }
+    Ok(historian)
+}
+
+/// Count an ingest failure in shared state and log it to stderr.
+fn record_ingest_error(
+    state: &mut SharedState,
+    ts_ms: i64,
+    stage: &str,
+    tag_id: TagId,
+    err: &dyn std::fmt::Display,
+) {
+    state.ingest_errors = state.ingest_errors.saturating_add(1);
+    eprintln!(
+        "ingest error at {ts_ms} ms ({stage}, tag {}): {err}; total={}",
+        tag_id.0, state.ingest_errors
+    );
+}
+
 fn ingest_registers(state: &mut SharedState, regs: &[u16], ts_ms: i64) {
     let mut to_store = Vec::new();
     for (idx, spec) in REGISTER_SPECS.iter().enumerate() {
@@ -362,19 +392,25 @@ fn ingest_registers(state: &mut SharedState, regs: &[u16], ts_ms: i64) {
         let eng_value = f64::from(raw) / spec.scale_div;
         let tag_id = TagId(spec.tag_id);
         let sample = VtqSample::new(tag_id, TagValue::Float(eng_value), ts_ms, Quality::Good);
-        let _ = state.cvt.update(sample);
+        if let Err(e) = state.cvt.update(sample) {
+            record_ingest_error(state, ts_ms, "cvt update", tag_id, &e);
+        }
 
-        if let Ok(Some(out)) = state.historian.process(HistorianSample {
+        match state.historian.process(HistorianSample {
             tag_id,
             timestamp_ms: ts_ms,
             value: eng_value,
             quality: Quality::Good,
         }) {
-            to_store.push(out);
+            Ok(Some(out)) => to_store.push(out),
+            Ok(None) => {}
+            Err(e) => record_ingest_error(state, ts_ms, "historian process", tag_id, &e),
         }
     }
-    if !to_store.is_empty() {
-        let _ = state.store.write_samples(&to_store);
+    if !to_store.is_empty()
+        && let Err(e) = state.store.write_samples(&to_store)
+    {
+        record_ingest_error(state, ts_ms, "store write", TagId(0), &e);
     }
     state.poll_count = state.poll_count.saturating_add(1);
     state.plc_connected = true;
@@ -397,6 +433,7 @@ fn build_cvt_dto(state: &SharedState) -> CvtResponseDto {
     CvtResponseDto {
         plc_connected: state.plc_connected,
         poll_count: state.poll_count,
+        ingest_errors: state.ingest_errors,
         worm_records: state.chain.records().len(),
         worm_head_hash: state.chain.head_hash().map(str::to_owned),
         tags,
@@ -1144,14 +1181,7 @@ fn run() -> Result<(), String> {
 
     let dashboard_html = Arc::new(build_dashboard_html()?);
 
-    let mut historian = HistorianWriter::new(BTreeMap::new());
-    for spec in &REGISTER_SPECS {
-        let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
-            .map_err(|e| format!("invalid SDT config: {e}"))?;
-        historian
-            .register_compressor(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg))
-            .map_err(|e| format!("register compressor: {e}"))?;
-    }
+    let historian = build_historian()?;
 
     let mut shared = SharedState {
         cvt: Cvt::new(),
@@ -1163,6 +1193,7 @@ fn run() -> Result<(), String> {
         earliest_lab_ms: None,
         plc_connected: false,
         poll_count: 0,
+        ingest_errors: 0,
     };
     append_audit_event(
         &mut shared,
@@ -1266,7 +1297,7 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>scadar — Phase 0 Shadow Historian</title>
+<title>scadar — Shadow Historian</title>
 <style>
   :root { --bg:#16191d; --panel:#20252b; --border:#313842; --fg:#d9e0e7; --muted:#8c98a6; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --accent:#58a6ff; }
   * { box-sizing:border-box; }
@@ -1300,7 +1331,7 @@ const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>scadar — Phase 0 Shadow Historian</h1>
+  <h1>scadar — Shadow Historian</h1>
   <div>
     <span id="plc-status" class="badge">PLC: connecting...</span>
     <span id="worm-status" class="badge">WORM: 0 records</span>
@@ -1546,14 +1577,7 @@ mod tests {
         let store =
             SqliteStore::open_in_memory().map_err(|e| format!("open in-memory store: {e}"))?;
         let signer = signer_from_seed_hex(&"07".repeat(32))?;
-        let mut historian = HistorianWriter::new(BTreeMap::new());
-        for spec in &REGISTER_SPECS {
-            let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
-                .map_err(|e| format!("sdt config: {e}"))?;
-            historian
-                .register_compressor(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg))
-                .map_err(|e| format!("register compressor: {e}"))?;
-        }
+        let historian = build_historian()?;
         let mut shared = SharedState {
             cvt: Cvt::new(),
             store,
@@ -1564,6 +1588,7 @@ mod tests {
             earliest_lab_ms: None,
             plc_connected: false,
             poll_count: 0,
+            ingest_errors: 0,
         };
         append_audit_event(&mut shared, started_at_ms, "shadow.start", "{}".to_owned())?;
         Ok(Arc::new(Mutex::new(shared)))

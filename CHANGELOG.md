@@ -19,6 +19,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-store`: add `IngestPipeline` that delivers `IngestItem` samples and sealed audit records at least once, with idempotent audit replay checked by `record_hash`. Call `pump` in the ingest loop and annunciate `PumpReport::condition_change`.
 - `scadar-store`: add `AuditStore::audit_by_sequence` as a required method. Implement it in custom `AuditStore` backends.
 
+### Fixed
+
+- `scadar-shadow`: count and log CVT, historian, and store write failures during ingest instead of dropping them, and report the count as `ingest_errors` in the CVT JSON. Alert on a non-zero `ingest_errors`.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
