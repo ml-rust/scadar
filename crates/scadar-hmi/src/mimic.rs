@@ -258,7 +258,8 @@ pub fn compose_isa101_mimic(
 #[cfg(test)]
 mod tests {
     use scadar_core::{
-        TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition, WritePolicy,
+        TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagClass, TagDataType, TagDefinition,
+        WritePolicy,
     };
 
     use super::*;
@@ -276,6 +277,7 @@ mod tests {
                     faceplate: Some("pump-standard".to_owned()),
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
                 TagDefinition {
                     id: 2,
@@ -285,6 +287,7 @@ mod tests {
                     faceplate: None,
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
             ],
         }

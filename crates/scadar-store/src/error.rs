@@ -18,6 +18,15 @@ pub enum StoreError {
     #[error("invalid sample for SDT compression: {0}")]
     InvalidSample(String),
 
+    /// SDT compressor registered for a tag whose class must be archived raw.
+    #[error("tag {tag_id} class {class:?} is archived raw; SDT compressor refused")]
+    SdtNotAllowed {
+        /// Offending numeric tag identifier.
+        tag_id: u32,
+        /// Declared tag class.
+        class: scadar_core::TagClass,
+    },
+
     /// Core domain conversion error (for example, invalid stored quality byte).
     #[error("core domain error: {0}")]
     Core(#[from] scadar_core::CoreError),

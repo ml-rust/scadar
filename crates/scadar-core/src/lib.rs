@@ -15,6 +15,7 @@ mod quality;
 mod runtime;
 mod sbo;
 mod siem;
+mod tag_class;
 mod vtq;
 mod watchdog;
 mod write_gate;
@@ -46,7 +47,10 @@ pub use handover::{
     AlarmSnapshotEntry, AlarmSnapshotSummary, BypassKind, BypassRecord, OperatorSignOff,
     ShiftHandover, ShiftLogbook,
 };
-pub use ingest::{IngestAction, IngestStats, IngestTier, TwoTierIngestPolicy};
+pub use ingest::{
+    CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction, IngestStats, IngestTier,
+    NoSpill, SCADA_STORAGE_DEGRADED, SystemCondition, TwoTierIngestPolicy,
+};
 pub use quality::Quality;
 pub use runtime::{
     RUNTIME_STATE_SCHEMA_VERSION, RuntimeDelta, RuntimeSnapshot, RuntimeState, RuntimeTotalizer,
@@ -60,6 +64,7 @@ pub use siem::{
     SYSLOG_FACILITY_AUTHPRIV, SecurityEvent, SecurityEventKind, SecuritySeverity, format_cef,
     format_rfc5424,
 };
+pub use tag_class::TagClass;
 pub use vtq::{Cvt, TagId, TagValue, VtqSample};
 pub use watchdog::{
     ControlMode, DEFAULT_WATCHDOG_TIMEOUT_MS, PlcHealth, PlcWatchdog, WatchdogConfig,

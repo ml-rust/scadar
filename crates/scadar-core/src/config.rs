@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
+use crate::tag_class::TagClass;
 use crate::vtq::TagId;
 use crate::write_policy::WritePolicy;
 
@@ -42,6 +43,9 @@ pub struct TagDefinition {
     /// Control write policy; defaults to [`WritePolicy::Sbo`].
     #[serde(default)]
     pub write_policy: WritePolicy,
+    /// Data-handling class; defaults to [`TagClass::Telemetry`].
+    #[serde(default)]
+    pub class: TagClass,
 }
 
 /// Versioned tag catalog configuration loadable from YAML or JSON.
@@ -121,6 +125,12 @@ impl TagCatalogConfig {
             .iter()
             .filter_map(|t| t.max_age_ms.map(|m| (TagId(t.id), m)))
             .collect()
+    }
+
+    /// Collect per-tag data-handling classes.
+    #[must_use]
+    pub fn class_map(&self) -> BTreeMap<TagId, TagClass> {
+        self.tags.iter().map(|t| (TagId(t.id), t.class)).collect()
     }
 
     /// Look up a tag definition by symbolic name.
@@ -234,5 +244,36 @@ tags:
             TagCatalogConfig::from_json_str(dup_name),
             Err(CoreError::DuplicateTagName { .. })
         ));
+    }
+
+    #[test]
+    fn tag_class_defaults_roundtrips_and_maps() -> CoreResult<()> {
+        let yaml = r#"
+schema_version: 1
+tags:
+  - id: 1
+    name: A.FLOW
+    data_type: float
+  - id: 2
+    name: A.BOD
+    data_type: float
+    class: compliance
+  - id: 3
+    name: A.TRIP
+    data_type: bool
+    class: soe
+"#;
+        let cfg = TagCatalogConfig::from_yaml_str(yaml)?;
+        let map = cfg.class_map();
+        assert_eq!(map.get(&TagId(1)), Some(&TagClass::Telemetry));
+        assert_eq!(map.get(&TagId(2)), Some(&TagClass::Compliance));
+        assert_eq!(map.get(&TagId(3)), Some(&TagClass::Soe));
+
+        let again = TagCatalogConfig::from_yaml_str(&cfg.to_yaml_string()?)?;
+        assert_eq!(again, cfg);
+        let json = serde_json::to_string(&TagClass::Soe)
+            .map_err(|e| CoreError::Serialization(e.to_string()))?;
+        assert_eq!(json, "\"soe\"");
+        Ok(())
     }
 }

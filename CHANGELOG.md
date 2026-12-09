@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `scadar-core`: add per-tag `class` (`telemetry`, `compliance`, `soe`) in the tag catalog, default `telemetry`, with `TagClass` and `TagCatalogConfig::class_map`. Set `compliance` or `soe` on tags that must be stored raw and never dropped.
+- `scadar-core`: add `CriticalSpill` and `NoSpill` so critical ingest overflows to a spill instead of being rejected. Pass a durable spill to `TwoTierIngestPolicy::with_spill`.
+- `scadar-core`: add `DegradedMonitor` and edge-triggered `SCADA_STORAGE_DEGRADED` `SystemCondition` (raise at 10% critical backlog, clear below 5%). Poll `take_condition_change` and annunciate it.
+- `scadar-store`: add `HistorianWriter` that SDT-compresses only telemetry tags and stores compliance and SOE tags raw. Route every historian write through `HistorianWriter::process`.
+
+### Changed
+
+- `scadar-core`: `TwoTierIngestPolicy` coalesces telemetry to the latest value per tag, evicts the oldest tag at capacity, and `pop_next` returns `CoreResult`. Replace `push` with `push_critical` and `push_telemetry`. A refused `push_critical` returns the item in `CriticalRejected`; retry or escalate it.
+- `scadar-core`: `CoreError::CriticalQueueFull` and `IngestStats::critical_rejected` are removed. Handle `CriticalRejected` (cause `CoreError::CriticalSpillFailed`) when a critical push cannot be stored.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

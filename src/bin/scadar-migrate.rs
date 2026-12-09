@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use rusqlite::{Connection, OpenFlags};
 use scadar_core::{
-    TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition, WritePolicy,
+    TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagClass, TagDataType, TagDefinition, WritePolicy,
 };
 
 /// Parsed CLI options for `scadar-migrate`.
@@ -205,6 +205,7 @@ fn validate_and_convert(rows: &[LegacyTagRow]) -> Result<TagCatalogConfig, Strin
             faceplate,
             max_age_ms: None,
             write_policy: WritePolicy::default(),
+            class: TagClass::default(),
         });
     }
 

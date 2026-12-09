@@ -17,8 +17,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fieldr_modbus::{FunctionCode, MBAP_HEADER_LEN, ModbusPdu, ModbusTcpFrame};
 use scadar_core::{
     Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TAG_CATALOG_SCHEMA_VERSION,
-    TagCatalogConfig, TagDataType, TagDefinition, TagId, TagValue, VtqSample, WritePolicy,
-    format_rfc5424,
+    TagCatalogConfig, TagClass, TagDataType, TagDefinition, TagId, TagValue, VtqSample,
+    WritePolicy, format_rfc5424,
 };
 use scadar_hmi::{
     BinaryDelta, MimicPipe, MimicPlacement, compose_isa101_mimic, encode_batch,
@@ -26,8 +26,8 @@ use scadar_hmi::{
 };
 use scadar_store::{
     AuditStore, ComplianceReport, ComplianceReportRequest, ContinuousTagBinding, EffluentStandard,
-    HistorianSample, HistorianStore, HistoryQuery, LabSample, SdtConfig, SdtPoint, SqliteStore,
-    StoreError, SwingingDoorCompressor,
+    HistorianSample, HistorianStore, HistorianWriter, HistoryQuery, LabSample, SdtConfig,
+    SqliteStore, StoreError, SwingingDoorCompressor,
 };
 use scadar_worm::{Ed25519SoftwareSigner, HashChain, WormRecord, decode_hex};
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,7 @@ struct SharedState {
     store: SqliteStore,
     chain: HashChain,
     signer: Ed25519SoftwareSigner,
-    compressors: BTreeMap<TagId, SwingingDoorCompressor>,
+    historian: HistorianWriter,
     started_at_ms: i64,
     earliest_lab_ms: Option<i64>,
     plc_connected: bool,
@@ -364,19 +364,13 @@ fn ingest_registers(state: &mut SharedState, regs: &[u16], ts_ms: i64) {
         let sample = VtqSample::new(tag_id, TagValue::Float(eng_value), ts_ms, Quality::Good);
         let _ = state.cvt.update(sample);
 
-        if let Some(comp) = state.compressors.get_mut(&tag_id)
-            && let Ok(Some(pt)) = comp.push(SdtPoint {
-                timestamp_ms: ts_ms,
-                value: eng_value,
-                quality: Quality::Good,
-            })
-        {
-            to_store.push(HistorianSample {
-                tag_id,
-                timestamp_ms: pt.timestamp_ms,
-                value: pt.value,
-                quality: pt.quality,
-            });
+        if let Ok(Some(out)) = state.historian.process(HistorianSample {
+            tag_id,
+            timestamp_ms: ts_ms,
+            value: eng_value,
+            quality: Quality::Good,
+        }) {
+            to_store.push(out);
         }
     }
     if !to_store.is_empty() {
@@ -484,6 +478,7 @@ fn build_tag_catalog() -> TagCatalogConfig {
             faceplate: faceplate_for_tag(spec.name).map(str::to_owned),
             max_age_ms: None,
             write_policy: WritePolicy::default(),
+            class: TagClass::default(),
         })
         .collect();
     TagCatalogConfig {
@@ -1149,11 +1144,13 @@ fn run() -> Result<(), String> {
 
     let dashboard_html = Arc::new(build_dashboard_html()?);
 
-    let mut compressors = BTreeMap::new();
+    let mut historian = HistorianWriter::new(BTreeMap::new());
     for spec in &REGISTER_SPECS {
         let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
             .map_err(|e| format!("invalid SDT config: {e}"))?;
-        compressors.insert(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg));
+        historian
+            .register_compressor(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg))
+            .map_err(|e| format!("register compressor: {e}"))?;
     }
 
     let mut shared = SharedState {
@@ -1161,7 +1158,7 @@ fn run() -> Result<(), String> {
         store,
         chain,
         signer,
-        compressors,
+        historian,
         started_at_ms,
         earliest_lab_ms: None,
         plc_connected: false,
@@ -1549,18 +1546,20 @@ mod tests {
         let store =
             SqliteStore::open_in_memory().map_err(|e| format!("open in-memory store: {e}"))?;
         let signer = signer_from_seed_hex(&"07".repeat(32))?;
-        let mut compressors = BTreeMap::new();
+        let mut historian = HistorianWriter::new(BTreeMap::new());
         for spec in &REGISTER_SPECS {
             let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
                 .map_err(|e| format!("sdt config: {e}"))?;
-            compressors.insert(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg));
+            historian
+                .register_compressor(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg))
+                .map_err(|e| format!("register compressor: {e}"))?;
         }
         let mut shared = SharedState {
             cvt: Cvt::new(),
             store,
             chain: HashChain::with_epoch(DEFAULT_EPOCH),
             signer,
-            compressors,
+            historian,
             started_at_ms,
             earliest_lab_ms: None,
             plc_connected: false,

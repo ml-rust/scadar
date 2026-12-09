@@ -3,6 +3,7 @@
 //! -> backdated 5-day `BOD5` `LabSample` -> sealed `ComplianceReport` + `ArchiveManifest`
 //! -> offline `scadar_worm::verify_bundle` -> SIEM RFC 5424 / CEF -> `scadar-hmi` 13-byte deltas.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -12,13 +13,13 @@ use std::time::Duration;
 
 use fieldr_modbus::{FunctionCode, MBAP_HEADER_LEN, ModbusPdu, ModbusRegisterBank, ModbusTcpFrame};
 use scadar_core::{
-    Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TagId, TagValue, VtqSample,
-    format_cef, format_rfc5424,
+    Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TagClass, TagId, TagValue,
+    VtqSample, format_cef, format_rfc5424,
 };
 use scadar_store::{
     AuditStore, ComplianceReport, ComplianceReportRequest, ContinuousTagBinding, EffluentStandard,
-    HistorianSample, HistorianStore, LabSample, SdtConfig, SdtPoint, SqliteStore,
-    SwingingDoorCompressor,
+    HistorianSample, HistorianStore, HistorianWriter, HistoryQuery, LabSample, SdtConfig,
+    SqliteStore, SwingingDoorCompressor,
 };
 use scadar_worm::{
     ArchiveBundle, Ed25519SoftwareSigner, HashChain, KeyTrustStore, TrustRoot, verify_bundle,
@@ -168,36 +169,54 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
 
     let scales = [(1u32, 10.0), (2u32, 100.0), (3u32, 10.0), (4u32, 100.0)];
     let sdt_cfg = SdtConfig::new(0.1, 0, Some(60_000))?;
-    let mut compressors: Vec<SwingingDoorCompressor> = scales
-        .iter()
-        .map(|_| SwingingDoorCompressor::new(sdt_cfg))
-        .collect();
+    // Tag 9 is a Compliance tag outside the polled registers: it must be stored raw.
+    let mut writer = HistorianWriter::new(BTreeMap::from([(TagId(9), TagClass::Compliance)]));
+    for &(tag_num, _) in &scales {
+        writer.register_compressor(TagId(tag_num), SwingingDoorCompressor::new(sdt_cfg))?;
+    }
+    assert!(
+        writer
+            .register_compressor(TagId(9), SwingingDoorCompressor::new(sdt_cfg))
+            .is_err()
+    );
 
     for (poll_idx, regs) in [&regs_t0, &regs_t1].into_iter().enumerate() {
         let ts_ms = period_start_ms + ((poll_idx as i64) + 1) * 10_000;
         let mut batch = Vec::new();
-        for (i, (&(tag_num, scale), comp)) in scales.iter().zip(&mut compressors).enumerate() {
+        for (i, &(tag_num, scale)) in scales.iter().enumerate() {
             let raw = *regs
                 .get(i)
                 .ok_or_else(|| format!("missing register at index {i}"))?;
             let val = f64::from(raw) / scale;
             let sample = VtqSample::new(TagId(tag_num), TagValue::Float(val), ts_ms, Quality::Good);
             assert!(cvt.update(sample)?);
-            if let Some(pt) = comp.push(SdtPoint {
+            if let Some(out) = writer.process(HistorianSample {
+                tag_id: TagId(tag_num),
                 timestamp_ms: ts_ms,
                 value: val,
                 quality: Quality::Good,
             })? {
-                batch.push(HistorianSample {
-                    tag_id: TagId(tag_num),
-                    timestamp_ms: pt.timestamp_ms,
-                    value: pt.value,
-                    quality: pt.quality,
-                });
+                batch.push(out);
             }
         }
+        // Constant compliance value: SDT would drop the repeat, raw routing keeps both.
+        let raw_sample = HistorianSample {
+            tag_id: TagId(9),
+            timestamp_ms: ts_ms,
+            value: 17.4,
+            quality: Quality::Good,
+        };
+        assert_eq!(writer.process(raw_sample)?, Some(raw_sample));
+        batch.push(raw_sample);
         store.write_samples(&batch)?;
     }
+    let stored_raw = store.query_range(HistoryQuery {
+        tag_id: TagId(9),
+        start_ms: period_start_ms,
+        end_ms: period_end_ms,
+        limit: None,
+    })?;
+    assert_eq!(stored_raw.len(), 2);
 
     assert_eq!(cvt.len(), 4);
     assert_eq!(cvt.get(TagId(3)).map(|s| s.value.as_f64()), Some(14.5));
@@ -339,6 +358,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     faceplate: Some("instrument-analog".to_owned()),
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
                 TagDefinition {
                     id: 2,
@@ -348,6 +368,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     faceplate: Some("aeration-basin".to_owned()),
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
                 TagDefinition {
                     id: 3,
@@ -357,6 +378,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     faceplate: Some("clarifier-tss".to_owned()),
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
                 TagDefinition {
                     id: 4,
@@ -366,6 +388,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     faceplate: Some("effluent-valve".to_owned()),
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
             ],
         };

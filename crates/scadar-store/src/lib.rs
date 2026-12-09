@@ -4,6 +4,7 @@
 
 mod compliance;
 mod error;
+mod route;
 mod sdt;
 mod sqlite;
 mod traits;
@@ -14,6 +15,7 @@ pub use compliance::{
     ParameterLimit, SealedComplianceReport,
 };
 pub use error::{StoreError, StoreResult};
+pub use route::HistorianWriter;
 pub use sdt::{SdtConfig, SdtPoint, SwingingDoorCompressor};
 pub use sqlite::SqliteStore;
 pub use traits::{

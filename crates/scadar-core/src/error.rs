@@ -67,11 +67,20 @@ pub enum CoreError {
         event: &'static str,
     },
 
-    /// Bounded critical ingest queue is full; caller must apply backpressure.
-    #[error("critical ingest queue full (capacity {capacity}); refusing to drop critical event")]
-    CriticalQueueFull {
-        /// Configured critical tier capacity.
-        capacity: usize,
+    /// Critical spill storage failed to persist, read, or acknowledge an item.
+    #[error("critical spill failed: {reason}")]
+    CriticalSpillFailed {
+        /// Description of the spill failure.
+        reason: String,
+    },
+
+    /// Degraded-monitor thresholds violate `0 < clear < raise <= 100`.
+    #[error("invalid degraded thresholds: raise {raise_pct}%, clear {clear_pct}%")]
+    InvalidDegradedThresholds {
+        /// Raise threshold percentage.
+        raise_pct: u8,
+        /// Clear threshold percentage.
+        clear_pct: u8,
     },
 
     /// Ingest queue capacity was configured as zero.

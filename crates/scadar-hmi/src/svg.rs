@@ -213,7 +213,9 @@ pub fn validate_svg_bindings(
 
 #[cfg(test)]
 mod tests {
-    use scadar_core::{TAG_CATALOG_SCHEMA_VERSION, TagDataType, TagDefinition, WritePolicy};
+    use scadar_core::{
+        TAG_CATALOG_SCHEMA_VERSION, TagClass, TagDataType, TagDefinition, WritePolicy,
+    };
 
     use super::*;
 
@@ -229,6 +231,7 @@ mod tests {
                     faceplate: Some("pump-standard".to_owned()),
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
                 TagDefinition {
                     id: 102,
@@ -238,6 +241,7 @@ mod tests {
                     faceplate: None,
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
+                    class: TagClass::default(),
                 },
             ],
         }

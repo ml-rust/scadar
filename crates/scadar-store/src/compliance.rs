@@ -1,3 +1,8 @@
+//! Effluent compliance reporting over historian and lab samples.
+//!
+//! Compliance statistics assume raw (uncompressed) samples: tags feeding a report must be
+//! `TagClass::Compliance` so `HistorianWriter` archives them without SDT compression.
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
