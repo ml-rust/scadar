@@ -4,6 +4,7 @@ mod control;
 mod error;
 mod ha;
 mod io;
+mod lifecycle;
 mod process;
 mod security;
 mod state;
@@ -17,4 +18,5 @@ pub use io::{
     Annunciation, ConditionChange, DriverWrite, EngineInput, OperatorAction, OperatorCommand,
     OperatorReply, Outputs, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
 };
+pub use lifecycle::{SERVER_START, SERVER_STOP};
 pub use state::{Engine, EngineOptions};

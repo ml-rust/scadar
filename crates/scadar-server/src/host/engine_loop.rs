@@ -21,6 +21,9 @@ pub type CvtSnapshot = Arc<RwLock<BTreeMap<u32, VtqSample>>>;
 /// Most driver events folded into one step; the rest wait in the bounded channel.
 const MAX_EVENTS_PER_STEP: usize = 4096;
 
+/// Reason recorded in the `server.stop` audit record.
+const STOP_REASON: &str = "host shutdown";
+
 /// Sole owner of the [`Engine`]: collects driver events for one tick, steps, and routes
 /// the outputs.
 pub(super) struct EngineWorker {
@@ -46,12 +49,15 @@ struct Loop {
 
 impl EngineWorker {
     /// Run until stopped, then run one final step over the events still queued.
+    ///
+    /// The first step seals `server.start`; the final step seals `server.stop` last and
+    /// withdraws its writes instead of dispatching them.
     pub(super) fn run(self) -> EngineSummary {
         let state = Arc::clone(&self.state);
         let _alive = super::health::AliveGuard::new(&state.engine_alive);
         let mut l = Loop {
             w: self,
-            carry: Vec::new(),
+            carry: vec![EngineInput::Startup],
             steps: 0,
         };
         let tick = l.w.tick_ms.max(1);
@@ -171,14 +177,22 @@ impl Loop {
     }
 
     /// One engine step at `now`; returns the writes left undispatched.
+    ///
+    /// Without `dispatch` this is the final step: it ends with [`EngineInput::Shutdown`].
     fn step(&mut self, now: u64, mut inputs: Vec<EngineInput>, dispatch: bool) -> usize {
         inputs.push(EngineInput::Tick);
+        if !dispatch {
+            inputs.push(EngineInput::Shutdown {
+                reason: STOP_REASON.to_owned(),
+            });
+        }
         let out = self.w.engine.step(now, inputs);
         self.steps = self.steps.saturating_add(1);
         let Outputs {
             ingest,
             cvt_deltas,
             driver_writes,
+            abandoned_writes,
             siem,
             conditions,
             faults,
@@ -190,9 +204,9 @@ impl Loop {
         self.submit(ingest);
         let abandoned = if dispatch {
             self.dispatch(driver_writes);
-            0
+            abandoned_writes.len()
         } else {
-            driver_writes.len()
+            driver_writes.len().saturating_add(abandoned_writes.len())
         };
         let state = &self.w.state;
         for event in &siem {

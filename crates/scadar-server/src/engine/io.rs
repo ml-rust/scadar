@@ -188,6 +188,20 @@ pub enum EngineInput {
     Storage(SystemCondition),
     /// Periodic housekeeping: staleness, alarm timers, SBO expiry, readback, time sync.
     Tick,
+    /// The host started this engine: seals one `server.start` record.
+    ///
+    /// Handled before every other input of its step, whatever its position, so the record
+    /// opens the run. Only the first one counts; later ones are ignored.
+    Startup,
+    /// The host is stopping: seals one `server.stop` record and refuses control from then on.
+    ///
+    /// Writes produced earlier in the same step move from `driver_writes` to
+    /// `abandoned_writes`; their request ids and those of writes still awaiting a result are
+    /// listed in the record. Send it as the last input of the final step.
+    Shutdown {
+        /// Why the host stops, such as an operator request or a failed thread.
+        reason: String,
+    },
 }
 
 /// Southbound write to dispatch after the step's `ingest` is submitted.
@@ -254,6 +268,8 @@ pub struct Outputs {
     pub cvt_deltas: Vec<VtqSample>,
     /// Authorized southbound writes.
     pub driver_writes: Vec<DriverWrite>,
+    /// Writes withdrawn by [`EngineInput::Shutdown`]; never dispatch them.
+    pub abandoned_writes: Vec<DriverWrite>,
     /// SIEM events after rate limiting.
     pub siem: Vec<SecurityEvent>,
     /// System condition changes.

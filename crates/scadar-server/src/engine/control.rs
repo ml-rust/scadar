@@ -91,6 +91,9 @@ impl Engine {
         if self.shadow {
             return Err(EngineError::ShadowMode);
         }
+        if self.stopping {
+            return Err(EngineError::Stopping);
+        }
         let tag = TagId(action.tag_id());
         let target = self.target(tag)?;
         let (control_mode, plc_quality) = self.plc_state(&target.driver_id);

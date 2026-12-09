@@ -65,6 +65,10 @@ pub enum EngineError {
     #[error("shadow mode refuses control actions")]
     ShadowMode,
 
+    /// The engine is stopping and refuses control actions.
+    #[error("engine is stopping; control actions are refused")]
+    Stopping,
+
     /// No further write request id can be issued.
     #[error("write request ids exhausted")]
     RequestIdsExhausted,

@@ -11,6 +11,11 @@ impl Engine {
         let now = i64::try_from(now_ms).unwrap_or(i64::MAX).max(self.last_now);
         self.last_now = now;
         let mut out = Outputs::default();
+        if inputs.iter().any(|i| matches!(i, EngineInput::Startup))
+            && let Err(e) = self.on_startup(now, &mut out)
+        {
+            out.faults.push(e);
+        }
         self.ha_step(now, &mut out);
         for input in inputs {
             if let Err(e) = self.dispatch(now, input, &mut out) {
@@ -62,6 +67,9 @@ impl Engine {
                 self.on_tick(now, out);
                 Ok(())
             }
+            // Sealed at the start of the step, before HA and every other input.
+            EngineInput::Startup => Ok(()),
+            EngineInput::Shutdown { reason } => self.on_shutdown(now, &reason, out),
         }
     }
 

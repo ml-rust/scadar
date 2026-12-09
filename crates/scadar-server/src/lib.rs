@@ -29,7 +29,7 @@ pub use driver::{
 pub use engine::{
     Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine, EngineError,
     EngineInput, EngineOptions, OperatorAction, OperatorCommand, OperatorReply, Outputs,
-    SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
+    SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP,
 };
 pub use host::{
     CommState, CvtSnapshot, DriverHealth, EngineSummary, HealthProbe, HealthReport, Host,

@@ -5,6 +5,7 @@ use super::support::{
     DRIVER, FLOW, LEVEL, TempDir, TestResult, loaded, options, rows, sim_host, stored_chain,
     wait_for,
 };
+use crate::engine::{SERVER_START, SERVER_STOP};
 use crate::host::{CommState, Host};
 
 #[test]
@@ -29,6 +30,14 @@ fn readings_reach_cvt_and_storage_and_shutdown_drains() -> TestResult {
     assert_eq!(storage.undelivered_spill, 0);
     let chain = stored_chain(&dir.db())?;
     assert_eq!(u64::try_from(chain.len())?, engine.audit_next_sequence);
+    assert_eq!(
+        chain.first().map(|r| r.event_type.as_str()),
+        Some(SERVER_START)
+    );
+    assert_eq!(
+        chain.last().map(|r| r.event_type.as_str()),
+        Some(SERVER_STOP)
+    );
     assert!(!rows(&dir.db(), FLOW)?.is_empty());
     assert!(!rows(&dir.db(), LEVEL)?.is_empty());
     Ok(())
@@ -39,8 +48,9 @@ fn comm_loss_is_audited_in_one_chain() -> TestResult {
     let dir = TempDir::new("comm")?;
     let loaded = loaded(&dir, 64)?;
     let host = sim_host(&dir, &loaded, &Arc::new(AtomicBool::new(false)))?;
+    // server.start, comm.lost, comm.restored.
     wait_for(&host, "comm lost and restored", |h| {
-        h.audit_next_sequence >= 2
+        h.audit_next_sequence >= 3
             && h.storage.queue_critical == 0
             && h.drivers.iter().all(|d| d.comm == CommState::Up)
     })?;

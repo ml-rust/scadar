@@ -79,6 +79,8 @@ pub struct Engine {
     pub(super) shadow: bool,
     pub(super) standalone: bool,
     pub(super) last_now: i64,
+    pub(super) started: bool,
+    pub(super) stopping: bool,
     pub(super) audit: Auditor,
     pub(super) cvt: Cvt,
     pub(super) names: BTreeMap<TagId, String>,
@@ -194,6 +196,8 @@ impl Engine {
             shadow: cfg.mode == RunMode::Shadow,
             standalone: cfg.ha.mode == HaMode::Standalone,
             last_now: 0,
+            started: false,
+            stopping: false,
             audit: Auditor::new(audit)?,
             cvt: Cvt::new(),
             names: catalog
