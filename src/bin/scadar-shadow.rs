@@ -17,7 +17,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fieldr_modbus::{FunctionCode, MBAP_HEADER_LEN, ModbusPdu, ModbusTcpFrame};
 use scadar_core::{
     Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TAG_CATALOG_SCHEMA_VERSION,
-    TagCatalogConfig, TagDataType, TagDefinition, TagId, TagValue, VtqSample, format_rfc5424,
+    TagCatalogConfig, TagDataType, TagDefinition, TagId, TagValue, VtqSample, WritePolicy,
+    format_rfc5424,
 };
 use scadar_hmi::{
     BinaryDelta, MimicPipe, MimicPlacement, compose_isa101_mimic, encode_batch,
@@ -482,6 +483,7 @@ fn build_tag_catalog() -> TagCatalogConfig {
             unit: Some(spec.unit.to_owned()),
             faceplate: faceplate_for_tag(spec.name).map(str::to_owned),
             max_age_ms: None,
+            write_policy: WritePolicy::default(),
         })
         .collect();
     TagCatalogConfig {

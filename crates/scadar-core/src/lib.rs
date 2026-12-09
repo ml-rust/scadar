@@ -1,7 +1,8 @@
 //! Deterministic SCADA runtime core: VTQ Current Value Table, versioned tag catalog,
 //! ISA-18.2 alarm state machine, two-tier bounded ingest policy, Select-Before-Operate control
-//! gate, PLC heartbeat watchdog, shift handover logbook, IEC 62443-4-2 RBAC authentication,
-//! and lease-fenced Active-Standby HA state machine.
+//! gate, per-tag write policy and control write authorizer, equipment run-hour totalizer, PLC
+//! heartbeat watchdog, shift handover logbook, IEC 62443-4-2 RBAC authentication, and
+//! lease-fenced Active-Standby HA state machine.
 
 mod alarm;
 mod auth;
@@ -11,10 +12,13 @@ mod ha;
 mod handover;
 mod ingest;
 mod quality;
+mod runtime;
 mod sbo;
 mod siem;
 mod vtq;
 mod watchdog;
+mod write_gate;
+mod write_policy;
 
 pub use alarm::{
     AlarmEvent, AlarmMachine, AlarmManager, AlarmOutcome, AlarmPolicy, AlarmPriority, AlarmState,
@@ -44,9 +48,13 @@ pub use handover::{
 };
 pub use ingest::{IngestAction, IngestStats, IngestTier, TwoTierIngestPolicy};
 pub use quality::Quality;
+pub use runtime::{
+    RUNTIME_STATE_SCHEMA_VERSION, RuntimeDelta, RuntimeSnapshot, RuntimeState, RuntimeTotalizer,
+    RuntimeUpdate,
+};
 pub use sbo::{
-    DEFAULT_SBO_TTL_MS, SboAction, SboAuditPayload, SboConfig, SboGate, SboOperateReceipt,
-    SboReservation,
+    DEFAULT_SBO_TTL_MS, MAX_SBO_TTL_MS, SboAction, SboAuditPayload, SboConfig, SboGate,
+    SboOperateReceipt, SboReservation, SboSelect,
 };
 pub use siem::{
     SYSLOG_FACILITY_AUTHPRIV, SecurityEvent, SecurityEventKind, SecuritySeverity, format_cef,
@@ -57,3 +65,5 @@ pub use watchdog::{
     ControlMode, DEFAULT_WATCHDOG_TIMEOUT_MS, PlcHealth, PlcWatchdog, WatchdogConfig,
     WatchdogReason, WatchdogTransition,
 };
+pub use write_gate::{HaView, WriteAuthorizer, WriteContext, WriteGrant};
+pub use write_policy::WritePolicy;

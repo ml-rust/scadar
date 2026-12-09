@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::vtq::TagId;
+use crate::write_policy::WritePolicy;
 
 /// Supported `schema_version` for [`TagCatalogConfig`].
 pub const TAG_CATALOG_SCHEMA_VERSION: u32 = 1;
@@ -38,6 +39,9 @@ pub struct TagDefinition {
     /// Optional maximum sample age in milliseconds before the value is marked stale.
     #[serde(default)]
     pub max_age_ms: Option<i64>,
+    /// Control write policy; defaults to [`WritePolicy::Sbo`].
+    #[serde(default)]
+    pub write_policy: WritePolicy,
 }
 
 /// Versioned tag catalog configuration loadable from YAML or JSON.
@@ -178,6 +182,33 @@ tags:
             TagCatalogConfig::from_json_str(bad),
             Err(CoreError::InvalidMaxAge { tag_id: 1, .. })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn write_policy_defaults_to_sbo_and_parses_snake_case() -> CoreResult<()> {
+        let yaml = r#"
+schema_version: 1
+tags:
+  - id: 1
+    name: PUMP_01.RUN
+    data_type: bool
+    write_policy: single
+  - id: 2
+    name: VALVE_01.OPEN
+    data_type: bool
+    write_policy: sbo_four_eyes
+  - id: 3
+    name: DOSE_01.SP
+    data_type: float
+"#;
+        let cfg = TagCatalogConfig::from_yaml_str(yaml)?;
+        let policy = |id| cfg.find_by_id(id).map(|t| t.write_policy);
+        assert_eq!(policy(1), Some(WritePolicy::Single));
+        assert_eq!(policy(2), Some(WritePolicy::SboFourEyes));
+        assert_eq!(policy(3), Some(WritePolicy::Sbo));
+        let back = TagCatalogConfig::from_yaml_str(&cfg.to_yaml_string()?)?;
+        assert_eq!(back, cfg);
         Ok(())
     }
 

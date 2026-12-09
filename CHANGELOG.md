@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `release`: attach an offline vendored source archive, its lockfile, and SHA256SUMS to each GitHub Release, built and tested offline first. Build it with `cargo build --offline --locked --release`.
 - `scadar-hmi`: add deterministic delta fan-out (`DeltaFanout`) with per-tick change detection, one shared encoded frame per distinct viewport, and lossless merge for slow clients. Call `tick` every 250 to 500 ms and `take` per client.
+- `scadar-core`: add per-tag `WritePolicy` (`single`, `sbo`, `sbo_four_eyes`) as `write_policy` in the tag catalog, default `sbo`. Set `sbo_four_eyes` on tags that need a second approver.
+- `scadar-core`: add `WriteAuthorizer` that gates control writes on remote mode, PLC quality, HA leadership, fencing term, RBAC, and write policy (`WriteContext`, `HaView`, `WriteGrant`). Route every PLC write through `WriteAuthorizer::authorize` and stamp `WriteGrant::fencing_term`.
+- `scadar-core`: add `SboGate::select_with_policy` (`SboSelect`), `SboAction::DirectWrite` audit events, and `FencingGuard::check_write`. Use `select_with_policy` to apply per-tag four-eyes.
+- `scadar-core`: add `RuntimeTotalizer` run-hour and start counter with quality-gated hold, persistable `RuntimeState`, and `RuntimeSnapshot::delta_since`. Call `resume` after restoring state so downtime is excluded.
 - `scadar-core`: add `AlarmManager` with shelve and out-of-service banner (`BypassBanner`), flood detection (`FloodDetector`, `FloodReport`), visible designed and flood-only suppression (`SuppressionGroup`, `FloodSuppression`), and quality alarms (`QualityAlarmKind`). Call `AlarmManager::tick` regularly to expire bypasses and release suppressed alarms.
 - `scadar-core`: add `AlarmPriority`, `OosKind`, `AlarmPolicy` duration limits, and `Cvt::mark_stale` with optional per-tag `max_age_ms` in the tag catalog. Set `max_age_ms` on tags that must go stale.
 - `scadar-hmi`, `scadar`: add ISA-101 SVG mimic composer (`compose_isa101_mimic`), `symblr` sprite sheet builder (`build_sprite_sheet`), live P&ID mimic rendering, and `POST /api/lab` endpoint in `scadar-shadow`.
@@ -23,6 +27,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `scadar-core`: SBO TTL is capped at `MAX_SBO_TTL_MS` (5000 ms) and `CoreError::InvalidSboTtl` gains `max_ms`. Keep `SboConfig::ttl_ms` in `1..=5000`.
+- `scadar-core`: `TagDefinition` gains `write_policy`. Add `write_policy: WritePolicy::default()` to struct literals.
 - `scadar-core`: shelve and out-of-service now require a bounded duration. Use `AlarmMachine::shelve` and `AlarmMachine::remove_from_service`; `apply(AlarmEvent::Shelve)` and `apply(AlarmEvent::RemoveFromService)` return `CoreError::DurationRequired`.
 - `scadar-core`: `AlarmMachine::apply` rejects timestamps older than the last transition with `CoreError::NonMonotonicTimestamp`. Pass monotonic times.
 - `scadar-core`: `Quality::Bad` renamed `Quality::BadCommFailure`, JSON alias `"Bad"` kept. Update Rust callers.

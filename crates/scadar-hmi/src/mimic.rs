@@ -257,7 +257,9 @@ pub fn compose_isa101_mimic(
 
 #[cfg(test)]
 mod tests {
-    use scadar_core::{TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition};
+    use scadar_core::{
+        TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition, WritePolicy,
+    };
 
     use super::*;
     use crate::svg::validate_svg_bindings;
@@ -273,6 +275,7 @@ mod tests {
                     unit: Some("m3/h".to_owned()),
                     faceplate: Some("pump-standard".to_owned()),
                     max_age_ms: None,
+                    write_policy: WritePolicy::default(),
                 },
                 TagDefinition {
                     id: 2,
@@ -281,6 +284,7 @@ mod tests {
                     unit: Some("m".to_owned()),
                     faceplate: None,
                     max_age_ms: None,
+                    write_policy: WritePolicy::default(),
                 },
             ],
         }

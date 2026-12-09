@@ -3,6 +3,14 @@ use thiserror::Error;
 /// Result alias for `scadar-core` operations.
 pub type CoreResult<T> = Result<T, CoreError>;
 
+/// Reject blank `value` with [`CoreError::EmptyField`] naming `field`.
+pub(crate) fn require_non_empty(value: &str, field: &'static str) -> CoreResult<()> {
+    if value.trim().is_empty() {
+        return Err(CoreError::EmptyField { field });
+    }
+    Ok(())
+}
+
 /// Typed errors returned by `scadar-core`.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum CoreError {
@@ -78,11 +86,13 @@ pub enum CoreError {
     #[error("serialization error: {0}")]
     Serialization(String),
 
-    /// SBO time-to-live must be greater than zero milliseconds.
-    #[error("invalid SBO TTL {ttl_ms} ms; must be greater than zero")]
+    /// SBO time-to-live is not positive or exceeds the hard cap.
+    #[error("invalid SBO TTL {ttl_ms} ms; allowed range is 1..={max_ms} ms")]
     InvalidSboTtl {
         /// Configured TTL in milliseconds.
         ttl_ms: i64,
+        /// Maximum allowed TTL in milliseconds.
+        max_ms: i64,
     },
 
     /// An active non-expired SBO reservation already holds the target tag.
@@ -431,5 +441,63 @@ pub enum CoreError {
         tag_id: u32,
         /// Rejected limit.
         max_age_ms: i64,
+    },
+
+    /// Control write rejected because the PLC is not in remote mode with usable quality.
+    #[error("control write not permitted in mode {mode} with PLC quality {quality}")]
+    WriteNotPermittedInMode {
+        /// Current control mode.
+        mode: &'static str,
+        /// Current PLC quality.
+        quality: &'static str,
+    },
+
+    /// Control write rejected because this node is not the unfenced Active leader.
+    #[error("control write rejected: node is not the active HA leader")]
+    NotActiveLeader,
+
+    /// Tag write policy does not use Select-Before-Operate.
+    #[error("tag {tag_id} write policy '{policy}' does not use select-before-operate")]
+    WritePolicyMismatch {
+        /// Target tag identifier.
+        tag_id: u32,
+        /// Effective write policy.
+        policy: &'static str,
+    },
+
+    /// Write value differs from the value bound to the SBO reservation.
+    #[error("write value for tag {tag_id} differs from the selected SBO value")]
+    SboValueMismatch {
+        /// Target tag identifier.
+        tag_id: u32,
+    },
+
+    /// Runtime state declared an unsupported `schema_version`.
+    #[error("unsupported runtime state schema_version {found}; expected {expected}")]
+    UnsupportedRuntimeSchemaVersion {
+        /// Supported schema version.
+        expected: u32,
+        /// Observed schema version.
+        found: u32,
+    },
+
+    /// Runtime snapshots belong to different tags.
+    #[error("runtime snapshot tag mismatch: expected {expected}, found {found}")]
+    RuntimeTagMismatch {
+        /// Tag of the earlier snapshot.
+        expected: u32,
+        /// Tag of the later snapshot.
+        found: u32,
+    },
+
+    /// A monotonic counter went down between two snapshots.
+    #[error("counter {counter} regressed from {earlier} to {later}")]
+    CounterRegression {
+        /// Counter name.
+        counter: &'static str,
+        /// Value in the earlier snapshot.
+        earlier: u64,
+        /// Value in the later snapshot.
+        later: u64,
     },
 }

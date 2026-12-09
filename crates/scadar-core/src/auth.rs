@@ -4,7 +4,7 @@ use std::hint::black_box;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, require_non_empty};
 use crate::siem::{SecurityEvent, SecurityEventKind, SecuritySeverity};
 
 /// Default PBKDF2-HMAC-SHA256 iteration count (`100_000` rounds).
@@ -979,13 +979,6 @@ fn hmac_sha256_key_states(key: &[u8]) -> (Sha256, Sha256) {
 fn dummy_pbkdf2_check(secret: &[u8], salt: &[u8], iterations: u32) -> CoreResult<()> {
     let dummy = derive_pbkdf2_hmac_sha256(secret, salt, iterations)?;
     let _ = black_box(constant_time_eq(&dummy, &DUMMY_AUTH_DIGEST));
-    Ok(())
-}
-
-fn require_non_empty(value: &str, field: &'static str) -> CoreResult<()> {
-    if value.trim().is_empty() {
-        return Err(CoreError::EmptyField { field });
-    }
     Ok(())
 }
 

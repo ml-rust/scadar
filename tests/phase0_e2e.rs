@@ -307,7 +307,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     #[cfg(feature = "hmi")]
     {
         use scadar_core::{
-            TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition,
+            TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition, WritePolicy,
         };
         use scadar_hmi::{
             BINARY_DELTA_LEN, BinaryDelta, MimicPipe, MimicPlacement, build_sprite_sheet,
@@ -334,6 +334,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     unit: Some("m3/h".to_owned()),
                     faceplate: Some("instrument-analog".to_owned()),
                     max_age_ms: None,
+                    write_policy: WritePolicy::default(),
                 },
                 TagDefinition {
                     id: 2,
@@ -342,6 +343,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     unit: Some("mg/L".to_owned()),
                     faceplate: Some("aeration-basin".to_owned()),
                     max_age_ms: None,
+                    write_policy: WritePolicy::default(),
                 },
                 TagDefinition {
                     id: 3,
@@ -350,6 +352,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     unit: Some("mg/L".to_owned()),
                     faceplate: Some("clarifier-tss".to_owned()),
                     max_age_ms: None,
+                    write_policy: WritePolicy::default(),
                 },
                 TagDefinition {
                     id: 4,
@@ -358,6 +361,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
                     unit: Some("pH".to_owned()),
                     faceplate: Some("effluent-valve".to_owned()),
                     max_age_ms: None,
+                    write_policy: WritePolicy::default(),
                 },
             ],
         };

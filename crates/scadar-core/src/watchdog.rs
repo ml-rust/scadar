@@ -174,7 +174,7 @@ impl WatchdogTransition {
         .with_detail("reason", self.reason.as_str())
         .with_detail("from_mode", self.from_mode.as_str())
         .with_detail("to_mode", self.to_mode.as_str())
-        .with_detail("quality", quality_str(self.to_quality))
+        .with_detail("quality", self.to_quality.as_str())
     }
 }
 
@@ -332,7 +332,7 @@ impl PlcWatchdog {
         if self.quality != Quality::Good {
             return Err(CoreError::WatchdogNotHealthy {
                 target_mode: target_mode.as_str(),
-                quality: quality_str(self.quality),
+                quality: self.quality.as_str(),
             });
         }
 
@@ -365,18 +365,6 @@ impl PlcWatchdog {
             });
         }
         Ok(())
-    }
-}
-
-const fn quality_str(quality: Quality) -> &'static str {
-    match quality {
-        Quality::Good => "Good",
-        Quality::Uncertain => "Uncertain",
-        Quality::BadCommFailure => "BadCommFailure",
-        Quality::Substituted => "Substituted",
-        Quality::ConfigError => "ConfigError",
-        Quality::BadSensorFailure => "BadSensorFailure",
-        Quality::Stale => "Stale",
     }
 }
 

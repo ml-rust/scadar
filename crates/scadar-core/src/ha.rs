@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{AuthSession, Permission};
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, require_non_empty};
 
 /// Default Active leader lease duration in milliseconds (`10_000` ms).
 pub const DEFAULT_LEASE_DURATION_MS: i64 = 10_000;
@@ -722,22 +722,23 @@ impl FencingGuard {
     /// Validate a write tagged with `token_term`, rejecting terms `< highest_seen_term`
     /// with [`CoreError::StaleFencingToken`] and advancing `highest_seen_term` on valid writes.
     pub fn validate_write(&mut self, token_term: u64) -> CoreResult<()> {
+        self.check_write(token_term)?;
+        self.highest_seen_term = token_term;
+        Ok(())
+    }
+
+    /// Check a write tagged with `token_term` without advancing `highest_seen_term`.
+    ///
+    /// Same rule as [`FencingGuard::validate_write`].
+    pub fn check_write(&self, token_term: u64) -> CoreResult<()> {
         if token_term < self.highest_seen_term {
             return Err(CoreError::StaleFencingToken {
                 token_term,
                 highest_seen_term: self.highest_seen_term,
             });
         }
-        self.highest_seen_term = token_term;
         Ok(())
     }
-}
-
-fn require_non_empty(value: &str, field: &'static str) -> CoreResult<()> {
-    if value.trim().is_empty() {
-        return Err(CoreError::EmptyField { field });
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1031,6 +1032,17 @@ mod tests {
     fn fencing_guard_rejects_stale_tokens_and_advances_monotonically() -> CoreResult<()> {
         let mut guard = FencingGuard::new();
         assert_eq!(guard.highest_seen_term(), 0);
+        guard.observe_term(3);
+        assert!(matches!(
+            guard.check_write(2),
+            Err(CoreError::StaleFencingToken {
+                token_term: 2,
+                highest_seen_term: 3
+            })
+        ));
+        guard.check_write(4)?;
+        assert_eq!(guard.highest_seen_term(), 3);
+        let mut guard = FencingGuard::new();
 
         guard.validate_write(1)?;
         assert_eq!(guard.highest_seen_term(), 1);

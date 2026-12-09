@@ -61,6 +61,20 @@ impl Quality {
     pub const fn allows_process_evaluation(self) -> bool {
         matches!(self, Self::Good | Self::Uncertain | Self::Substituted)
     }
+
+    /// Return the static variant label for diagnostics and errors.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Good => "Good",
+            Self::Uncertain => "Uncertain",
+            Self::BadCommFailure => "BadCommFailure",
+            Self::Substituted => "Substituted",
+            Self::ConfigError => "ConfigError",
+            Self::BadSensorFailure => "BadSensorFailure",
+            Self::Stale => "Stale",
+        }
+    }
 }
 
 #[cfg(test)]
