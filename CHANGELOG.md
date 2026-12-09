@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `drivers`: OPC UA servers can feed tags through a subscription, with signed and encrypted sessions, user name login, automatic reconnect, and control writes to nodes marked writable. Build with `--features opcua` and describe the server as a `kind: opcua` driver, as shown in the operations guide.
 
+### Fixed
+
+- `server`: web API error replies, such as a timed-out request, are no longer lost when the client is still sending; macOS clients saw a connection reset instead. No action needed.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

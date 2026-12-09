@@ -1,9 +1,9 @@
-use std::io::{BufReader, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::io::{BufReader, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::deadline::DeadlineStream;
 use super::error::ApiError;
@@ -230,12 +230,12 @@ fn serve_connection(stream: TcpStream, peer: SocketAddr, shared: &Shared) {
     let mut req = match read_request(&mut reader, limits) {
         Ok(req) => req,
         Err(ApiError::Io(_)) if reader.get_ref().expired() => {
-            let _sent = Response::error(&ApiError::RequestTimeout).write_to(&mut out);
+            reply_and_close(&mut out, &Response::error(&ApiError::RequestTimeout));
             return;
         }
         Err(ApiError::Io(_)) => return,
         Err(err) => {
-            let _sent = Response::error(&err).write_to(&mut out);
+            reply_and_close(&mut out, &Response::error(&err));
             return;
         }
     };
@@ -256,12 +256,37 @@ fn serve_connection(stream: TcpStream, peer: SocketAddr, shared: &Shared) {
                     ws::serve(reader, out, backend, &feed, ping, &shared.stop);
                 }
             }
-            Err(err) => {
-                let _sent = Response::error(&err).write_to(&mut out);
-            }
+            Err(err) => reply_and_close(&mut out, &Response::error(&err)),
         }
         return;
     }
     let resp = routes::handle(backend, &mut req, &peer.ip().to_string());
-    let _sent = resp.write_to(&mut out);
+    reply_and_close(&mut out, &resp);
+}
+
+/// Longest time spent reading off a client's unsent bytes after the reply.
+const LINGER: Duration = Duration::from_millis(250);
+/// Most bytes read off after the reply before the socket is dropped anyway.
+const LINGER_BYTES: usize = 64 * 1024;
+
+/// Send the reply, then close gracefully: half-close the write side and read
+/// off what the client is still sending, so unread input does not make the
+/// kernel reset the connection and discard the reply (seen on macOS).
+fn reply_and_close(out: &mut TcpStream, resp: &Response) {
+    if resp.write_to(out).is_err() || out.shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    let end = Instant::now() + LINGER;
+    let mut buf = [0_u8; 4096];
+    let mut drained = 0_usize;
+    while drained < LINGER_BYTES {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() || out.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        match out.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => drained = drained.saturating_add(n),
+        }
+    }
 }
