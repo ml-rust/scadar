@@ -16,6 +16,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-store`: add `IngestQueue` and `Batch`, the spill-durable producer side of ingest that performs no storage I/O. Share it as `Arc<Mutex<IngestQueue<_>>>` and hold the lock only for one call.
 - `scadar-store`: add `IngestSink` and `DeliveryReport` that write a claimed `Batch` into historian and audit stores and report the settled prefix. Run `deliver` on a storage thread, then `ack_batch` the settled prefix and `requeue_batch` the rest.
 - `scadar-store`: add `recover_audit_head` that returns the audit chain head across stored and spilled records. Call it at startup before appending audit records.
+- `scadar-core`: add `Serialize` and `Deserialize` to `AggregatorConfig` and `TimeSyncConfig`; missing fields take defaults and unknown fields are refused. Load them from YAML or JSON directly.
+- `scadar-core`: add `BurstConfig` and `FailureBurstDetector::from_config`. Build the detector from a configured `BurstConfig`.
+- `scadar-core`: `AuthConfig` fields take defaults when absent, so a partial config parses. Set only the fields you change.
 
 ## [0.4.0] - 2026-12-09
 

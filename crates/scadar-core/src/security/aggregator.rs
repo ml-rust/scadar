@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{CoreError, CoreResult};
 use crate::siem::SecurityEvent;
 
 /// Rate-limit settings for [`SecurityAggregator`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct AggregatorConfig {
     /// Length of one aggregation window in milliseconds; must be positive.
     pub window_ms: i64,

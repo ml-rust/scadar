@@ -33,19 +33,14 @@ pub const DEFAULT_REMOTE_MAX_BACKOFF_MS: i64 = 300_000;
 /// Canonical WORM event category emitted when break-glass override activates.
 pub const BREAK_GLASS_EVENT_TYPE: &str = "auth.break_glass_activate";
 
-const fn default_pbkdf2_iterations() -> u32 {
-    DEFAULT_PBKDF2_ITERATIONS
-}
-
 /// Configuration governing password hashing, session timeouts, and remote backoff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AuthConfig {
     /// Password hashing policy for new and rehashed credentials.
-    #[serde(default = "PasswordHasherPolicy::argon2id_default")]
     pub hasher: PasswordHasherPolicy,
     /// Legacy PBKDF2 iteration setting; at least [`MIN_PBKDF2_ITERATIONS`]. New hashes use
     /// `hasher`; legacy records verify with their own stored iteration count.
-    #[serde(default = "default_pbkdf2_iterations")]
     pub pbkdf2_iterations: u32,
     /// Inactivity window in milliseconds before non-read-only sessions downgrade to `Viewer`.
     pub idle_timeout_ms: i64,

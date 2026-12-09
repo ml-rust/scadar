@@ -65,8 +65,8 @@ pub use sbo::{
     SboOperateReceipt, SboReservation, SboSelect,
 };
 pub use security::{
-    AggregateOutcome, AggregatorConfig, CertEntry, CertExpiryEvent, CertTier, CertWatcher,
-    ClockStepEvent, FailureBurstDetector, SCADA_TIME_DEGRADED, SCADA_TIME_UNSYNCED,
+    AggregateOutcome, AggregatorConfig, BurstConfig, CertEntry, CertExpiryEvent, CertTier,
+    CertWatcher, ClockStepEvent, FailureBurstDetector, SCADA_TIME_DEGRADED, SCADA_TIME_UNSYNCED,
     SecurityAggregator, SourceState, TimeSample, TimeSyncConfig, TimeSyncMonitor, TimeSyncState,
     TimeSyncTransition, TimeSyncUpdate,
 };

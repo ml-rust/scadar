@@ -4,6 +4,7 @@ use crate::siem::{SecurityEvent, SecurityEventKind, SecuritySeverity};
 mod aggregator;
 mod burst;
 mod certwatch;
+mod config;
 mod timesync;
 
 fn some<T>(value: Option<T>) -> CoreResult<T> {

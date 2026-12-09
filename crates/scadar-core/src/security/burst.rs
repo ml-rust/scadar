@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{CoreError, CoreResult};
 use crate::siem::{SecurityEvent, SecurityEventKind, SecuritySeverity};
 
@@ -10,6 +12,28 @@ struct ActorState {
     times: VecDeque<i64>,
     warned: bool,
     escalated: bool,
+}
+
+/// Thresholds for [`FailureBurstDetector`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BurstConfig {
+    /// Failures within the window that raise a warning; must be positive.
+    pub threshold: u32,
+    /// Window length in milliseconds; must be positive.
+    pub window_ms: i64,
+    /// Failures within the window that escalate to an error; must exceed `threshold`.
+    pub escalate_at: u32,
+}
+
+impl Default for BurstConfig {
+    fn default() -> Self {
+        Self {
+            threshold: 5,
+            window_ms: 60_000,
+            escalate_at: 20,
+        }
+    }
 }
 
 /// Sliding-window detector for repeated failures by one actor.
@@ -62,6 +86,11 @@ impl FailureBurstDetector {
             escalate_at,
             ..Self::default()
         })
+    }
+
+    /// Create a detector from a [`BurstConfig`]; same checks as [`Self::new`].
+    pub fn from_config(config: &BurstConfig) -> CoreResult<Self> {
+        Self::new(config.threshold, config.window_ms, config.escalate_at)
     }
 
     /// Set the host and application names stamped on emitted events.

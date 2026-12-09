@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::alarm::AlarmPriority;
 use crate::error::{CoreError, CoreResult};
 use crate::ingest::SystemCondition;
@@ -50,7 +52,8 @@ pub struct TimeSample {
 }
 
 /// Thresholds for [`TimeSyncMonitor`]; all durations in nanoseconds unless noted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct TimeSyncConfig {
     /// Absolute offset at or above which the clock is Degraded.
     pub degrade_ns: i64,
