@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-09
+
 ### Fixed
 
 - `storage`: during a database outage, a slow disk no longer slows the control loop or delays shutdown, and the spill file drains as soon as the database is back. Records still reach the disk before each step's control writes go out. No action needed. Rust users: `CriticalSpill` gains `append_batch` and `take_flush`, both with defaults.
@@ -116,7 +118,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/ml-rust/scadar/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ml-rust/scadar/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ml-rust/scadar/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ml-rust/scadar/compare/v0.3.0...v0.4.0
