@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use scadar_core::{Quality, TagId};
-use scadar_worm::WormRecord;
+use scadar_worm::{SigAlg, WormRecord};
 
 use crate::error::{StoreError, StoreResult};
 use crate::traits::{
@@ -20,12 +20,15 @@ CREATE TABLE IF NOT EXISTS historian_samples (
 
 CREATE TABLE IF NOT EXISTS worm_audit (
     sequence     INTEGER PRIMARY KEY,
+    epoch        INTEGER NOT NULL,
     timestamp_ms INTEGER NOT NULL,
     signer_kid   TEXT    NOT NULL,
     event_type   TEXT    NOT NULL,
     payload      TEXT    NOT NULL,
     prev_hash    TEXT    NOT NULL,
-    record_hash  TEXT    NOT NULL
+    record_hash  TEXT    NOT NULL,
+    sig_alg      TEXT    NOT NULL,
+    signature    TEXT    NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS lab_samples (
@@ -41,6 +44,69 @@ CREATE TABLE IF NOT EXISTS lab_samples (
 ) WITHOUT ROWID;
 ";
 
+/// Database schema version stored in `PRAGMA user_version`.
+const SCHEMA_VERSION: i64 = 2;
+
+const AUDIT_COLUMNS: &str = "sequence, epoch, timestamp_ms, signer_kid, event_type, payload, \
+     prev_hash, record_hash, sig_alg, signature";
+
+/// Create the schema on an empty database, or check the version of an existing one.
+///
+/// Databases from an older schema are refused rather than migrated, because audit records
+/// would have to be re-hashed and re-signed.
+fn init_schema(conn: &Connection) -> StoreResult<()> {
+    let found: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if found == SCHEMA_VERSION {
+        conn.execute_batch(SCHEMA_SQL)?;
+        return Ok(());
+    }
+    let existing_tables: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'",
+        [],
+        |row| row.get(0),
+    )?;
+    if found == 0 && existing_tables == 0 {
+        conn.execute_batch(SCHEMA_SQL)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        return Ok(());
+    }
+    Err(StoreError::UnsupportedSchemaVersion {
+        found,
+        expected: SCHEMA_VERSION,
+    })
+}
+
+fn sig_alg_from_sql(raw: &str) -> rusqlite::Result<SigAlg> {
+    serde_json::from_value(serde_json::Value::String(raw.to_owned())).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+fn u64_column(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<u64> {
+    let raw: i64 = row.get(idx)?;
+    u64::try_from(raw).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Integer, Box::new(e))
+    })
+}
+
+fn audit_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WormRecord> {
+    let sequence = u64_column(row, 0)?;
+    let epoch = u64_column(row, 1)?;
+    let sig_alg: String = row.get(8)?;
+    Ok(WormRecord {
+        sequence,
+        epoch,
+        timestamp_ms: row.get(2)?,
+        signer_kid: row.get(3)?,
+        event_type: row.get(4)?,
+        payload: row.get(5)?,
+        prev_hash: row.get(6)?,
+        record_hash: row.get(7)?,
+        sig_alg: sig_alg_from_sql(&sig_alg)?,
+        signature: row.get(9)?,
+    })
+}
+
 /// Permanent Tier-1 embedded SQLite store implementing [`HistorianStore`] and [`AuditStore`].
 #[derive(Debug)]
 pub struct SqliteStore {
@@ -53,14 +119,14 @@ impl SqliteStore {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
-        conn.execute_batch(SCHEMA_SQL)?;
+        init_schema(&conn)?;
         Ok(Self { conn })
     }
 
     /// Open an isolated in-memory SQLite store (useful for testing and ephemeral edge nodes).
     pub fn open_in_memory() -> StoreResult<Self> {
         let conn = Connection::open_in_memory()?;
-        conn.execute_batch(SCHEMA_SQL)?;
+        init_schema(&conn)?;
         Ok(Self { conn })
     }
 
@@ -227,42 +293,37 @@ impl HistorianStore for SqliteStore {
 
 impl AuditStore for SqliteStore {
     fn append_audit(&mut self, record: &WormRecord) -> StoreResult<()> {
+        let sequence = i64::try_from(record.sequence)
+            .map_err(|e| StoreError::Serialization(format!("audit sequence out of range: {e}")))?;
+        let epoch = i64::try_from(record.epoch)
+            .map_err(|e| StoreError::Serialization(format!("audit epoch out of range: {e}")))?;
         self.conn.execute(
-            "INSERT INTO worm_audit
-             (sequence, timestamp_ms, signer_kid, event_type, payload, prev_hash, record_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            &format!(
+                "INSERT INTO worm_audit ({AUDIT_COLUMNS})
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
+            ),
             params![
-                record.sequence as i64,
+                sequence,
+                epoch,
                 record.timestamp_ms,
                 record.signer_kid,
                 record.event_type,
                 record.payload,
                 record.prev_hash,
                 record.record_hash,
+                record.sig_alg.as_str(),
+                record.signature,
             ],
         )?;
         Ok(())
     }
 
     fn load_all_audit(&self) -> StoreResult<Vec<WormRecord>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT sequence, timestamp_ms, signer_kid, event_type, payload, prev_hash, record_hash
-             FROM worm_audit
-             ORDER BY sequence ASC",
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {AUDIT_COLUMNS} FROM worm_audit ORDER BY sequence ASC"
+        ))?;
 
-        let rows = stmt.query_map([], |row| {
-            let seq: i64 = row.get(0)?;
-            Ok(WormRecord {
-                sequence: seq as u64,
-                timestamp_ms: row.get(1)?,
-                signer_kid: row.get(2)?,
-                event_type: row.get(3)?,
-                payload: row.get(4)?,
-                prev_hash: row.get(5)?,
-                record_hash: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map([], audit_from_row)?;
 
         let mut records = Vec::new();
         for row in rows {
@@ -272,34 +333,18 @@ impl AuditStore for SqliteStore {
     }
 
     fn latest_audit(&self) -> StoreResult<Option<WormRecord>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT sequence, timestamp_ms, signer_kid, event_type, payload, prev_hash, record_hash
-             FROM worm_audit
-             ORDER BY sequence DESC
-             LIMIT 1",
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {AUDIT_COLUMNS} FROM worm_audit ORDER BY sequence DESC LIMIT 1"
+        ))?;
 
-        let rec = stmt
-            .query_row([], |row| {
-                let seq: i64 = row.get(0)?;
-                Ok(WormRecord {
-                    sequence: seq as u64,
-                    timestamp_ms: row.get(1)?,
-                    signer_kid: row.get(2)?,
-                    event_type: row.get(3)?,
-                    payload: row.get(4)?,
-                    prev_hash: row.get(5)?,
-                    record_hash: row.get(6)?,
-                })
-            })
-            .optional()?;
+        let rec = stmt.query_row([], audit_from_row).optional()?;
         Ok(rec)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use scadar_worm::HashChain;
+    use scadar_worm::{Ed25519SoftwareSigner, HashChain};
 
     use super::*;
 
@@ -331,17 +376,53 @@ mod tests {
         })?;
         assert_eq!(rows, samples);
 
-        let mut chain = HashChain::new();
-        chain.append(1_000, "tpm-k1", "boot", "{}");
-        chain.append(2_000, "tpm-k1", "alarm.ack", r#"{"tag":42}"#);
+        let signer = Ed25519SoftwareSigner::from_seed("tpm-k1", [7u8; 32]);
+        let mut chain = HashChain::with_epoch(3);
+        chain.append(&signer, 1_000, "boot", "{}")?;
+        chain.append(&signer, 2_000, "alarm.ack", r#"{"tag":42}"#)?;
         for rec in chain.records() {
             store.append_audit(rec)?;
         }
 
         let loaded = store.load_all_audit()?;
         HashChain::verify_slice(&loaded)?;
-        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded.as_slice(), chain.records());
         assert_eq!(store.latest_audit()?.map(|r| r.sequence), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn fresh_database_records_schema_version() -> StoreResult<()> {
+        let store = SqliteStore::open_in_memory()?;
+        let version: i64 = store
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))?;
+        assert_eq!(version, SCHEMA_VERSION);
+        Ok(())
+    }
+
+    #[test]
+    fn v1_database_is_refused_not_migrated() -> StoreResult<()> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE worm_audit (
+                sequence INTEGER PRIMARY KEY, timestamp_ms INTEGER NOT NULL,
+                signer_kid TEXT NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL,
+                prev_hash TEXT NOT NULL, record_hash TEXT NOT NULL
+            );",
+        )?;
+        assert!(matches!(
+            init_schema(&conn),
+            Err(StoreError::UnsupportedSchemaVersion {
+                found: 0,
+                expected: SCHEMA_VERSION
+            })
+        ));
+        conn.pragma_update(None, "user_version", 1_i64)?;
+        assert!(matches!(
+            init_schema(&conn),
+            Err(StoreError::UnsupportedSchemaVersion { found: 1, .. })
+        ));
         Ok(())
     }
 }

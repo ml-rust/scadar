@@ -20,7 +20,9 @@ use scadar_store::{
     HistorianSample, HistorianStore, LabSample, SdtConfig, SdtPoint, SqliteStore,
     SwingingDoorCompressor,
 };
-use scadar_worm::{ArchiveBundle, HashChain, KeyStatus, KeyTrustStore, TrustedKey, verify_bundle};
+use scadar_worm::{
+    ArchiveBundle, Ed25519SoftwareSigner, HashChain, KeyTrustStore, TrustRoot, verify_bundle,
+};
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -146,16 +148,17 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
 
     let mut cvt = Cvt::new();
     let mut store = SqliteStore::open_in_memory()?;
-    let mut chain = HashChain::new();
-    let signer_kid = "tpm-edge-wwtp-01";
+    let root_signer = Ed25519SoftwareSigner::from_seed("site-root", [1u8; 32]);
+    let signer = Ed25519SoftwareSigner::from_seed("tpm-edge-wwtp-01", [7u8; 32]);
+    let mut chain = HashChain::with_epoch(1);
 
     let boot_rec = chain
         .append(
+            &signer,
             period_start_ms,
-            signer_kid,
             "shadow.start",
             r#"{"mode":"phase0-shadow"}"#,
-        )
+        )?
         .clone();
     store.append_audit(&boot_rec)?;
 
@@ -213,11 +216,11 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
 
     let lab_audit = chain
         .append(
+            &signer,
             period_start_ms + 6 * day_ms,
-            signer_kid,
             "lab.sample.record",
             serde_json::to_string(&bod5_sample)?,
-        )
+        )?
         .clone();
     store.append_audit(&lab_audit)?;
 
@@ -252,7 +255,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     let sealed = report.seal(
         "arch-phase0-001",
         &mut chain,
-        signer_kid,
+        &signer,
         period_end_ms + 1_000,
     )?;
     if let Some(last_rec) = chain.records().last() {
@@ -267,21 +270,17 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     let persisted_audit = store.load_all_audit()?;
     assert_eq!(persisted_audit.len(), 3);
 
-    let mut trust_store = KeyTrustStore::new();
-    trust_store.register_key(TrustedKey {
-        signer_kid: signer_kid.to_owned(),
-        public_key_fingerprint: "sha256:edge-tpm-fp-01".to_owned(),
-        tpm_attestation_digest: Some("sha256:attest-01".to_owned()),
-        valid_from_ms: period_start_ms - 1_000,
-        valid_until_ms: None,
-        status: KeyStatus::Active,
-    })?;
+    let pinned_root = TrustRoot::from_signer(&root_signer);
+    let mut trust_store = KeyTrustStore::new(pinned_root.clone());
+    let mut edge_key = signer.trusted_key(period_start_ms - 1_000);
+    edge_key.tpm_attestation_digest = Some("sha256:attest-01".to_owned());
+    trust_store.admit_key(&root_signer, edge_key)?;
     let bundle = ArchiveBundle {
         manifest: sealed.manifest,
         trust_store,
         records: persisted_audit,
     };
-    let verification = verify_bundle(&bundle)?;
+    let verification = verify_bundle(&bundle, &pinned_root)?;
     assert_eq!(verification.archive_id, "arch-phase0-001");
     assert_eq!(verification.verified_records, 3);
 

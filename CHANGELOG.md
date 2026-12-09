@@ -28,6 +28,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: `Quality::Bad` renamed `Quality::BadCommFailure`, JSON alias `"Bad"` kept. Update Rust callers.
 - `scadar-core`, `scadar-hmi`: new quality wire codes 5 (`BadSensorFailure`) and 6 (`Stale`) now appear in 13-byte deltas. Update HMI clients before upgrading the server.
 - `scadar-core`: bad, stale, and config-error samples no longer raise or clear process alarms; they hold the condition and raise a quality alarm. Handle `AlarmOutcome::QualityAlarm`.
+- `scadar-worm`: records and manifests carry Ed25519 signatures and the HA epoch (format v2), and the key trust store is anchored to a pinned root that signs every admission, rotation, and revocation. Re-seal archives; v1 manifests are refused.
+- `scadar-verify`: requires `--trust-root <hex>` with the raw Ed25519 root public key. Pass the site root key on every run.
+- `scadar-store`: `worm_audit` stores `epoch`, `sig_alg`, and `signature`, and `ComplianceReport::seal` takes a `WormSigner`. Open v1 databases with the previous release and re-seal them; v1 databases are refused.
+- `scadar-shadow`: signs audit records with the seed in `SCADAR_SIGNING_SEED_HEX` and the epoch in `SCADAR_EPOCH` (default 1). Set `SCADAR_SIGNING_SEED_HEX` before starting; the binary refuses to start without it.
 
 ## [0.1.0] - 2026-12-08
 

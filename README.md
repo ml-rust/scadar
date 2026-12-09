@@ -89,14 +89,14 @@ cargo run --bin scadar-fat -- --plc 127.0.0.1:15020 --output fat-report.json --m
 | `scadar-sim` | Simulates a Modbus TCP plant PLC for demos, training, and CI tests |
 | `scadar-fat` | Runs automated FAT/SAT checks (`FAT-01`..`FAT-04`) and exports JSON and Markdown sign-off reports |
 | `scadar-migrate` | Converts legacy OpenSCADA CSV and SQLite tag tables into validated `schema_version = 1` YAML |
-| `scadar-verify` | Checks sealed WORM archive manifests and key rotation records offline without SQLite |
+| `scadar-verify` | Checks signed WORM archives and key rotation records offline against a pinned trust root, without SQLite |
 
 ## Workspace Crates
 
 | Crate | Purpose |
 | --- | --- |
 | `scadar` | Facade crate (`default = ["hmi"]`), FAT/SAT suite, and all CLI binaries |
-| `scadar-worm` | SHA-256 hash chain, Merkle proofs, key trust store, and offline archive checker |
+| `scadar-worm` | Ed25519-signed SHA-256 hash chain, Merkle proofs, root-anchored key trust store, and offline archive checker |
 | `scadar-core` | Live tag table, YAML/JSON config, ISA-18.2 alarms, SBO gate, PLC watchdog, shift logbook, RBAC/break-glass auth, and Active-Standby HA |
 | `scadar-store` | Storage traits, WAL-mode SQLite store, Swinging Door compression, manual lab entries, and sealed compliance reports |
 | `scadar-hmi` | SVG binding checker (`data-tag`, `data-bind`, `data-faceplate`) and 13-byte binary WebSocket delta codec |
@@ -134,11 +134,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Check a sealed archive manifest offline:
+Check a sealed archive offline against the pinned Ed25519 trust root (raw 32-byte public key as hex):
 
 ```bash
-cargo run --bin scadar-verify -- path/to/archive-bundle.json
+cargo run --bin scadar-verify -- --trust-root <64-hex-root-public-key> path/to/archive-bundle.json
 ```
+
+`scadar-shadow` signs audit records with the Ed25519 seed in `SCADAR_SIGNING_SEED_HEX` (64 lowercase hex characters, required) and stamps them with the HA epoch in `SCADAR_EPOCH` (default `1`).
 
 ## Building from Source
 

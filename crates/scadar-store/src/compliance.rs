@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use scadar_core::{Quality, TagId};
-use scadar_worm::{ArchiveManifest, HashChain, encode_hex};
+use scadar_worm::{ArchiveManifest, HashChain, WormSigner, encode_hex};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -502,19 +502,19 @@ impl ComplianceReport {
         Ok(encode_hex(&digest))
     }
 
-    /// Append a `compliance.report.seal` record to `chain` and seal an [`ArchiveManifest`].
+    /// Append a `compliance.report.seal` record signed by `signer` to `chain` and seal a
+    /// signed [`ArchiveManifest`].
     pub fn seal(
         &self,
         archive_id: impl Into<String>,
         chain: &mut HashChain,
-        signer_kid: impl Into<String>,
+        signer: &dyn WormSigner,
         sealed_at_ms: i64,
     ) -> StoreResult<SealedComplianceReport> {
         let canonical_json = self.to_canonical_json()?;
         let digest = Sha256::digest(canonical_json.as_bytes());
         let report_sha256 = encode_hex(&digest);
         let csv = self.to_csv();
-        let signer = signer_kid.into();
 
         let seal_payload = serde_json::json!({
             "report_id": self.provenance.report_id,
@@ -527,12 +527,7 @@ impl ComplianceReport {
         })
         .to_string();
 
-        chain.append(
-            sealed_at_ms,
-            signer.clone(),
-            "compliance.report.seal",
-            seal_payload,
-        );
+        chain.append(signer, sealed_at_ms, "compliance.report.seal", seal_payload)?;
         let manifest = ArchiveManifest::seal(archive_id, chain.records(), signer, sealed_at_ms)?;
 
         Ok(SealedComplianceReport {
@@ -547,7 +542,9 @@ impl ComplianceReport {
 
 #[cfg(test)]
 mod tests {
-    use scadar_worm::{ArchiveBundle, KeyStatus, KeyTrustStore, TrustedKey, verify_bundle};
+    use scadar_worm::{
+        ArchiveBundle, Ed25519SoftwareSigner, KeyTrustStore, TrustRoot, verify_bundle,
+    };
 
     use super::*;
     use crate::traits::HistorianSample;
@@ -610,28 +607,24 @@ mod tests {
         assert_eq!(report.provenance.lab_sample_count, 1);
         assert_eq!(report.evaluations.len(), 2);
 
-        let mut chain = HashChain::new();
-        chain.append(period_start_ms, "tpm-k1", "historian.start", "{}");
-        let sealed = report.seal("arch-rpt-01", &mut chain, "tpm-k1", period_end_ms + 60_000)?;
+        let root = Ed25519SoftwareSigner::from_seed("root", [1u8; 32]);
+        let signer = Ed25519SoftwareSigner::from_seed("tpm-k1", [7u8; 32]);
+        let mut chain = HashChain::with_epoch(1);
+        chain.append(&signer, period_start_ms, "historian.start", "{}")?;
+        let sealed = report.seal("arch-rpt-01", &mut chain, &signer, period_end_ms + 60_000)?;
         assert!(sealed.csv.contains("BOD5,manual_lab,mg/L,1,16.5000"));
         assert!(sealed.canonical_json.contains("\"BOD5\""));
         assert_eq!(sealed.manifest.record_count, 2);
 
-        let mut trust_store = KeyTrustStore::new();
-        trust_store.register_key(TrustedKey {
-            signer_kid: "tpm-k1".to_owned(),
-            public_key_fingerprint: "fp-k1".to_owned(),
-            tpm_attestation_digest: None,
-            valid_from_ms: period_start_ms - 1_000,
-            valid_until_ms: None,
-            status: KeyStatus::Active,
-        })?;
+        let pinned = TrustRoot::from_signer(&root);
+        let mut trust_store = KeyTrustStore::new(pinned.clone());
+        trust_store.admit_key(&root, signer.trusted_key(period_start_ms - 1_000))?;
         let bundle = ArchiveBundle {
             manifest: sealed.manifest,
             trust_store,
             records: chain.records().to_vec(),
         };
-        let verified = verify_bundle(&bundle)?;
+        let verified = verify_bundle(&bundle, &pinned)?;
         assert_eq!(verified.verified_records, 2);
         Ok(())
     }

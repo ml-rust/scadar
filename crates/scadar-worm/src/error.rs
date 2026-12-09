@@ -114,4 +114,99 @@ pub enum WormError {
     /// Canonical serialization error.
     #[error("serialization error: {0}")]
     Serialization(String),
+
+    /// Cryptographic signature verification failed or the signature was malformed.
+    #[error("invalid signature by key {signer_kid:?} at sequence {sequence:?}")]
+    InvalidSignature {
+        /// Key identifier the signature was checked against (empty when not yet known).
+        signer_kid: String,
+        /// Record sequence number, or [`None`] for manifests and trust-store entries.
+        sequence: Option<u64>,
+    },
+
+    /// Hex input is not strict lowercase hex of the expected length.
+    #[error(
+        "malformed hex: expected {expected_bytes} bytes as lowercase hex, got {input_len} characters"
+    )]
+    MalformedHex {
+        /// Expected decoded length in bytes.
+        expected_bytes: usize,
+        /// Length of the supplied hex string in characters.
+        input_len: usize,
+    },
+
+    /// Public key bytes are not a valid key for the declared algorithm.
+    #[error("invalid public key")]
+    InvalidPublicKey,
+
+    /// Declared key fingerprint disagrees with the fingerprint derived from the public key.
+    #[error("fingerprint mismatch for key {signer_kid}: expected {expected}, found {found}")]
+    FingerprintMismatch {
+        /// Key identifier being registered.
+        signer_kid: String,
+        /// Fingerprint derived from the public key.
+        expected: String,
+        /// Fingerprint declared in the key entry.
+        found: String,
+    },
+
+    /// HA epoch decreased between consecutive records or chain updates.
+    #[error("epoch regression at sequence {sequence}: previous epoch {previous}, found {found}")]
+    EpochRegression {
+        /// Sequence number at which the regression was detected.
+        sequence: u64,
+        /// Epoch of the preceding record or the chain's current epoch.
+        previous: u64,
+        /// Lower epoch that was supplied.
+        found: u64,
+    },
+
+    /// Manifest head epoch disagrees with the epoch of the final record.
+    #[error("manifest epoch mismatch: final record epoch {expected}, manifest declares {found}")]
+    ManifestEpochMismatch {
+        /// Epoch of the final record.
+        expected: u64,
+        /// Epoch declared in the manifest.
+        found: u64,
+    },
+
+    /// Bundle trust store is anchored to a root other than the pinned trust root.
+    #[error("trust store root does not match the pinned trust root")]
+    UntrustedRoot,
+
+    /// Manifest schema version is not supported by this verifier.
+    #[error("unsupported manifest schema version {found}")]
+    UnsupportedSchema {
+        /// Schema version declared in the manifest.
+        found: u32,
+    },
+
+    /// Key admission to the trust store is invalid.
+    #[error("invalid key admission for {signer_kid}: {reason}")]
+    InvalidKeyAdmission {
+        /// Key identifier being admitted.
+        signer_kid: String,
+        /// Concrete reason admission failed.
+        reason: String,
+    },
+
+    /// Signing backend failed to produce a signature.
+    #[error("signer error: {0}")]
+    Signer(String),
+}
+
+impl WormError {
+    /// Attach key and record context to a bare [`WormError::InvalidSignature`].
+    ///
+    /// Other variants are returned unchanged.
+    #[must_use]
+    pub fn with_signature_context(self, signer_kid: &str, sequence: Option<u64>) -> Self {
+        match self {
+            Self::InvalidSignature { .. } => Self::InvalidSignature {
+                signer_kid: signer_kid.to_owned(),
+                sequence,
+            },
+            other => other,
+        }
+    }
 }

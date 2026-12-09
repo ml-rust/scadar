@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::chain::encode_hex;
 use crate::error::{WormError, WormResult};
+use crate::hex::encode_hex;
 
 /// Position of a sibling node along a Merkle inclusion path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +50,18 @@ fn hash_internal(left_hex: &str, right_hex: &str) -> String {
     encode_hex(&digest)
 }
 
+/// Hash adjacent pairs of `level` into the next tree level, duplicating a trailing odd node.
+fn next_level(level: &[String]) -> Vec<String> {
+    level
+        .chunks(2)
+        .filter_map(|pair| match pair {
+            [left, right] => Some(hash_internal(left, right)),
+            [only] => Some(hash_internal(only, only)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Compute the domain-separated SHA-256 Merkle root over a non-empty list of leaf hashes.
 ///
 /// Odd levels duplicate the rightmost node so the tree remains binary at every height.
@@ -60,16 +72,10 @@ pub fn merkle_root(leaf_hashes: &[&str]) -> WormResult<String> {
 
     let mut level: Vec<String> = leaf_hashes.iter().map(|h| hash_leaf(h)).collect();
     while level.len() > 1 {
-        let mut next = Vec::with_capacity(level.len().div_ceil(2));
-        for pair in level.chunks(2) {
-            let left = &pair[0];
-            let right = if pair.len() == 2 { &pair[1] } else { &pair[0] };
-            next.push(hash_internal(left, right));
-        }
-        level = next;
+        level = next_level(&level);
     }
 
-    Ok(level.swap_remove(0))
+    level.into_iter().next().ok_or(WormError::EmptyRecordSet)
 }
 
 /// Build an inclusion proof for `leaf_index` in `leaf_hashes`.
@@ -88,25 +94,20 @@ pub fn build_merkle_proof(leaf_hashes: &[&str], leaf_index: usize) -> WormResult
     while level.len() > 1 {
         let is_right = idx % 2 == 1;
         let sibling_idx = if is_right {
-            idx - 1
+            idx.saturating_sub(1)
         } else if idx + 1 < level.len() {
             idx + 1
         } else {
             idx
         };
         let side = if is_right { Side::Left } else { Side::Right };
-        steps.push(MerkleStep {
-            side,
-            sibling_hash: level[sibling_idx].clone(),
-        });
+        let sibling_hash = level
+            .get(sibling_idx)
+            .ok_or(WormError::InvalidMerkleProof { leaf_index })?
+            .clone();
+        steps.push(MerkleStep { side, sibling_hash });
 
-        let mut next = Vec::with_capacity(level.len().div_ceil(2));
-        for pair in level.chunks(2) {
-            let left = &pair[0];
-            let right = if pair.len() == 2 { &pair[1] } else { &pair[0] };
-            next.push(hash_internal(left, right));
-        }
-        level = next;
+        level = next_level(&level);
         idx /= 2;
     }
 

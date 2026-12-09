@@ -37,4 +37,16 @@ pub enum StoreError {
     /// Canonical JSON serialization failure.
     #[error("serialization error: {0}")]
     Serialization(String),
+
+    /// Existing database was written by an incompatible schema version.
+    ///
+    /// Older audit tables are never migrated or re-signed in place; re-seal them into a
+    /// new database with the matching release.
+    #[error("unsupported database schema version {found}; this release requires {expected}")]
+    UnsupportedSchemaVersion {
+        /// `PRAGMA user_version` found in the database.
+        found: i64,
+        /// Schema version this release reads and writes.
+        expected: i64,
+    },
 }

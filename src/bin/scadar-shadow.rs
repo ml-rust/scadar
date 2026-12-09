@@ -28,7 +28,7 @@ use scadar_store::{
     HistorianSample, HistorianStore, HistoryQuery, LabSample, SdtConfig, SdtPoint, SqliteStore,
     StoreError, SwingingDoorCompressor,
 };
-use scadar_worm::HashChain;
+use scadar_worm::{Ed25519SoftwareSigner, HashChain, WormRecord, decode_hex};
 use serde::{Deserialize, Serialize};
 use symblr::SymbolRegistry;
 
@@ -38,6 +38,9 @@ const DEFAULT_POLL_MS: u64 = 1_000;
 const DEFAULT_HTTP: &str = "127.0.0.1:8080";
 const DEFAULT_DB: &str = ":memory:";
 const SIGNER_KID: &str = "shadow-node-01";
+const SIGNING_SEED_ENV: &str = "SCADAR_SIGNING_SEED_HEX";
+const EPOCH_ENV: &str = "SCADAR_EPOCH";
+const DEFAULT_EPOCH: u64 = 1;
 const MAX_LAB_BODY_BYTES: usize = 65_536;
 const MAX_HTTP_HEADERS: usize = 128;
 const MAX_HEADER_LINE_BYTES: usize = 8_192;
@@ -130,6 +133,7 @@ struct SharedState {
     cvt: Cvt,
     store: SqliteStore,
     chain: HashChain,
+    signer: Ed25519SoftwareSigner,
     compressors: BTreeMap<TagId, SwingingDoorCompressor>,
     started_at_ms: i64,
     earliest_lab_ms: Option<i64>,
@@ -192,6 +196,58 @@ fn now_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
+/// Build the record signer from a 64-character lowercase hex Ed25519 seed.
+fn signer_from_seed_hex(seed_hex: &str) -> Result<Ed25519SoftwareSigner, String> {
+    let bytes = decode_hex(seed_hex.trim(), 32)
+        .map_err(|e| format!("{SIGNING_SEED_ENV} must be 64 lowercase hex characters: {e}"))?;
+    let seed: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| format!("{SIGNING_SEED_ENV} must decode to exactly 32 bytes"))?;
+    Ok(Ed25519SoftwareSigner::from_seed(SIGNER_KID, seed))
+}
+
+/// Load the record signer from the environment; refuses to start without a seed.
+fn load_signer() -> Result<Ed25519SoftwareSigner, String> {
+    let seed_hex = env::var(SIGNING_SEED_ENV).map_err(|_| {
+        format!(
+            "{SIGNING_SEED_ENV} is not set; provide a 32-byte Ed25519 seed as 64 lowercase hex \
+             characters to sign WORM audit records"
+        )
+    })?;
+    signer_from_seed_hex(&seed_hex)
+}
+
+/// Parse the HA epoch from the environment, defaulting to 1.
+fn load_epoch() -> Result<u64, String> {
+    match env::var(EPOCH_ENV) {
+        Ok(raw) => raw
+            .trim()
+            .parse::<u64>()
+            .map_err(|e| format!("invalid {EPOCH_ENV} '{raw}': {e}")),
+        Err(env::VarError::NotPresent) => Ok(DEFAULT_EPOCH),
+        Err(e) => Err(format!("invalid {EPOCH_ENV}: {e}")),
+    }
+}
+
+/// Append a signed audit record to the in-memory chain and persist it.
+fn append_audit_event(
+    state: &mut SharedState,
+    timestamp_ms: i64,
+    event_type: &str,
+    payload: String,
+) -> Result<WormRecord, String> {
+    let rec = state
+        .chain
+        .append(&state.signer, timestamp_ms, event_type, payload)
+        .map_err(|e| format!("WORM append failed: {e}"))?
+        .clone();
+    state
+        .store
+        .append_audit(&rec)
+        .map_err(|e| format!("audit append error: {e}"))?;
+    Ok(rec)
+}
+
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<ShadowConfig>, String> {
     let mut cfg = ShadowConfig::default();
     let mut iter = args.into_iter();
@@ -241,7 +297,8 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Option<ShadowCo
 
 fn usage() -> &'static str {
     "usage: scadar-shadow [--plc ADDR] [--unit-id U8] [--poll-ms MS] [--http ADDR] [--db PATH]\n\
-     defaults: --plc 127.0.0.1:5020 --unit-id 1 --poll-ms 1000 --http 127.0.0.1:8080 --db :memory:"
+     defaults: --plc 127.0.0.1:5020 --unit-id 1 --poll-ms 1000 --http 127.0.0.1:8080 --db :memory:\n\
+     env: SCADAR_SIGNING_SEED_HEX (required, 64 lowercase hex chars), SCADAR_EPOCH (default 1)"
 }
 
 fn poll_modbus_holding_registers(
@@ -760,21 +817,19 @@ fn handle_post_lab(
     );
 
     let payload = serde_json::to_string(&sample).unwrap_or_default();
-    let rec = guard
-        .chain
-        .append(now, SIGNER_KID, "lab.sample.record", payload)
-        .clone();
-    if let Err(err) = guard.store.append_audit(&rec) {
-        let msg = format!("audit append error: {err}");
-        write_http_response(
-            stream,
-            "500 Internal Server Error",
-            "text/plain; charset=utf-8",
-            msg.as_bytes(),
-            false,
-        );
-        return;
-    }
+    let rec = match append_audit_event(&mut guard, now, "lab.sample.record", payload) {
+        Ok(rec) => rec,
+        Err(msg) => {
+            write_http_response(
+                stream,
+                "500 Internal Server Error",
+                "text/plain; charset=utf-8",
+                msg.as_bytes(),
+                false,
+            );
+            return;
+        }
+    };
 
     let resp = LabSampleResponseDto {
         status: "created",
@@ -1070,26 +1125,25 @@ fn run() -> Result<(), String> {
         return Ok(());
     };
 
-    let mut store = if cfg.db == ":memory:" {
+    let signer = load_signer()?;
+    let epoch = load_epoch()?;
+
+    let store = if cfg.db == ":memory:" {
         SqliteStore::open_in_memory()
     } else {
         SqliteStore::open(&cfg.db)
     }
     .map_err(|e| format!("failed to open SQLite store '{}': {e}", cfg.db))?;
+    let existing = store
+        .load_all_audit()
+        .map_err(|e| format!("failed to load existing audit records: {e}"))?;
+    let mut chain = HashChain::from_records(existing)
+        .map_err(|e| format!("existing audit chain failed verification: {e}"))?;
+    chain
+        .set_epoch(epoch)
+        .map_err(|e| format!("refusing to start with {EPOCH_ENV}={epoch}: {e}"))?;
 
     let started_at_ms = now_ms();
-    let mut chain = HashChain::new();
-    let boot_rec = chain
-        .append(
-            started_at_ms,
-            SIGNER_KID,
-            "shadow.start",
-            serde_json::json!({ "plc": cfg.plc, "unit_id": cfg.unit_id }).to_string(),
-        )
-        .clone();
-    store
-        .append_audit(&boot_rec)
-        .map_err(|e| format!("failed to persist boot audit record: {e}"))?;
 
     let dashboard_html = Arc::new(build_dashboard_html()?);
 
@@ -1100,16 +1154,25 @@ fn run() -> Result<(), String> {
         compressors.insert(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg));
     }
 
-    let state = Arc::new(Mutex::new(SharedState {
+    let mut shared = SharedState {
         cvt: Cvt::new(),
         store,
         chain,
+        signer,
         compressors,
         started_at_ms,
         earliest_lab_ms: None,
         plc_connected: false,
         poll_count: 0,
-    }));
+    };
+    append_audit_event(
+        &mut shared,
+        started_at_ms,
+        "shadow.start",
+        serde_json::json!({ "plc": cfg.plc, "unit_id": cfg.unit_id }).to_string(),
+    )
+    .map_err(|e| format!("failed to persist boot audit record: {e}"))?;
+    let state = Arc::new(Mutex::new(shared));
 
     // Spawn background Modbus TCP polling loop.
     let poller_state = Arc::clone(&state);
@@ -1148,17 +1211,13 @@ fn run() -> Result<(), String> {
                         eprintln!("{}", format_rfc5424(&ev));
                         if let Ok(mut guard) = poller_state.lock() {
                             guard.plc_connected = false;
-                            let rec = guard
-                                .chain
-                                .append(
-                                    ts,
-                                    SIGNER_KID,
-                                    "plc.comms_loss",
-                                    serde_json::json!({ "plc": plc_addr, "error": err })
-                                        .to_string(),
-                                )
-                                .clone();
-                            let _ = guard.store.append_audit(&rec);
+                            let payload =
+                                serde_json::json!({ "plc": plc_addr, "error": err }).to_string();
+                            if let Err(e) =
+                                append_audit_event(&mut guard, ts, "plc.comms_loss", payload)
+                            {
+                                eprintln!("{e}");
+                            }
                         }
                         was_connected = false;
                     }
@@ -1485,31 +1544,28 @@ mod tests {
     use super::*;
 
     fn test_state(started_at_ms: i64) -> Result<Arc<Mutex<SharedState>>, String> {
-        let mut store =
+        let store =
             SqliteStore::open_in_memory().map_err(|e| format!("open in-memory store: {e}"))?;
-        let mut chain = HashChain::new();
-        let boot_rec = chain
-            .append(started_at_ms, SIGNER_KID, "shadow.start", "{}")
-            .clone();
-        store
-            .append_audit(&boot_rec)
-            .map_err(|e| format!("append boot audit: {e}"))?;
+        let signer = signer_from_seed_hex(&"07".repeat(32))?;
         let mut compressors = BTreeMap::new();
         for spec in &REGISTER_SPECS {
             let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
                 .map_err(|e| format!("sdt config: {e}"))?;
             compressors.insert(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg));
         }
-        Ok(Arc::new(Mutex::new(SharedState {
+        let mut shared = SharedState {
             cvt: Cvt::new(),
             store,
-            chain,
+            chain: HashChain::with_epoch(DEFAULT_EPOCH),
+            signer,
             compressors,
             started_at_ms,
             earliest_lab_ms: None,
             plc_connected: false,
             poll_count: 0,
-        })))
+        };
+        append_audit_event(&mut shared, started_at_ms, "shadow.start", "{}".to_owned())?;
+        Ok(Arc::new(Mutex::new(shared)))
     }
 
     fn send_http(addr: std::net::SocketAddr, request: &str) -> Result<String, String> {
