@@ -7,9 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
 ### Added
 
 - `server`: OPC UA clients such as UaExpert, Ignition, or Kepware can browse, read, and subscribe to every tag with its live quality, after logging in with a scadar user. The tags are read-only. Build with `--features opcua` and set `opcua_server.enabled: true`, as shown in the operations guide.
+
+### Changed
+
+- `server`: the web API and the OPC UA server share one login lockout per account. Rust users: `HealthReport` gains an `opcua_server` field and `HostOptions` an `opcua_bind` field.
 
 ## [0.6.1] - 2026-12-09
 
@@ -122,7 +128,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ml-rust/scadar/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ml-rust/scadar/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ml-rust/scadar/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/ml-rust/scadar/compare/v0.4.0...v0.5.0
