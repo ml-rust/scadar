@@ -31,6 +31,10 @@ fn spawn_modbus_server(
         while !shutdown.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // Accepted sockets inherit O_NONBLOCK from the listener on BSD/macOS.
+                    if stream.set_nonblocking(false).is_err() {
+                        continue;
+                    }
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                     let mut mbap = [0_u8; MBAP_HEADER_LEN - 1];
                     while stream.read_exact(&mut mbap).is_ok() {
