@@ -2,6 +2,7 @@
 //! and browser-first HMI workspace.
 
 mod fat;
+pub mod sim;
 
 pub use fat::{FatCheckResult, FatReport, run_fat_suite};
 pub use scadar_core as core;

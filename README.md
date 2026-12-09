@@ -185,7 +185,7 @@ Interlocks stay in the PLC at every stage.
 | Binary | What It Does |
 | --- | --- |
 | `scadar-shadow` | Polls Modbus TCP PLCs read-only, saves compressed history and audit logs, and serves the browser dashboard |
-| `scadar-sim` | Simulates a Modbus TCP plant PLC (wastewater scenario) for demos, training, and CI tests |
+| `scadar-sim` | Simulates a Modbus TCP plant PLC for demos, training, and CI tests; pick a process with `--scenario` (`wastewater`, `pump-station`, `feeder`, `tank-farm`) |
 | `scadar-fat` | Runs automated FAT/SAT checks (`FAT-01`..`FAT-04`) and exports JSON and Markdown sign-off reports |
 | `scadar-migrate` | Converts legacy OpenSCADA CSV and SQLite tag tables into validated `schema_version = 1` YAML |
 | `scadar-verify` | Checks signed WORM archives and key rotation records offline against a pinned trust root, without SQLite |

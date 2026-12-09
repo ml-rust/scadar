@@ -25,6 +25,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-core`: add optional per-tag `historian` settings (`HistorianSettings` with `sdt_deviation` and `max_interval_ms`) to the tag catalog; catalogs without it still load. Set `sdt_deviation` only on telemetry tags, since compliance and SOE tags are stored raw and are rejected.
 - `scadar-store`: add `HistorianWriter::from_catalog` that registers one SDT compressor per telemetry tag from catalog settings. Build the writer from the catalog instead of registering compressors by hand.
 - `scadar-store`: add `SdtDefaults` with validated catalog-wide deviation and heartbeat used when a tag sets no `historian` override. Pass it to `HistorianWriter::from_catalog`.
+- `scadar-sim`: add `--scenario` with `wastewater` (default), `pump-station`, `feeder`, and `tank-farm` processes, each with seeded noise and a documented holding, input, coil, and discrete register map. Run `scadar-sim --scenario <name> --print-map` to see the map and `--seed` to repeat a run.
+- `scadar-sim`: honour FC05, FC06, FC15, and FC16 as scenario commands (pump start and stop, breaker open and close, valve open percent, setpoints). Read the status back after a write.
+- `scadar-sim`: add `--fence-register <addr>` so an FC16 or FC06 write that includes the fence register must carry a term at least as high as the highest seen; lower terms get exception 0x04 and are counted. Write a rising term with every command batch.
+- `scadar-sim`: add an event sequence number in input registers 900 and 901 (high word first) that increments on every discrete state change. Compare it before and after a test to prove no event was lost.
+- `scadar-sim`: add `--control <addr:port>`, a plain-text line port with `pause <ms>`, `rst`, `freeze`, `thaw`, `step <register> <value>`, and `stats`; unknown commands answer `ERR`. Use it to inject faults in soak tests.
+- `scadar-sim`: move the simulator into the `scadar::sim` library module (`SimCore`, `SimServer`, `Scenario`). Embed it to run the simulator in tests without a subprocess.
 
 ### Changed
 
