@@ -199,6 +199,7 @@ Interlocks stay in the PLC at every stage.
 | `scadar-core` | Live tag table, tag catalog and classes, ISA-18.2 alarms, SBO gate, `WriteAuthorizer`, PLC watchdog, ingest policy, RBAC and Argon2id auth, security monitors, and Active-Standby HA |
 | `scadar-store` | Storage traits, WAL-mode SQLite store, Swinging Door compression, `HistorianWriter`, at-least-once `IngestPipeline`, `FileSpill`, manual samples, and sealed compliance reports |
 | `scadar-hmi` | SVG binding checker (`data-tag`, `data-bind`, `data-faceplate`), ISA-101 mimic composer, delta fan-out, and 13-byte binary WebSocket delta codec |
+
 ## Quick Start
 
 Requires Rust 1.95 or newer. Add `scadar`:
