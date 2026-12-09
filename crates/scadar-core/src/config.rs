@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
+use crate::historian_settings::HistorianSettings;
 use crate::tag_class::TagClass;
 use crate::vtq::TagId;
 use crate::write_policy::WritePolicy;
@@ -23,7 +24,7 @@ pub enum TagDataType {
 }
 
 /// Static metadata definition for a single SCADA tag.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TagDefinition {
     /// Unique numeric tag identifier.
     pub id: u32,
@@ -46,10 +47,13 @@ pub struct TagDefinition {
     /// Data-handling class; defaults to [`TagClass::Telemetry`].
     #[serde(default)]
     pub class: TagClass,
+    /// Optional per-tag historian compression overrides; absent means catalog defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub historian: Option<HistorianSettings>,
 }
 
 /// Versioned tag catalog configuration loadable from YAML or JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TagCatalogConfig {
     /// Configuration schema version; must equal [`TAG_CATALOG_SCHEMA_VERSION`] (`1`).
     pub schema_version: u32,
@@ -105,6 +109,9 @@ impl TagCatalogConfig {
                     tag_id: tag.id,
                     max_age_ms,
                 });
+            }
+            if let Some(settings) = &tag.historian {
+                settings.validate(tag.id, tag.class)?;
             }
             if !seen_ids.insert(tag.id) {
                 return Err(CoreError::DuplicateTagId { id: tag.id });
@@ -274,6 +281,70 @@ tags:
         let json = serde_json::to_string(&TagClass::Soe)
             .map_err(|e| CoreError::Serialization(e.to_string()))?;
         assert_eq!(json, "\"soe\"");
+        Ok(())
+    }
+
+    #[test]
+    fn historian_settings_default_roundtrip_and_validate() -> CoreResult<()> {
+        let old = r#"{"schema_version":1,"tags":[{"id":1,"name":"A","data_type":"float"}]}"#;
+        let cfg = TagCatalogConfig::from_json_str(old)?;
+        assert_eq!(cfg.tags.first().map(|t| t.historian), Some(None));
+        assert!(!cfg.to_yaml_string()?.contains("historian"));
+
+        let yaml = r#"
+schema_version: 1
+tags:
+  - id: 1
+    name: A
+    data_type: float
+    historian:
+      sdt_deviation: 0.5
+      max_interval_ms: 30000
+  - id: 2
+    name: B
+    data_type: float
+    class: compliance
+    historian:
+      max_interval_ms: 1000
+"#;
+        let cfg = TagCatalogConfig::from_yaml_str(yaml)?;
+        assert_eq!(
+            cfg.find_by_id(1).and_then(|t| t.historian),
+            Some(HistorianSettings {
+                sdt_deviation: Some(0.5),
+                max_interval_ms: Some(30_000),
+            })
+        );
+        assert_eq!(
+            TagCatalogConfig::from_yaml_str(&cfg.to_yaml_string()?)?,
+            cfg
+        );
+
+        let bad = |body: &str| {
+            TagCatalogConfig::from_json_str(&format!(
+                r#"{{"schema_version":1,"tags":[{{"id":7,"name":"A","data_type":"float",{body}}}]}}"#
+            ))
+        };
+        assert!(matches!(
+            bad(r#""historian":{"sdt_deviation":-0.1}"#),
+            Err(CoreError::InvalidHistorianDeviation { tag_id: 7, .. })
+        ));
+        assert!(matches!(
+            bad(r#""historian":{"max_interval_ms":0}"#),
+            Err(CoreError::InvalidHistorianInterval { tag_id: 7 })
+        ));
+        assert!(matches!(
+            bad(r#""class":"compliance","historian":{"sdt_deviation":0.1}"#),
+            Err(CoreError::HistorianDeviationOnRawTag { tag_id: 7, .. })
+        ));
+        assert!(matches!(
+            bad(r#""class":"soe","historian":{"sdt_deviation":0.0}"#),
+            Err(CoreError::HistorianDeviationOnRawTag { tag_id: 7, .. })
+        ));
+        assert!(matches!(
+            bad(r#""historian":{"bogus":1}"#),
+            Err(CoreError::ConfigParse(_))
+        ));
         Ok(())
     }
 }

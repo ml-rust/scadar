@@ -22,6 +22,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `scadar-server`: add the `ServerConfig` YAML schema (node, drivers, alarms, storage, audit, HA, auth, SBO, security, SIEM) with `load`, which resolves the tag catalog relative to the config file and reports every cross-validation error with its config path. Call `load` at startup and print `ServerError::Validation` as is.
 - `scadar-server`: add `SecretSource` (`env:VAR` or `file:PATH`) that resolves to a zeroizing string and refuses secret files wider than mode 0600 on unix. Reference signing seeds and epochs by source instead of inline values.
 - `scadar`: add the `scadar` binary with `check-config <path>`, `print-default-config`, and `print-default-catalog`; `run` is not yet available and exits 2. Run `check-config` before deploying a config.
+- `scadar-core`: add optional per-tag `historian` settings (`HistorianSettings` with `sdt_deviation` and `max_interval_ms`) to the tag catalog; catalogs without it still load. Set `sdt_deviation` only on telemetry tags, since compliance and SOE tags are stored raw and are rejected.
+- `scadar-store`: add `HistorianWriter::from_catalog` that registers one SDT compressor per telemetry tag from catalog settings. Build the writer from the catalog instead of registering compressors by hand.
+- `scadar-store`: add `SdtDefaults` with validated catalog-wide deviation and heartbeat used when a tag sets no `historian` override. Pass it to `HistorianWriter::from_catalog`.
+
+### Changed
+
+- `scadar-core`: `TagDefinition` gains `historian` and `TagDefinition` and `TagCatalogConfig` no longer implement `Eq` because they now hold `f64`. Add `historian: None` to struct literals and compare with `PartialEq` only.
 
 ## [0.4.0] - 2026-12-09
 

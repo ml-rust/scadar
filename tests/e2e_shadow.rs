@@ -361,6 +361,7 @@ fn shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> {
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
                     class: TagClass::default(),
+                    historian: None,
                 },
                 TagDefinition {
                     id: 2,
@@ -371,6 +372,7 @@ fn shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> {
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
                     class: TagClass::default(),
+                    historian: None,
                 },
                 TagDefinition {
                     id: 3,
@@ -381,6 +383,7 @@ fn shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> {
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
                     class: TagClass::default(),
+                    historian: None,
                 },
                 TagDefinition {
                     id: 4,
@@ -391,6 +394,7 @@ fn shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> {
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
                     class: TagClass::default(),
+                    historian: None,
                 },
             ],
         };

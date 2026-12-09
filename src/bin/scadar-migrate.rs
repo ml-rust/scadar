@@ -206,6 +206,7 @@ fn validate_and_convert(rows: &[LegacyTagRow]) -> Result<TagCatalogConfig, Strin
             max_age_ms: None,
             write_policy: WritePolicy::default(),
             class: TagClass::default(),
+            historian: None,
         });
     }
 

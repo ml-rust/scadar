@@ -278,6 +278,7 @@ mod tests {
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
                     class: TagClass::default(),
+                    historian: None,
                 },
                 TagDefinition {
                     id: 2,
@@ -288,6 +289,7 @@ mod tests {
                     max_age_ms: None,
                     write_policy: WritePolicy::default(),
                     class: TagClass::default(),
+                    historian: None,
                 },
             ],
         }

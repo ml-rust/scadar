@@ -5,7 +5,6 @@
 //! records to [`scadar_store::SqliteStore`], and serves a zero-bundler ES2022 + Canvas 2D
 //! live trend and compliance dashboard over HTTP/1.1 with JSON, SSE, and 13-byte binary deltas.
 
-use std::collections::BTreeMap;
 use std::env;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -16,9 +15,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fieldr_modbus::{FunctionCode, MBAP_HEADER_LEN, ModbusPdu, ModbusTcpFrame};
 use scadar_core::{
-    Cvt, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity, TAG_CATALOG_SCHEMA_VERSION,
-    TagCatalogConfig, TagClass, TagDataType, TagDefinition, TagId, TagValue, VtqSample,
-    WritePolicy, format_rfc5424,
+    Cvt, HistorianSettings, Quality, SecurityEvent, SecurityEventKind, SecuritySeverity,
+    TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagClass, TagDataType, TagDefinition, TagId,
+    TagValue, VtqSample, WritePolicy, format_rfc5424,
 };
 use scadar_hmi::{
     BinaryDelta, MimicPipe, MimicPlacement, compose_isa101_mimic, encode_batch,
@@ -26,8 +25,8 @@ use scadar_hmi::{
 };
 use scadar_store::{
     AuditStore, ComplianceReport, ComplianceReportRequest, ContinuousTagBinding, EffluentStandard,
-    HistorianSample, HistorianStore, HistorianWriter, HistoryQuery, LabSample, SdtConfig,
-    SqliteStore, StoreError, SwingingDoorCompressor,
+    HistorianSample, HistorianStore, HistorianWriter, HistoryQuery, LabSample, SdtDefaults,
+    SqliteStore, StoreError,
 };
 use scadar_worm::{Ed25519SoftwareSigner, HashChain, WormRecord, decode_hex};
 use serde::{Deserialize, Serialize};
@@ -355,17 +354,17 @@ fn poll_modbus_holding_registers(
     }
 }
 
-/// Build a historian with one swinging-door compressor per register spec.
+/// Heartbeat interval (ms) between archived points for every shadow tag.
+const SHADOW_SDT_MAX_INTERVAL_MS: u64 = 60_000;
+
+/// Build a historian with one swinging-door compressor per catalog tag.
+///
+/// Per-tag deviations come from the catalog built out of [`REGISTER_SPECS`].
 fn build_historian() -> Result<HistorianWriter, String> {
-    let mut historian = HistorianWriter::new(BTreeMap::new());
-    for spec in &REGISTER_SPECS {
-        let sdt_cfg = SdtConfig::new(spec.sdt_dev, 0, Some(60_000))
-            .map_err(|e| format!("invalid SDT config: {e}"))?;
-        historian
-            .register_compressor(TagId(spec.tag_id), SwingingDoorCompressor::new(sdt_cfg))
-            .map_err(|e| format!("register compressor: {e}"))?;
-    }
-    Ok(historian)
+    let defaults = SdtDefaults::new(1.0, SHADOW_SDT_MAX_INTERVAL_MS)
+        .map_err(|e| format!("invalid SDT defaults: {e}"))?;
+    HistorianWriter::from_catalog(&build_tag_catalog(), defaults)
+        .map_err(|e| format!("build historian: {e}"))
 }
 
 /// Count an ingest failure in shared state and log it to stderr.
@@ -516,6 +515,10 @@ fn build_tag_catalog() -> TagCatalogConfig {
             max_age_ms: None,
             write_policy: WritePolicy::default(),
             class: TagClass::default(),
+            historian: Some(HistorianSettings {
+                sdt_deviation: Some(spec.sdt_dev),
+                max_interval_ms: Some(SHADOW_SDT_MAX_INTERVAL_MS),
+            }),
         })
         .collect();
     TagCatalogConfig {

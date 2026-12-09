@@ -8,6 +8,7 @@ mod error;
 mod pipeline;
 mod route;
 mod sdt;
+mod sdt_defaults;
 mod spill;
 mod sqlite;
 #[cfg(test)]
@@ -26,6 +27,7 @@ pub use pipeline::{
 };
 pub use route::HistorianWriter;
 pub use sdt::{SdtConfig, SdtPoint, SwingingDoorCompressor};
+pub use sdt_defaults::SdtDefaults;
 pub use spill::{FileSpill, MAX_FRAME_PAYLOAD, SpillConfig, SpillStats, SyncPolicy};
 pub use sqlite::SqliteStore;
 pub use traits::{

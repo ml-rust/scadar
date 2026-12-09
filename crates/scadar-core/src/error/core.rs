@@ -468,6 +468,33 @@ pub enum CoreError {
         max_age_ms: i64,
     },
 
+    /// Per-tag historian SDT deviation is negative or not finite.
+    #[error(
+        "invalid historian sdt_deviation {sdt_deviation} for tag {tag_id}: must be finite and >= 0"
+    )]
+    InvalidHistorianDeviation {
+        /// Tag identifier.
+        tag_id: u32,
+        /// Rejected deviation, formatted (keeps `CoreError: Eq`).
+        sdt_deviation: String,
+    },
+
+    /// Per-tag historian heartbeat interval is zero.
+    #[error("invalid historian max_interval_ms for tag {tag_id}: must be greater than zero")]
+    InvalidHistorianInterval {
+        /// Tag identifier.
+        tag_id: u32,
+    },
+
+    /// Compliance or SOE tag sets an SDT deviation although it is stored raw.
+    #[error("tag {tag_id} class {class:?} is stored raw; historian sdt_deviation is not allowed")]
+    HistorianDeviationOnRawTag {
+        /// Tag identifier.
+        tag_id: u32,
+        /// Declared tag class.
+        class: crate::TagClass,
+    },
+
     /// Control write rejected because the PLC is not in remote mode with usable quality.
     #[error("control write not permitted in mode {mode} with PLC quality {quality}")]
     WriteNotPermittedInMode {

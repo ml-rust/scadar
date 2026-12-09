@@ -10,6 +10,7 @@ mod config;
 mod error;
 mod ha;
 mod handover;
+mod historian_settings;
 mod ingest;
 mod quality;
 mod runtime;
@@ -51,6 +52,7 @@ pub use handover::{
     AlarmSnapshotEntry, AlarmSnapshotSummary, BypassKind, BypassRecord, OperatorSignOff,
     ShiftHandover, ShiftLogbook,
 };
+pub use historian_settings::HistorianSettings;
 pub use ingest::{
     Claim, CriticalRejected, CriticalSpill, DegradedMonitor, IngestAction, IngestStats, IngestTier,
     MAX_CLAIM_BATCH, NoSpill, SCADA_STORAGE_DEGRADED, SystemCondition, TwoTierIngestPolicy,
