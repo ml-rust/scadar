@@ -87,7 +87,7 @@ The demo simulator and the screen above model a wastewater plant. The tag, alarm
 - **Connectivity:** Modbus TCP drivers. With `--features opcua`, an OPC UA client driver and an OPC UA server that publishes every tag to other systems.
 - **Alarms:** ISA-18.2 lifecycle with shelving, out-of-service, flood detection and visible suppression. Bad or stale input holds the alarm and raises a quality alarm.
 - **Control:** select-before-operate, per-tag write policy (single, SBO, four-eyes), readback, and fencing against a stale HA node.
-- **History:** embedded SQLite historian with Swinging Door compression. Compliance and sequence-of-events tags are stored raw and survive storage outages through a crash-safe spill.
+- **History:** embedded SQLite historian with Swinging Door compression, raw and interval queries (average, min, max, totals, data quality) over the web API. Compliance and sequence-of-events tags are stored raw and survive storage outages through a crash-safe spill.
 - **Audit:** Ed25519-signed SHA-256 hash chain with Merkle roots, key rotation and an offline verifier.
 - **Security:** role-based access designed to IEC 62443-4-2 SL-2 requirements (not certified), Argon2id logins, syslog and CEF security events, time-sync and certificate monitors.
 - **High availability:** lease-fenced active-standby pair with a witness.
@@ -148,7 +148,7 @@ target/debug/scadar-fat run --workdir fat-work --report fat-report.json --markdo
 
 ## Roadmap
 
-Next: historian aggregates and interpolation, signed incident bundles, config reload with two-person approval, replicated HA over mTLS, directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
+Next: signed incident bundles, config reload with two-person approval, replicated HA over mTLS, directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
 
 Interlocks stay in the PLC.
 
