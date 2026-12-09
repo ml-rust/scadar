@@ -1,5 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use super::support::{
     DRIVER, FLOW, LEVEL, TempDir, TestResult, loaded, options, rows, sim_host, stored_chain,
@@ -48,11 +50,20 @@ fn comm_loss_is_audited_in_one_chain() -> TestResult {
     let dir = TempDir::new("comm")?;
     let loaded = loaded(&dir, 64)?;
     let host = sim_host(&dir, &loaded, &Arc::new(AtomicBool::new(false)))?;
-    // server.start, comm.lost, comm.restored.
-    wait_for(&host, "comm lost and restored", |h| {
-        h.audit_next_sequence >= 3
-            && h.storage.queue_critical == 0
-            && h.drivers.iter().all(|d| d.comm == CommState::Up)
+    // Wait for the stored chain itself: drivers report Up before the scripted loss too.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let stored = stored_chain(&dir.db()).unwrap_or_default();
+        if stored.iter().any(|r| r.event_type == "comm.restored") {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("comm.restored not stored: {:?}", host.health()).into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    wait_for(&host, "comm restored", |h| {
+        h.storage.queue_critical == 0 && h.drivers.iter().all(|d| d.comm == CommState::Up)
     })?;
     let report = host.shutdown();
     assert!(report.clean(), "{report:?}");
