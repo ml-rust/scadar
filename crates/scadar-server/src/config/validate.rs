@@ -60,6 +60,12 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     }
     out.blank_path("auth.store_path", &cfg.auth.store_path);
     out.blank_path("catalog", &cfg.catalog);
+    if cfg.incident.max_records == 0 {
+        out.add("incident.max_records", "must be at least 1");
+    }
+    if cfg.incident.deadline_ms == 0 {
+        out.add("incident.deadline_ms", "must be at least 1");
+    }
     out.0
 }
 

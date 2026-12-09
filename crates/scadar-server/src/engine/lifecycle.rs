@@ -17,6 +17,28 @@ pub const SHUTDOWN_CANCEL_REASON: &str = "SERVER_SHUTDOWN";
 /// Audit event type sealed by [`super::EngineInput::AuditExport`].
 pub const AUDIT_EXPORT: &str = "audit.export";
 
+/// Audit event type sealed for every incident bundle export.
+pub const INCIDENT_EXPORT: &str = "incident.export";
+
+/// Payload of an `incident.export` record: who exported which window into which bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentExportRecord {
+    /// Exporting user.
+    pub actor: String,
+    /// Where the export ran: `api` or `offline_cli`.
+    pub channel: String,
+    /// Incident bundle identifier.
+    pub incident_id: String,
+    /// Window start in Unix milliseconds.
+    pub from_ms: i64,
+    /// Window end in Unix milliseconds.
+    pub to_ms: i64,
+    /// Audit records in the bundle.
+    pub records: u64,
+    /// Lowercase hex SHA-256 of the exported bundle file bytes.
+    pub bundle_sha256: String,
+}
+
 #[derive(Serialize)]
 struct ExportPayload<'a> {
     actor: &'a str,
@@ -82,6 +104,18 @@ impl Engine {
         };
         self.audit
             .seal(out, now, AUDIT_EXPORT, &payload)
+            .map(|_| ())
+    }
+
+    /// Seal one `incident.export` record.
+    pub(super) fn on_incident_export(
+        &mut self,
+        now: i64,
+        record: &IncidentExportRecord,
+        out: &mut Outputs,
+    ) -> Result<(), EngineError> {
+        self.audit
+            .seal(out, now, INCIDENT_EXPORT, record)
             .map(|_| ())
     }
 

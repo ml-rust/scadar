@@ -1,18 +1,21 @@
-//! Lightweight offline WORM archive verifier depending only on `scadar-worm` and `serde_json`.
+//! Lightweight offline WORM archive and incident bundle verifier depending only on
+//! `scadar-worm` and `serde_json`.
 //!
 //! The bundle's trust store is accepted only when anchored to the Ed25519 root public key
-//! given with `--trust-root`.
+//! given with `--trust-root`. A bundle whose `kind` is `scadar.incident` is checked as an
+//! incident bundle; any other bundle as an archive bundle.
 
 use std::env;
 use std::fs;
 use std::process::ExitCode;
 
 use scadar_worm::{
-    ArchiveBundle, MANIFEST_SCHEMA_VERSION, SigAlg, TrustRoot, WormError, verify_bundle,
+    ArchiveBundle, INCIDENT_BUNDLE_KIND, IncidentBundle, MANIFEST_SCHEMA_VERSION, SigAlg,
+    TrustRoot, WormError, verify_bundle, verify_incident_bundle,
 };
 
 const USAGE: &str =
-    "usage: scadar-verify --trust-root <ed25519-public-key-hex> <archive-bundle.json>";
+    "usage: scadar-verify --trust-root <ed25519-public-key-hex> <archive-or-incident-bundle.json>";
 
 /// Parsed command-line arguments.
 struct Args {
@@ -68,6 +71,9 @@ fn run() -> Result<String, String> {
     // Report an unsupported schema explicitly rather than as a missing-field parse error.
     let value: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|e| format!("failed to parse archive bundle JSON '{path}': {e}"))?;
+    if value.get("kind").and_then(serde_json::Value::as_str) == Some(INCIDENT_BUNDLE_KIND) {
+        return verify_incident(value, path, &trust_root);
+    }
     let schema = value
         .get("manifest")
         .and_then(|m| m.get("schema_version"))
@@ -86,6 +92,19 @@ fn run() -> Result<String, String> {
         .map_err(|e| format!("failed to parse archive bundle JSON '{path}': {e}"))?;
     let report = verify_bundle(&bundle, &trust_root)
         .map_err(|e| format!("archive verification failed for '{path}': {e}"))?;
+    serde_json::to_string_pretty(&report)
+        .map_err(|e| format!("failed to serialize verification report: {e}"))
+}
+
+fn verify_incident(
+    value: serde_json::Value,
+    path: &str,
+    trust_root: &TrustRoot,
+) -> Result<String, String> {
+    let bundle: IncidentBundle = serde_json::from_value(value)
+        .map_err(|e| format!("failed to parse incident bundle JSON '{path}': {e}"))?;
+    let report = verify_incident_bundle(&bundle, trust_root)
+        .map_err(|e| format!("incident bundle verification failed for '{path}': {e}"))?;
     serde_json::to_string_pretty(&report)
         .map_err(|e| format!("failed to serialize verification report: {e}"))
 }

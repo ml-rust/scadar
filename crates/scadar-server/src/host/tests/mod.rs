@@ -1,5 +1,6 @@
 mod api;
 mod client;
+mod incident;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod pair;

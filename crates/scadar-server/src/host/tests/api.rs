@@ -15,7 +15,7 @@ use crate::host::{CommState, Host, HostError, add_user};
 const OP_BINARY: u8 = 0x2;
 const OP_CLOSE: u8 = 0x8;
 
-fn start(dir: &TempDir) -> Result<(Host, SocketAddr), Box<dyn Error>> {
+pub(super) fn start(dir: &TempDir) -> Result<(Host, SocketAddr), Box<dyn Error>> {
     let loaded = loaded(dir, 1_000)?;
     add_user(
         &loaded,
@@ -46,7 +46,7 @@ fn deadline(secs: u64) -> Result<Instant, Box<dyn Error>> {
 }
 
 /// Repeat `f` every 20 ms until it returns `Some`, for at most 20 s.
-fn eventually<T>(
+pub(super) fn eventually<T>(
     what: &str,
     mut f: impl FnMut() -> Result<Option<T>, Box<dyn Error>>,
 ) -> Result<T, Box<dyn Error>> {
@@ -62,12 +62,12 @@ fn eventually<T>(
     }
 }
 
-fn login(addr: SocketAddr, user: &str, password: &str) -> Result<Reply, Box<dyn Error>> {
+pub(super) fn login(addr: SocketAddr, user: &str, password: &str) -> Result<Reply, Box<dyn Error>> {
     let body = serde_json::json!({ "user": user, "password": password }).to_string();
     request(addr, "POST", "/api/login", None, Some(&body))
 }
 
-fn token_of(reply: &Reply) -> Result<String, Box<dyn Error>> {
+pub(super) fn token_of(reply: &Reply) -> Result<String, Box<dyn Error>> {
     let json: serde_json::Value = serde_json::from_str(&reply.body)?;
     Ok(json
         .get("token")

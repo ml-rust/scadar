@@ -14,11 +14,13 @@ mod driver;
 mod engine;
 mod host;
 mod http;
+mod incident;
 
 pub use config::node_id_is_valid;
 pub use config::{
-    AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DEFAULT_HA_POLL_MS, DriverArea,
-    DriverKind, DriverSpec, EpochSource, HaMode, HaSection, HttpConfig, LoadedConfig, NodeConfig,
+    AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DEFAULT_HA_POLL_MS,
+    DEFAULT_INCIDENT_DEADLINE_MS, DEFAULT_INCIDENT_MAX_RECORDS, DriverArea, DriverKind, DriverSpec,
+    EpochSource, HaMode, HaSection, HttpConfig, IncidentConfig, LoadedConfig, NodeConfig,
     OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy,
     OpcUaServerConfig, OpcUaServerSecurity, OpcUaSpec, OpcUaUserAuth, PointDataKind, PointSpec,
     RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource, SecuritySection, ServerConfig,
@@ -35,14 +37,14 @@ pub use driver::{
 };
 pub use engine::{
     AUDIT_EXPORT, Annunciation, AuditHead, AuditSetup, ConditionChange, DriverWrite, Engine,
-    EngineError, EngineInput, EngineOptions, HA_ROLE, OperatorAction, OperatorCommand,
-    OperatorReply, Outputs, PeerView, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH, SERVER_START,
-    SERVER_STOP,
+    EngineError, EngineInput, EngineOptions, HA_ROLE, INCIDENT_EXPORT, IncidentExportRecord,
+    OperatorAction, OperatorCommand, OperatorReply, Outputs, PeerView, SCADA_COMM_LOSS,
+    SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP,
 };
 pub use host::{
     CommState, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe, HealthReport, Host,
     HostError, HostOptions, HostReport, OpcUaServerHealth, PeerHealth, PeerOverride, PeerState,
-    ShutdownHandle, StorageHealth, StorageSummary, add_user,
+    ShutdownHandle, StorageHealth, StorageSummary, add_user, export_incident_offline,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,
@@ -50,4 +52,8 @@ pub use http::{
     HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD, MAX_SERVER_PAYLOAD, MAX_TOKEN_LEN,
     OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken, SignedLease,
     WsClient, WsMessage, decode_deltas, encode_masked_frame, parse_server_frame, send_request,
+};
+pub use incident::{
+    AssetEntry, ExportRequest, ExportedBundle, IncidentContext, IncidentError, LiveView,
+    build_bundle, parse_time_ms,
 };

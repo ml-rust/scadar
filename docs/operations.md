@@ -20,6 +20,7 @@ Rust 1.95 or newer is needed to build. Check the install with `scadar` (no argum
 | `scadar print-default-catalog` | Print the example tag catalog the example configuration refers to. |
 | `scadar add-user --config <path> --user <name> --role <role>` | Create or replace a login. The password is the first line of stdin. |
 | `scadar run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]` | Run a node until a stop is requested. |
+| `scadar incident-export --config <path> --from <time> --to <time> --out <path> [--actor <name>]` | Write a signed incident bundle from the store of a stopped node. See [Incident Bundle](#incident-bundle). |
 
 Roles: `viewer`, `operator`, `engineer`, `admin`, `auditor`.
 
@@ -338,6 +339,7 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
 | GET | `/api/history/raw` | session with telemetry view | Stored samples of one tag. See History Queries. |
 | GET | `/api/history/agg` | session with telemetry view | Interval aggregates of one tag. See History Queries. |
+| POST | `/api/incident/export` | session with audit export | Signed incident bundle. Body `{"from","to"}`, each Unix milliseconds or an RFC 3339 string. See [Incident Bundle](#incident-bundle). |
 | GET | `/ws` | session (header, cookie, or `token` query) | WebSocket live feed. |
 
 `POST /api/control` body fields:
@@ -408,6 +410,61 @@ Connect to `GET /ws` with a standard RFC 6455 handshake (version 13).
 - The server pings every 15 s. A client silent for 30 s is closed with 1001. Client frames must be masked and at most 4096 bytes.
 - A client that falls behind is dropped with close code 1008. Reconnect to get a new snapshot.
 - On server stop, clients get 1001.
+
+## Incident Bundle
+
+An incident bundle is one signed JSON file covering a time window. Hand it to an investigator, who checks it offline with `scadar-verify`.
+
+Export from a running node (role `auditor`, the role that holds audit export):
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"from":"2026-12-01T08:00:00Z","to":"2026-12-01T09:00:00Z"}' \
+  http://node:8080/api/incident/export > bundle.json
+```
+
+Export from a stopped node, reading its store directly:
+
+```sh
+scadar incident-export --config site.yaml --from 2026-12-01T08:00:00Z \
+  --to 2026-12-01T09:00:00Z --out bundle.json --actor alice
+```
+
+Stop the node first. The command probes `http.bind` (resolving a host name and trying every address) and refuses while a node answers or when the bind cannot be resolved, but the probe is best effort and does not replace stopping the node. It also refuses when `--out` exists and while the critical spill holds audit records not yet in the store; start the node once to deliver them. It prints the public key to pin.
+
+Verify, pinning the node's audit public key obtained out of band:
+
+```sh
+scadar-verify --trust-root <node audit public key hex> bundle.json
+```
+
+`scadar-verify` checks that the first record links to the anchor hash in the manifest, every hash link and record signature, the Merkle root, the digest of every snapshot, and the manifest signature. Any change fails with the reason.
+
+What the bundle holds:
+
+| Part | Content |
+| --- | --- |
+| `records` | Every audit record from the first to the last whose timestamp is in the window, with no gap. Forwarded security events are audit records, so they are here. |
+| `manifest` | Window, anchor hash (the record before the slice), Merkle root, head hash, snapshot digests, Ed25519 signature by the node's audit key. |
+| `snapshots.node` | Node id, site, mode, scadar version, export time, actor, channel, signing key id and public key. |
+| `snapshots.config` | SHA-256 of the configuration file bytes and of the tag catalog bytes, and the tag count. |
+| `snapshots.assets` | Per driver: id, kind, endpoint (credentials, query, and fragment removed), Modbus unit id, OPC UA namespace indexes, point count. |
+| `snapshots.security_events` | Sequence, time, and type of each `security.*` record in the slice. |
+| `snapshots.time_sync` | Clock-step and time-sync records in the slice; active clock conditions when exported from a running node. |
+| `snapshots.health` | The health report at export, without drivers' free-text last errors; marked not observed for an offline export. |
+
+Not included: the configuration and catalog text, the signing seed, the pair secret, passwords, historian samples, and security events the rate limiter folded into summary records (the summary records are included). Events a SIEM sink dropped are still in the audit chain.
+
+The offline command writes the bundle file first (synced, then renamed into place without overwriting) and appends the record only afterward; if the append fails, the file is removed. Every export seals an `incident.export` audit record naming the actor, channel, window, record count, and the SHA-256 of the bundle file.
+
+Limits, under `incident` in the configuration:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `max_records` | `100000` | A window holding more audit records is refused; narrow it. |
+| `deadline_ms` | `10000` | Longest store read; a slower export is refused. |
+
+A window that spans a change of the audit signing key is refused, because the bundle carries only the current key.
 
 ## SIEM Sink
 

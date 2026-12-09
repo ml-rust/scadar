@@ -17,8 +17,9 @@ pub use driver::{DriverArea, DriverKind, DriverSpec, PointDataKind, PointSpec, W
 pub use error::{ConfigIssue, ServerError, ServerResult};
 pub use load::{LoadedConfig, load, parse};
 pub use model::{
-    AlarmSpec, AuditConfig, AuthSection, CertSpec, DEFAULT_HA_POLL_MS, EpochSource, HaMode,
-    HaSection, HttpConfig, NodeConfig, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
+    AlarmSpec, AuditConfig, AuthSection, CertSpec, DEFAULT_HA_POLL_MS,
+    DEFAULT_INCIDENT_DEADLINE_MS, DEFAULT_INCIDENT_MAX_RECORDS, EpochSource, HaMode, HaSection,
+    HttpConfig, IncidentConfig, NodeConfig, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
     SecuritySection, ServerConfig, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
     SyncSpec,
 };

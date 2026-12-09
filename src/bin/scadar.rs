@@ -1,5 +1,5 @@
-//! `scadar` server command line: run a node, check a configuration, add a user, and print
-//! the example configuration.
+//! `scadar` server command line: run a node, check a configuration, add a user, export an
+//! incident bundle, and print the example configuration.
 
 use std::env;
 use std::io::{BufRead, Read};
@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use scadar_core::Role;
-use scadar_server::{Host, HostOptions, ShutdownHandle, SystemClock, add_user, load};
+use scadar_server::{
+    Clock, Host, HostOptions, ShutdownHandle, SystemClock, add_user, export_incident_offline, load,
+    parse_time_ms,
+};
 use zeroize::Zeroize;
 
 const EXAMPLE_CONFIG: &str = include_str!("../../examples/server/scadar.yaml");
@@ -23,6 +26,11 @@ const USAGE: &str = "usage: scadar <command>
                             create or replace a login in the config's auth.store_path;
                             reads the password from the first line of stdin; role is
                             viewer, operator, engineer, admin, or auditor
+  incident-export --config <path> --from <time> --to <time> --out <path> [--actor <name>]
+                            write a signed incident bundle for a window from the store of
+                            a stopped node and seal an incident.export audit record; times
+                            are Unix milliseconds or RFC 3339; verify the bundle with
+                            scadar-verify --trust-root <printed public key>
   run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]
                             run a node until SIGINT, SIGTERM, or SIGHUP arrives, the
                             stop file appears, or stdin closes; relative storage paths
@@ -158,6 +166,58 @@ fn add_user_cmd(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+fn incident_export_cmd(args: &[&str]) -> Result<(), String> {
+    let (mut config, mut from, mut to, mut out, mut actor) = (None, None, None, None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let slot = match *arg {
+            "--config" => &mut config,
+            "--from" => &mut from,
+            "--to" => &mut to,
+            "--out" => &mut out,
+            "--actor" => &mut actor,
+            _ => return Err(USAGE.to_owned()),
+        };
+        *slot = it.next().copied();
+    }
+    let (Some(config), Some(from), Some(to), Some(out)) = (config, from, to, out) else {
+        return Err(USAGE.to_owned());
+    };
+    let window = (
+        parse_time_ms(from).map_err(|e| e.to_string())?,
+        parse_time_ms(to).map_err(|e| e.to_string())?,
+    );
+    let out = Path::new(out);
+    if out.exists() {
+        return Err(format!(
+            "{} already exists; choose a new --out",
+            out.display()
+        ));
+    }
+    let path = Path::new(config);
+    let loaded = load(path).map_err(|e| e.to_string())?;
+    let now = i64::try_from(SystemClock.now_ms()).unwrap_or(i64::MAX);
+    let exported = export_incident_offline(
+        &loaded,
+        path.parent(),
+        window,
+        actor.unwrap_or("local-cli"),
+        now,
+        out,
+    )
+    .map_err(|e| e.to_string())?;
+    let r = &exported.record;
+    println!(
+        "scadar: incident bundle {} written to {} ({} audit records, sha256 {}); verify with scadar-verify --trust-root {}",
+        r.incident_id,
+        out.display(),
+        r.records,
+        r.bundle_sha256,
+        exported.public_key_hex
+    );
+    Ok(())
+}
+
 fn check_config(path: &str) -> Result<(), String> {
     let loaded = load(Path::new(path)).map_err(|e| e.to_string())?;
     let cfg = &loaded.config;
@@ -189,6 +249,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         ["run", rest @ ..] => run_node(rest),
         ["add-user", rest @ ..] => add_user_cmd(rest),
+        ["incident-export", rest @ ..] => incident_export_cmd(rest),
         _ => Err(USAGE.to_owned()),
     }
 }

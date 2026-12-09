@@ -195,6 +195,8 @@ pub enum EngineInput {
         /// Records handed out.
         records: u64,
     },
+    /// An incident bundle was exported: seals one `incident.export` record.
+    IncidentExport(super::lifecycle::IncidentExportRecord),
     /// Host clock observation.
     TimeSample(TimeSample),
     /// Current certificate validity ends.

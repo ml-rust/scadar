@@ -11,11 +11,14 @@ use super::engine_loop::CvtSnapshot;
 use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
+use super::incident::IncidentParts;
 use super::options::HostOptions;
+use super::secrets;
 use super::user_book::UserBook;
 use crate::config::LoadedConfig;
 use crate::engine::EngineInput;
 use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer};
+use crate::incident::IncidentContext;
 
 /// Host state the HTTP backend reads and drives.
 pub(super) struct ServeParts {
@@ -53,6 +56,10 @@ pub(super) fn start_http(
         .iter()
         .map(|t| (t.name.clone(), (t.id, t.data_type)))
         .collect();
+    let incident = IncidentParts {
+        ctx: IncidentContext::from_loaded(loaded),
+        signer: secrets::signer(&cfg.audit)?,
+    };
     let backend: Arc<dyn ApiBackend> = Arc::new(HostApi::new(ApiParts {
         cvt: parts.cvt,
         fanout: parts.fanout,
@@ -66,6 +73,7 @@ pub(super) fn start_http(
         db_path: parts.db_path,
         tick_ms: parts.tick_ms,
         ha_secret: parts.ha_secret,
+        incident,
     })?);
     let limits = HttpLimits {
         max_clients: usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),

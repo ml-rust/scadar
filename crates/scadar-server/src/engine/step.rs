@@ -66,6 +66,7 @@ impl Engine {
                 from_sequence,
                 records,
             } => self.on_audit_export(now, &actor, from_sequence, records, out),
+            EngineInput::IncidentExport(record) => self.on_incident_export(now, &record, out),
             EngineInput::TimeSample(sample) => self.on_time_sample(now, sample, out),
             EngineInput::Certificates(certs) => self.on_certificates(now, &certs, out),
             EngineInput::Storage(condition) => self.on_storage(now, condition, out),

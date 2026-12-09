@@ -359,6 +359,43 @@ pub struct ServerConfig {
     /// OPC UA server; default disabled.
     #[serde(default)]
     pub opcua_server: OpcUaServerConfig,
+    /// Incident bundle export limits.
+    #[serde(default)]
+    pub incident: IncidentConfig,
+}
+
+/// Default most audit records one incident bundle may hold.
+pub const DEFAULT_INCIDENT_MAX_RECORDS: u64 = 100_000;
+/// Default longest time one incident export may spend reading the store, in milliseconds.
+pub const DEFAULT_INCIDENT_DEADLINE_MS: u64 = 10_000;
+
+/// Incident bundle export limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IncidentConfig {
+    /// Most audit records one bundle may hold; larger windows are refused. Default 100000.
+    #[serde(default = "default_incident_max_records")]
+    pub max_records: u64,
+    /// Longest time one export may spend reading the store, in milliseconds. Default 10000.
+    #[serde(default = "default_incident_deadline_ms")]
+    pub deadline_ms: u64,
+}
+
+const fn default_incident_max_records() -> u64 {
+    DEFAULT_INCIDENT_MAX_RECORDS
+}
+
+const fn default_incident_deadline_ms() -> u64 {
+    DEFAULT_INCIDENT_DEADLINE_MS
+}
+
+impl Default for IncidentConfig {
+    fn default() -> Self {
+        Self {
+            max_records: DEFAULT_INCIDENT_MAX_RECORDS,
+            deadline_ms: DEFAULT_INCIDENT_DEADLINE_MS,
+        }
+    }
 }
 
 impl ServerConfig {

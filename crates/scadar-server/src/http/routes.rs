@@ -22,7 +22,10 @@ const MAX_USER_LEN: usize = 64;
 /// Shortest and longest accepted lease nonce, in hex characters.
 const NONCE_HEX_LEN: std::ops::RangeInclusive<usize> = 32..=64;
 
-const KNOWN_PATHS: [&str; 11] = [
+/// Path of the incident bundle export.
+const INCIDENT_PATH: &str = "/api/incident/export";
+
+const KNOWN_PATHS: [&str; 12] = [
     "/healthz",
     "/readyz",
     "/metrics",
@@ -32,6 +35,7 @@ const KNOWN_PATHS: [&str; 11] = [
     "/api/audit",
     HISTORY_RAW_PATH,
     HISTORY_AGG_PATH,
+    INCIDENT_PATH,
     HA_LEASE_PATH,
     "/ws",
 ];
@@ -50,6 +54,7 @@ pub(super) fn handle(backend: &dyn ApiBackend, req: &mut Request, peer: &str) ->
         ("GET", "/api/audit") => audit(backend, req),
         ("GET", HISTORY_RAW_PATH) => history::raw(backend, req),
         ("GET", HISTORY_AGG_PATH) => history::aggregates(backend, req),
+        ("POST", INCIDENT_PATH) => incident(backend, req),
         ("GET", HA_LEASE_PATH) => ha_lease(backend, req),
         (_, path) if KNOWN_PATHS.contains(&path) => Err(ApiError::MethodNotAllowed),
         _ => Err(ApiError::NotFound),
@@ -226,6 +231,41 @@ fn audit(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> 
     }
     let lines = backend.audit_export(&token, from, limit)?;
     Ok(Response::ok(NDJSON, lines))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IncidentBody {
+    from: serde_json::Value,
+    to: serde_json::Value,
+}
+
+/// Window bound as Unix milliseconds or an RFC 3339 string.
+fn bound(value: &serde_json::Value, name: &str) -> Result<i64, ApiError> {
+    match value {
+        serde_json::Value::Number(n) => n.as_i64(),
+        serde_json::Value::String(s) => crate::incident::parse_time_ms(s).ok(),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        ApiError::BadRequest(format!(
+            "'{name}' must be Unix milliseconds or an RFC 3339 timestamp"
+        ))
+    })
+}
+
+/// Signed incident bundle for a time window; needs `export_audit`.
+fn incident(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> {
+    let (token, _) = auth::require(
+        backend,
+        req,
+        TokenSource::HeaderOrCookie,
+        Permission::ExportAudit,
+    )?;
+    let body: IncidentBody = parse_json(req)?;
+    let bundle =
+        backend.incident_export(&token, bound(&body.from, "from")?, bound(&body.to, "to")?)?;
+    Ok(Response::ok(JSON, bundle))
 }
 
 /// Peer lease for an HA pair: no session, the reply is authenticated by its HMAC.

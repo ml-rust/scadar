@@ -78,7 +78,7 @@ impl Drop for Host {
     }
 }
 
-fn resolve(base: Option<&Path>, path: &Path) -> PathBuf {
+pub(super) fn resolve(base: Option<&Path>, path: &Path) -> PathBuf {
     match base {
         Some(base) if path.is_relative() => base.join(path),
         _ => path.to_path_buf(),

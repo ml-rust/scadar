@@ -9,6 +9,8 @@ mod ha_state;
 mod ha_wire;
 mod health;
 mod history;
+mod incident;
+mod incident_offline;
 mod metrics;
 #[cfg(feature = "opcua")]
 mod opcua;
@@ -32,6 +34,7 @@ pub use ha_state::{HaHealth, PeerHealth, PeerState};
 pub use health::{
     CommState, DriverHealth, HealthProbe, HealthReport, OpcUaServerHealth, StorageHealth,
 };
+pub use incident_offline::export_incident_offline;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};
 pub use shutdown::ShutdownHandle;
 pub use users::add_user;

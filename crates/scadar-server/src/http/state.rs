@@ -76,6 +76,18 @@ pub trait ApiBackend: Send + Sync {
         let _ = (tag, spec);
         Err(ApiError::NotFound)
     }
+    /// Export a signed incident bundle over `from_ms..=to_ms` as JSON.
+    ///
+    /// The default, for a backend without incident export, is [`ApiError::NotFound`].
+    fn incident_export(
+        &self,
+        token: &SessionToken,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<u8>, ApiError> {
+        let _ = (token, from_ms, to_ms);
+        Err(ApiError::NotFound)
+    }
     /// This node's HA lease view echoing `nonce`, signed with the pair secret.
     ///
     /// The default, for a node outside an HA pair, is [`ApiError::NotFound`].

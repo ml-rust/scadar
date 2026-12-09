@@ -19,6 +19,7 @@ use super::ha_poll::PairSecret;
 use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, sign};
 use super::health::HealthProbe;
 use super::history::HistoryReader;
+use super::incident::{IncidentParts, export_live};
 use super::metrics::{ApiCounts, render};
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
@@ -53,6 +54,7 @@ pub(super) struct ApiParts {
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
     pub(super) ha_secret: Option<PairSecret>,
+    pub(super) incident: IncidentParts,
 }
 
 /// HTTP backend bound to one host.
@@ -73,6 +75,8 @@ pub(super) struct HostApi {
     reply_wait: Duration,
     /// Pair secret signing lease replies; `None` outside a pair.
     ha_secret: Option<PairSecret>,
+    /// Incident export context and the audit signing key.
+    incident: IncidentParts,
 }
 
 impl HostApi {
@@ -94,6 +98,7 @@ impl HostApi {
             next_correlation: AtomicU64::new(1),
             reply_wait,
             ha_secret: parts.ha_secret,
+            incident: parts.incident,
         })
     }
 
@@ -178,6 +183,24 @@ impl HostApi {
             db_path: &self.db_path,
             tags: &self.tags,
             wait: self.reply_wait,
+        }
+    }
+
+    /// Live session holding [`Permission::ExportAudit`].
+    fn exporter(&self, token: &SessionToken) -> Result<AuthSession, ApiError> {
+        let session = self
+            .sessions
+            .get(token, self.now())
+            .ok_or(ApiError::Unauthorized)?;
+        let role = session.effective_role();
+        if role.has_permission(Permission::ExportAudit) {
+            Ok(session)
+        } else {
+            Err(ApiError::Forbidden(format!(
+                "role '{}' lacks '{}'",
+                role.as_str(),
+                Permission::ExportAudit.as_str()
+            )))
         }
     }
 
@@ -287,20 +310,7 @@ impl ApiBackend for HostApi {
         from_seq: u64,
         limit: u32,
     ) -> Result<Vec<u8>, ApiError> {
-        let session = self
-            .sessions
-            .get(token, self.now())
-            .ok_or(ApiError::Unauthorized)?;
-        if !session
-            .effective_role()
-            .has_permission(Permission::ExportAudit)
-        {
-            return Err(ApiError::Forbidden(format!(
-                "role '{}' lacks '{}'",
-                session.effective_role().as_str(),
-                Permission::ExportAudit.as_str()
-            )));
-        }
+        let session = self.exporter(token)?;
         let (lines, records) = self.read_audit(from_seq, limit)?;
         // The export is handed out only once its audit record is queued.
         self.submit(
@@ -330,6 +340,26 @@ impl ApiBackend for HostApi {
         spec: AggregateSpec,
     ) -> Result<Vec<IntervalAggregate>, ApiError> {
         self.history().aggregates(tag, spec)
+    }
+
+    fn incident_export(
+        &self,
+        token: &SessionToken,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<u8>, ApiError> {
+        let session = self.exporter(token)?;
+        let exported = export_live(
+            &self.incident,
+            &self.db_path,
+            &self.probe,
+            session.username(),
+            (from_ms, to_ms),
+            self.now(),
+        )?;
+        // The bundle is handed out only once its audit record is queued.
+        self.submit(EngineInput::IncidentExport(exported.record), None)?;
+        Ok(exported.json)
     }
 
     /// Lease view of this node for its pair peer, signed with the pair secret.

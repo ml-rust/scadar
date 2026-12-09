@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use scadar_core::TagCatalogConfig;
+use scadar_worm::sha256_hex;
 use serde::Deserialize;
 
 use super::error::{ServerError, ServerResult};
@@ -17,6 +18,10 @@ pub struct LoadedConfig {
     pub catalog: TagCatalogConfig,
     /// Catalog path after resolving against the config file's directory.
     pub catalog_path: PathBuf,
+    /// Lowercase hex SHA-256 of the configuration file bytes as loaded.
+    pub config_sha256: String,
+    /// Lowercase hex SHA-256 of the tag catalog file bytes as loaded.
+    pub catalog_sha256: String,
 }
 
 #[derive(Deserialize)]
@@ -52,15 +57,16 @@ fn read(path: &Path) -> ServerResult<String> {
 /// A relative `catalog` path resolves against the directory of `path`. All validation
 /// findings are returned together in [`ServerError::Validation`].
 pub fn load(path: &Path) -> ServerResult<LoadedConfig> {
-    let config = parse(&read(path)?)?;
+    let text = read(path)?;
+    let config = parse(&text)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let catalog_path = base.join(&config.catalog);
-    let catalog = TagCatalogConfig::from_yaml_str(&read(&catalog_path)?).map_err(|source| {
-        ServerError::Catalog {
+    let catalog_text = read(&catalog_path)?;
+    let catalog =
+        TagCatalogConfig::from_yaml_str(&catalog_text).map_err(|source| ServerError::Catalog {
             path: catalog_path.display().to_string(),
             source,
-        }
-    })?;
+        })?;
     let issues = validate(&config, &catalog);
     if !issues.is_empty() {
         return Err(ServerError::Validation { issues });
@@ -69,5 +75,7 @@ pub fn load(path: &Path) -> ServerResult<LoadedConfig> {
         config,
         catalog,
         catalog_path,
+        config_sha256: sha256_hex(text.as_bytes()),
+        catalog_sha256: sha256_hex(catalog_text.as_bytes()),
     })
 }

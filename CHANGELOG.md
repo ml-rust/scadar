@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `incident`: one action exports a signed incident bundle for a time window, holding the audit records and security events, configuration and catalog digests, the driver register, time sync state, and node health, and investigators can check it offline. Run `scadar incident-export` on a stopped node or call the export from the web API, then check the file with `scadar-verify`, as shown in the operations guide.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
