@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
@@ -26,6 +26,8 @@ use super::serve::{ServeParts, start_http};
 use super::shutdown::spawn;
 use super::siem::SiemWriter;
 use super::storage::StorageWorker;
+use super::user_book::UserBook;
+use super::users::{load_store, store_path};
 use crate::config::{LoadedConfig, ServerError};
 use crate::driver::{Clock, DriverRunner, FieldDriver, RunnerConfig, build_driver};
 use crate::engine::{AuditHead, AuditSetup, Engine};
@@ -52,6 +54,8 @@ pub struct Host {
     pub(super) http_stop: Arc<AtomicBool>,
     pub(super) ha_poll: Option<JoinHandle<()>>,
     pub(super) ha_stop: Arc<AtomicBool>,
+    #[cfg(feature = "opcua")]
+    pub(super) opcua: Option<super::opcua::OpcUaServer>,
 }
 
 impl fmt::Debug for Host {
@@ -215,6 +219,8 @@ impl Host {
             http_stop: Arc::new(AtomicBool::new(false)),
             ha_poll: None,
             ha_stop: Arc::new(AtomicBool::new(false)),
+            #[cfg(feature = "opcua")]
+            opcua: None,
         };
         let (api_tx, api_rx) = sync_channel(API_QUEUE_DEPTH);
         let (auth_tx, auth_rx) = sync_channel(AUTH_QUEUE_DEPTH);
@@ -223,6 +229,12 @@ impl Host {
             usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),
         ));
         if options.serve_http {
+            let path = store_path(loaded, options.base_dir.as_deref());
+            let store = load_store(&path, cfg.auth.config)?;
+            let users = Arc::new(UserBook::new(store, path));
+            let auth_dropped = Arc::new(AtomicU64::new(0));
+            #[cfg(feature = "opcua")]
+            let (ua_users, ua_auth) = (Arc::clone(&users), auth_tx.clone());
             host.http = Some(start_http(
                 loaded,
                 &options,
@@ -232,12 +244,43 @@ impl Host {
                     probe: host.probe.clone(),
                     calls: api_tx,
                     auth: auth_tx,
+                    auth_dropped: Arc::clone(&auth_dropped),
                     db_path,
                     tick_ms,
                     stop: Arc::clone(&host.http_stop),
                     ha_secret: pair.as_ref().map(|p| Arc::clone(&p.secret)),
+                    users,
                 },
             )?);
+            #[cfg(feature = "opcua")]
+            if cfg.opcua_server.enabled {
+                let ua = &cfg.opcua_server;
+                host.opcua = Some(super::opcua::OpcUaServer::start(
+                    super::opcua::OpcUaParts {
+                        config: ua.clone(),
+                        bind: options
+                            .opcua_bind
+                            .clone()
+                            .unwrap_or_else(|| ua.bind.clone()),
+                        pki_dir: resolve(options.base_dir.as_deref(), &ua.pki_dir),
+                        node_id: cfg.node.id.clone(),
+                        tags: loaded
+                            .catalog
+                            .tags
+                            .iter()
+                            .map(|t| (t.id, t.name.clone(), t.data_type))
+                            .collect(),
+                        cvt: Arc::clone(&host.cvt),
+                        fanout: Arc::clone(&fanout),
+                        state: Arc::clone(&state),
+                        users: ua_users,
+                        auth: ua_auth,
+                        auth_dropped,
+                        clock: Arc::clone(&options.clock),
+                    },
+                )?);
+                state.opcua_enabled.store(true, Ordering::Release);
+            }
         } else {
             drop(api_tx);
             drop(auth_tx);

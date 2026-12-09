@@ -5,12 +5,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use scadar_core::{
-    AuthSession, CoreError, CredentialStore, LoginChannel, Permission, TagDataType, VtqSample,
-};
+use scadar_core::{AuthSession, CoreError, Permission, TagDataType, VtqSample};
 use scadar_store::{AuditStore, SqliteStore};
 
 use super::bridge::{ApiCall, Fanout, send_within};
@@ -22,7 +20,7 @@ use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, sign};
 use super::health::HealthProbe;
 use super::metrics::{ApiCounts, render};
 use super::sessions::SessionTable;
-use super::users::{encode_store, write_store};
+use super::user_book::UserBook;
 use crate::driver::Clock;
 use crate::engine::{EngineInput, OperatorCommand, OperatorReply};
 use crate::http::{
@@ -46,10 +44,11 @@ pub(super) struct ApiParts {
     pub(super) probe: HealthProbe,
     pub(super) calls: SyncSender<ApiCall>,
     pub(super) auth: SyncSender<EngineInput>,
+    /// Count of login audit inputs dropped on a full queue, shared with other front ends.
+    pub(super) auth_dropped: Arc<AtomicU64>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
-    pub(super) users: CredentialStore,
-    pub(super) users_path: PathBuf,
+    pub(super) users: Arc<UserBook>,
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
     pub(super) ha_secret: Option<PairSecret>,
@@ -63,13 +62,10 @@ pub(super) struct HostApi {
     calls: SyncSender<ApiCall>,
     /// Login audit inputs; full means a login flood, never a reason to stall operators.
     auth: SyncSender<EngineInput>,
-    auth_dropped: AtomicU64,
+    auth_dropped: Arc<AtomicU64>,
     clock: Arc<dyn Clock>,
     tags: BTreeMap<String, (u32, TagDataType)>,
-    users: Mutex<CredentialStore>,
-    users_path: PathBuf,
-    /// Serializes user store writes; the only lock held across file I/O.
-    persist: Mutex<()>,
+    users: Arc<UserBook>,
     sessions: SessionTable,
     db_path: PathBuf,
     next_correlation: AtomicU64,
@@ -88,12 +84,10 @@ impl HostApi {
             probe: parts.probe,
             calls: parts.calls,
             auth: parts.auth,
-            auth_dropped: AtomicU64::new(0),
+            auth_dropped: parts.auth_dropped,
             clock: parts.clock,
             tags: parts.tags,
-            users: Mutex::new(parts.users),
-            users_path: parts.users_path,
-            persist: Mutex::new(()),
+            users: parts.users,
             sessions: SessionTable::new(MAX_SESSIONS)?,
             db_path: parts.db_path,
             next_correlation: AtomicU64::new(1),
@@ -141,21 +135,6 @@ impl HostApi {
             ),
             RecvTimeoutError::Disconnected => ApiError::Unavailable("engine stopped".into()),
         })
-    }
-
-    /// Persist the store after a login rewrote a hash. The persist mutex orders whole
-    /// snapshot-and-write cycles, so a later snapshot is never overwritten by an earlier
-    /// one; the user-store lock is held only while serializing. A failed write keeps the
-    /// old hash on disk until the next rehash and is reported on stderr.
-    fn persist_users(&self) {
-        let _order = self.persist.lock().unwrap_or_else(PoisonError::into_inner);
-        let json = {
-            let users = self.users.lock().unwrap_or_else(PoisonError::into_inner);
-            encode_store(&users, &self.users_path)
-        };
-        if let Err(e) = json.and_then(|json| write_store(&self.users_path, &json)) {
-            eprintln!("scadar: user store not saved after a password rehash: {e}");
-        }
     }
 
     /// One operator request on `session`, whose lock the caller holds.
@@ -263,12 +242,7 @@ impl ApiBackend for HostApi {
     /// confirms that an account exists; the lockout still reaches the audit chain.
     fn login(&self, user: &str, password: &str, peer: &str) -> Result<SessionToken, ApiError> {
         let now = self.now();
-        let outcome = self
-            .users
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .authenticate_with_outcome(user, password, LoginChannel::Remote, now);
-        let outcome = match outcome {
+        let outcome = match self.users.authenticate(user, password, now) {
             Ok(outcome) => outcome,
             Err(err) => {
                 self.record_auth_failure(user, peer);
@@ -288,9 +262,6 @@ impl ApiBackend for HostApi {
             },
             self.reply_wait,
         )?;
-        if outcome.rehashed {
-            self.persist_users();
-        }
         self.sessions.open(outcome.session, now)
     }
 

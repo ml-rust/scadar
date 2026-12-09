@@ -19,10 +19,11 @@ pub use config::node_id_is_valid;
 pub use config::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, ConfigIssue, DEFAULT_HA_POLL_MS, DriverArea,
     DriverKind, DriverSpec, EpochSource, HaMode, HaSection, HttpConfig, LoadedConfig, NodeConfig,
-    OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec,
-    OpcUaUserAuth, PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
-    SecretSource, SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink,
-    SignerConfig, SpillSection, StorageConfig, SyncSpec, WordOrder, load, parse, validate,
+    OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy,
+    OpcUaServerConfig, OpcUaServerSecurity, OpcUaSpec, OpcUaUserAuth, PointDataKind, PointSpec,
+    RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource, SecuritySection, ServerConfig,
+    ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
+    SyncSpec, WordOrder, load, parse, validate,
 };
 #[cfg(feature = "opcua")]
 pub use driver::OpcUaDriver;
@@ -40,8 +41,8 @@ pub use engine::{
 };
 pub use host::{
     CommState, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe, HealthReport, Host,
-    HostError, HostOptions, HostReport, PeerHealth, PeerOverride, PeerState, ShutdownHandle,
-    StorageHealth, StorageSummary, add_user,
+    HostError, HostOptions, HostReport, OpcUaServerHealth, PeerHealth, PeerOverride, PeerState,
+    ShutdownHandle, StorageHealth, StorageSummary, add_user,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,

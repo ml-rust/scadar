@@ -9,6 +9,8 @@ mod ha_state;
 mod ha_wire;
 mod health;
 mod metrics;
+#[cfg(feature = "opcua")]
+mod opcua;
 mod options;
 mod run;
 mod secrets;
@@ -19,13 +21,16 @@ mod siem;
 mod storage;
 #[cfg(test)]
 mod tests;
+mod user_book;
 mod users;
 
 pub use build::Host;
 pub use engine_loop::CvtSnapshot;
 pub use error::HostError;
 pub use ha_state::{HaHealth, PeerHealth, PeerState};
-pub use health::{CommState, DriverHealth, HealthProbe, HealthReport, StorageHealth};
+pub use health::{
+    CommState, DriverHealth, HealthProbe, HealthReport, OpcUaServerHealth, StorageHealth,
+};
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};
 pub use shutdown::ShutdownHandle;
 pub use users::add_user;

@@ -86,6 +86,10 @@ pub enum HostError {
         mode: u32,
     },
 
+    /// The OPC UA server could not bind, build, or start.
+    #[error("opcua server: {0}")]
+    OpcUaServer(String),
+
     /// The operating system random source failed.
     #[error("random source: {0}")]
     Random(String),

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::SyncSender;
 
 use super::api::{ApiParts, HostApi};
@@ -12,7 +12,7 @@ use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
 use super::options::HostOptions;
-use super::users::{load_store, store_path};
+use super::user_book::UserBook;
 use crate::config::LoadedConfig;
 use crate::engine::EngineInput;
 use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer};
@@ -24,28 +24,29 @@ pub(super) struct ServeParts {
     pub(super) probe: HealthProbe,
     pub(super) calls: SyncSender<ApiCall>,
     pub(super) auth: SyncSender<EngineInput>,
+    /// Count of login audit inputs dropped on a full queue.
+    pub(super) auth_dropped: Arc<AtomicU64>,
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
     pub(super) stop: Arc<AtomicBool>,
     /// Pair secret signing `/api/ha/lease`; `None` outside a pair.
     pub(super) ha_secret: Option<PairSecret>,
+    /// Loaded user store.
+    pub(super) users: Arc<UserBook>,
 }
 
-/// Load the user store and bind the HTTP server on `http.bind` or the override.
+/// Bind the HTTP server on `http.bind` or the override.
 ///
 /// # Errors
 ///
-/// [`HostError::UserStore`] for an unreadable store, [`HostError::UserStoreInsecure`] for one
-/// readable by group or other, [`HostError::Random`] without a
-/// random source, and [`HostError::Http`] when the address cannot be bound.
+/// [`HostError::Random`] without a random source, and [`HostError::Http`] when the address
+/// cannot be bound.
 pub(super) fn start_http(
     loaded: &LoadedConfig,
     options: &HostOptions,
     parts: ServeParts,
 ) -> Result<HttpHandle, HostError> {
     let cfg = &loaded.config;
-    let users_path = store_path(loaded, options.base_dir.as_deref());
-    let users = load_store(&users_path, cfg.auth.config)?;
     let tags = loaded
         .catalog
         .tags
@@ -58,10 +59,10 @@ pub(super) fn start_http(
         probe: parts.probe,
         calls: parts.calls,
         auth: parts.auth,
+        auth_dropped: parts.auth_dropped,
         clock: Arc::clone(&options.clock),
         tags,
-        users,
-        users_path,
+        users: parts.users,
         db_path: parts.db_path,
         tick_ms: parts.tick_ms,
         ha_secret: parts.ha_secret,

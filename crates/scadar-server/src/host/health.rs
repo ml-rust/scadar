@@ -80,6 +80,17 @@ pub struct StorageHealth {
     pub store_failures: u64,
 }
 
+/// State of the OPC UA server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpcUaServerHealth {
+    /// `opcua_server.enabled` in the configuration.
+    pub enabled: bool,
+    /// True while the server accepts connections.
+    pub up: bool,
+    /// Open client sessions.
+    pub sessions: u64,
+}
+
 /// Point-in-time host health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HealthReport {
@@ -109,6 +120,8 @@ pub struct HealthReport {
     pub active_conditions: Vec<String>,
     /// HA role, term, and peer link.
     pub ha: HaHealth,
+    /// OPC UA server state.
+    pub opcua_server: OpcUaServerHealth,
 }
 
 #[derive(Debug, Default)]
@@ -163,6 +176,9 @@ pub(super) struct HealthState {
     pub(super) drivers: BTreeMap<String, DriverCell>,
     pub(super) conditions: Mutex<BTreeSet<String>>,
     pub(super) ha: HaCell,
+    pub(super) opcua_enabled: AtomicBool,
+    pub(super) opcua_up: AtomicBool,
+    pub(super) opcua_sessions: AtomicU64,
 }
 
 pub(super) fn add(counter: &AtomicU64, n: u64) {
@@ -280,6 +296,11 @@ impl HealthProbe {
                 .cloned()
                 .collect(),
             ha: s.ha.health(),
+            opcua_server: OpcUaServerHealth {
+                enabled: s.opcua_enabled.load(Ordering::Acquire),
+                up: s.opcua_up.load(Ordering::Acquire),
+                sessions: load(&s.opcua_sessions),
+            },
         }
     }
 }

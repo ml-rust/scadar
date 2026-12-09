@@ -198,6 +198,20 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
     );
     single(
         &mut out,
+        "scadar_opcua_server_up",
+        "gauge",
+        "1 while the OPC UA server accepts connections.",
+        u8::from(report.opcua_server.up),
+    );
+    single(
+        &mut out,
+        "scadar_opcua_server_sessions",
+        "gauge",
+        "Open OPC UA client sessions.",
+        report.opcua_server.sessions,
+    );
+    single(
+        &mut out,
         "scadar_sessions_active",
         "gauge",
         "HTTP sessions held.",

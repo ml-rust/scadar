@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 async-opcua = { workspace = true, optional = true }
+async-trait = { workspace = true, optional = true }
 fieldr-modbus = { workspace = true }
 futures-util = { workspace = true, optional = true }
 getrandom = { workspace = true }
@@ -22,7 +23,7 @@ serde-saphyr = { workspace = true }
 serde_json = { workspace = true }
 sha1 = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["net"] }
 zeroize = { workspace = true }
 
 [dev-dependencies]
@@ -31,8 +32,14 @@ async-opcua = { workspace = true, features = ["server"] }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
 
 [features]
-# OPC UA client field driver; pulls async-opcua and tokio.
-opcua = ["dep:async-opcua", "dep:futures-util", "dep:tokio"]
+# OPC UA client field driver and OPC UA server; pulls async-opcua and tokio.
+opcua = [
+    "dep:async-opcua",
+    "async-opcua/server",
+    "dep:async-trait",
+    "dep:futures-util",
+    "dep:tokio",
+]
 
 [lints]
 workspace = true

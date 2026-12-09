@@ -34,6 +34,15 @@ impl Host {
         Arc::clone(&self.cvt)
     }
 
+    /// Bound OPC UA listen address; `None` when the OPC UA server is not running.
+    #[cfg(feature = "opcua")]
+    #[must_use]
+    pub fn opcua_addr(&self) -> Option<SocketAddr> {
+        self.opcua
+            .as_ref()
+            .map(super::opcua::OpcUaServer::local_addr)
+    }
+
     /// Bound HTTP listen address; `None` when HTTP is not served.
     #[must_use]
     pub fn http_addr(&self) -> Option<SocketAddr> {
@@ -59,9 +68,10 @@ impl Host {
 
     /// Orderly stop; each phase waits at most `shutdown_timeout_ms`.
     ///
-    /// 0. Stop the HTTP server: its accept thread exits and open WebSocket sessions close
-    ///    with 1001 at their next poll, so no new operator request reaches the engine. In
-    ///    pair mode the peer poller stops too, so the peer sees this node unreachable.
+    /// 0. Stop the OPC UA server, closing its sessions, then the HTTP server: its accept
+    ///    thread exits and open WebSocket sessions close with 1001 at their next poll, so
+    ///    no new operator request reaches the engine. In pair mode the peer poller stops
+    ///    too, so the peer sees this node unreachable.
     /// 1. Stop and join driver threads, so no new readings or write results arrive.
     /// 2. Stop the engine: it runs one final step over queued events that ends with a
     ///    sealed `server.stop` audit record, submits that step's ingest, and leaves its
@@ -76,6 +86,10 @@ impl Host {
         let timeout = self.shutdown_timeout;
         self.http_stop.store(true, Ordering::Release);
         self.ha_stop.store(true, Ordering::Release);
+        #[cfg(feature = "opcua")]
+        if let Some(ua) = self.opcua.take() {
+            ua.shutdown(timeout);
+        }
         if let Some(http) = self.http.take() {
             // The accept loop checks the flag every few milliseconds.
             let _ = http.join();

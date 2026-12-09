@@ -150,3 +150,78 @@ fn node_id_syntax() {
         assert!(!node_id_is_valid(bad), "{bad}");
     }
 }
+
+fn ua_server(section: &str) -> String {
+    format!("{BASE}opcua_server:\n{section}")
+}
+
+#[test]
+fn opcua_server_defaults_to_disabled_and_secure() -> TestResult {
+    let cfg = parse(BASE)?;
+    let ua = &cfg.opcua_server;
+    assert!(!ua.enabled && !ua.allow_anonymous && !ua.allow_insecure);
+    assert_eq!(ua.bind, "0.0.0.0:4840");
+    assert_eq!(
+        ua.security,
+        vec![OpcUaServerSecurity {
+            policy: OpcUaSecurityPolicy::Basic256Sha256,
+            mode: OpcUaSecurityMode::SignAndEncrypt,
+        }]
+    );
+    assert_eq!(ua.namespace("n"), "urn:scadar:n");
+    Ok(())
+}
+
+#[cfg(feature = "opcua")]
+#[test]
+fn enabled_opcua_server_is_valid() -> TestResult {
+    let yaml = ua_server("  enabled: true\n  bind: '127.0.0.1:4840'\n  namespace_uri: urn:site\n");
+    assert_eq!(issues_for(&yaml)?, Vec::new());
+    assert_eq!(parse(&yaml)?.opcua_server.namespace("n"), "urn:site");
+    Ok(())
+}
+
+#[cfg(not(feature = "opcua"))]
+#[test]
+fn enabled_opcua_server_needs_the_feature() -> TestResult {
+    let issues = issues_for(&ua_server("  enabled: true\n"))?;
+    assert!(has(&issues, "opcua_server.enabled"));
+    assert!(issues_for(&ua_server("  enabled: false\n"))?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn opcua_server_rules_are_checked() -> TestResult {
+    let yaml = ua_server(
+        "  enabled: true
+  bind: nowhere
+  endpoint_path: tags
+  max_sessions: 0
+  security:
+    - { policy: none, mode: none }
+    - { policy: basic256sha256, mode: none }
+    - { policy: none, mode: none }
+",
+    );
+    let issues = issues_for(&yaml)?;
+    for path in [
+        "opcua_server.bind",
+        "opcua_server.endpoint_path",
+        "opcua_server.max_sessions",
+        "opcua_server.security[0].policy",
+        "opcua_server.security[1].mode",
+        "opcua_server.security[2]",
+    ] {
+        assert!(has(&issues, path), "{path} missing from {issues:?}");
+    }
+    let empty = issues_for(&ua_server("  enabled: true\n  security: []\n"))?;
+    assert!(has(&empty, "opcua_server.security"));
+    let insecure = ua_server(
+        "  enabled: true\n  allow_insecure: true\n  security: [{ policy: none, mode: none }]\n",
+    );
+    assert!(!has(
+        &issues_for(&insecure)?,
+        "opcua_server.security[0].policy"
+    ));
+    Ok(())
+}

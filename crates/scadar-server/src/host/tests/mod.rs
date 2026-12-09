@@ -1,5 +1,7 @@
 mod api;
 mod client;
+#[cfg(feature = "opcua")]
+mod opcua;
 mod pair;
 mod pipeline;
 mod restart;

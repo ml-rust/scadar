@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `server`: OPC UA clients such as UaExpert, Ignition, or Kepware can browse, read, and subscribe to every tag with its live quality, after logging in with a scadar user. The tags are read-only. Build with `--features opcua` and set `opcua_server.enabled: true`, as shown in the operations guide.
+
 ## [0.6.1] - 2026-12-09
 
 ### Fixed

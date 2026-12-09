@@ -3,6 +3,7 @@ mod error;
 mod load;
 mod model;
 mod opcua;
+mod opcua_server;
 mod secret;
 #[cfg(test)]
 mod tests;
@@ -25,6 +26,7 @@ pub use opcua::{
     OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec,
     OpcUaUserAuth, node_id_is_valid,
 };
+pub use opcua_server::{OpcUaServerConfig, OpcUaServerSecurity};
 pub use secret::SecretSource;
 pub(crate) use secret::wide_mode;
 pub(crate) use validate::peer_authority;

@@ -7,6 +7,7 @@ use scadar_store::SdtConfig;
 
 use super::error::ConfigIssue;
 use super::model::{AlarmSpec, EpochSource, HaMode, RunMode, ServerConfig, StorageConfig};
+use super::opcua_server::validate_opcua_server;
 use super::validate_driver::validate_drivers;
 
 /// Collector for validation findings.
@@ -50,6 +51,7 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     validate_audit(cfg, &mut out);
     validate_ha(cfg, &mut out);
     validate_security(cfg, &mut out);
+    validate_opcua_server(cfg, &mut out);
     if let Err(e) = cfg.sbo.validate() {
         out.add("sbo", e.to_string());
     }

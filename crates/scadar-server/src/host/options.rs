@@ -23,10 +23,13 @@ pub struct HostOptions {
     pub event_capacity: usize,
     /// Longest wait for each shutdown phase (driver stop, engine stop, storage drain).
     pub shutdown_timeout_ms: u64,
-    /// Serve the HTTP API and WebSocket feed; default true.
+    /// Serve the HTTP API, the WebSocket feed, and the OPC UA server when enabled;
+    /// default true.
     pub serve_http: bool,
     /// Listen address overriding `http.bind`, such as `127.0.0.1:0`.
     pub http_bind: Option<String>,
+    /// Listen address overriding `opcua_server.bind`, such as `127.0.0.1:0`.
+    pub opcua_bind: Option<String>,
     /// HTTP bounds; `max_clients` is replaced by `http.max_clients`.
     pub http_limits: HttpLimits,
     /// HA peer `HOST:PORT` that replaces `ha.peer_url` once set, read before every poll;
@@ -51,6 +54,7 @@ impl HostOptions {
             shutdown_timeout_ms: 10_000,
             serve_http: true,
             http_bind: None,
+            opcua_bind: None,
             http_limits: HttpLimits::default(),
             ha_peer_override: None,
         }
@@ -67,6 +71,7 @@ impl fmt::Debug for HostOptions {
             .field("shutdown_timeout_ms", &self.shutdown_timeout_ms)
             .field("serve_http", &self.serve_http)
             .field("http_bind", &self.http_bind)
+            .field("opcua_bind", &self.opcua_bind)
             .field("http_limits", &self.http_limits)
             .field("ha_peer_override", &self.ha_peer_override)
             .finish_non_exhaustive()

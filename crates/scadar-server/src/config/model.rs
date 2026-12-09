@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use super::driver::DriverSpec;
 use super::error::ServerError;
+use super::opcua_server::OpcUaServerConfig;
 use super::secret::SecretSource;
 
 /// Supported `schema_version` of [`ServerConfig`].
@@ -355,6 +356,9 @@ pub struct ServerConfig {
     /// SIEM.
     #[serde(default)]
     pub siem: SiemConfig,
+    /// OPC UA server; default disabled.
+    #[serde(default)]
+    pub opcua_server: OpcUaServerConfig,
 }
 
 impl ServerConfig {

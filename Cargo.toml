@@ -13,6 +13,7 @@ publish = true
 
 [workspace.dependencies]
 async-opcua = { version = "0.19", default-features = false, features = ["client"] }
+async-trait = "0.1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 ctrlc = { version = "3.4", features = ["termination"] }
 ed25519-dalek = { version = "2.2", default-features = false, features = ["alloc", "zeroize"] }

@@ -144,6 +144,55 @@ Trust steps:
 
 Security note: OPC UA has no fence register. In an HA pair a deposed node cannot be fenced at the server, so writable OPC UA points are refused unless `unfenced_writes: true`. Set it only when the server itself guards against writes from two clients, or when a write from a deposed node is harmless.
 
+## OPC UA Server
+
+Other OPC UA clients (UaExpert, Ignition, Kepware) can browse, read, and subscribe to every catalog tag. It is in builds made with the `opcua` feature. A build without the feature refuses `opcua_server.enabled: true` at config check.
+
+```yaml
+opcua_server:
+  enabled: true
+  bind: 0.0.0.0:4840
+  pki_dir: /var/lib/scadar/opcua-server-pki
+```
+
+| Key | Notes |
+| --- | --- |
+| `enabled` | Serve OPC UA. Default `false`. |
+| `bind` | Listen address. Default `0.0.0.0:4840`. Endpoint URLs carry this host, so bind a routable address when clients use the advertised URL. |
+| `endpoint_path` | Endpoint path. Default `/`. |
+| `security` | List of `{ policy, mode }`. Default `[{ policy: basic256sha256, mode: sign_and_encrypt }]`. Policies: `basic256sha256`, `aes256_sha256_rsapss`, `none`. Modes: `sign`, `sign_and_encrypt`, and `none` only with policy `none`. |
+| `allow_insecure` | Must be `true` to offer policy `none`. Default `false`. |
+| `allow_anonymous` | Accept anonymous sessions. Default `false`. |
+| `pki_dir` | Server certificate store, relative to the config directory. Default `pki/opcua-server`. |
+| `namespace_uri` | Namespace of the tag nodes. Default `urn:scadar:<node.id>`. |
+| `max_sessions` | Most concurrent sessions, 1 to 1024. Default 32. |
+
+Address space: the folder `Objects/Tags` holds one variable per catalog tag with node id `ns=<n>;s=<tag name>`, where `<n>` is the index of `namespace_uri`. Float tags are `Double`, int tags `Int64`, bool tags `Boolean`. The source timestamp is the sample time. Until a tag has a value it reads `BadWaitingForInitialData`.
+
+| scadar quality | OPC UA status |
+| --- | --- |
+| `Good` | `Good` |
+| `Uncertain` | `Uncertain` |
+| `Substituted` | `GoodLocalOverride` |
+| `Stale` | `UncertainLastUsableValue` |
+| `BadCommFailure` | `BadCommunicationError` |
+| `BadSensorFailure` | `BadSensorFailure` |
+| `ConfigError` | `BadConfigurationError` |
+
+The address space is read-only: writes are refused. Control stays in the web API, which runs select-before-operate and the audit log.
+
+Logins: clients log in with a user from the user store (`scadar add-user`). Every role may read. Each login, failed or not, is recorded in the audit chain and sent to the SIEM sink like a web API login, and failed logins count toward the same lockout. On a `none` endpoint the password is still encrypted with the server certificate.
+
+Live changes reach the server through the same feed as WebSocket clients, so the server takes one of the `http.max_clients` subscriber slots.
+
+Trust steps:
+
+1. Start scadar once. The server creates its certificate and key under `pki_dir/own` and `pki_dir/private`.
+2. Trust `pki_dir/own/cert.der` in the client.
+3. The first secure connection from a client fails, and its certificate is stored under `pki_dir/rejected`. Check its fingerprint, then move it into `pki_dir/trusted`.
+
+Metrics: `scadar_opcua_server_up` (1 while the server accepts connections) and `scadar_opcua_server_sessions` (open sessions). `/healthz` detail shows the same under `opcua_server`.
+
 ## First User
 
 ```sh
@@ -223,6 +272,8 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `scadar_ha_leader` | gauge | 1 while this node is the active leader. |
 | `scadar_ha_term` | gauge | Leadership term of this node. |
 | `scadar_ha_peer_up` | gauge | 1 while the last peer lease poll was verified. 0 otherwise or when standalone. |
+| `scadar_opcua_server_up` | gauge | 1 while the OPC UA server accepts connections. |
+| `scadar_opcua_server_sessions` | gauge | Open OPC UA sessions. |
 | `scadar_sessions_active` | gauge | Sessions held. |
 | `scadar_ws_subscribers` | gauge | WebSocket subscribers. |
 | `scadar_ws_dropped_total` | counter | Subscribers dropped for falling behind. |
