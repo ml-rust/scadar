@@ -1,4 +1,4 @@
-//! Phase 0 end-to-end integration test:
+//! Shadow historian end-to-end integration test:
 //! Modbus TCP register bank -> `fieldr-modbus` TCP polling -> `Cvt` + `SqliteStore` + `HashChain`
 //! -> backdated 5-day `BOD5` `LabSample` -> sealed `ComplianceReport` + `ArchiveManifest`
 //! -> offline `scadar_worm::verify_bundle` -> SIEM RFC 5424 / CEF -> `scadar-hmi` 13-byte deltas.
@@ -27,6 +27,17 @@ use scadar_worm::{
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// Decode and range-check the MBAP length field.
+fn mbap_length(mbap: &[u8]) -> TestResult<usize> {
+    let hi = *mbap.get(4).ok_or("short MBAP header")?;
+    let lo = *mbap.get(5).ok_or("short MBAP header")?;
+    let length = usize::from(u16::from_be_bytes([hi, lo]));
+    if !(2..=260).contains(&length) {
+        return Err(format!("invalid Modbus frame length {length}").into());
+    }
+    Ok(length)
+}
+
 fn spawn_modbus_server(
     mut bank: ModbusRegisterBank,
     shutdown: Arc<AtomicBool>,
@@ -46,10 +57,9 @@ fn spawn_modbus_server(
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                     let mut mbap = [0u8; MBAP_HEADER_LEN - 1];
                     while stream.read_exact(&mut mbap).is_ok() {
-                        let length = u16::from_be_bytes([mbap[4], mbap[5]]) as usize;
-                        if !(2..=260).contains(&length) {
+                        let Ok(length) = mbap_length(&mbap) else {
                             break;
-                        }
+                        };
                         let mut frame_bytes = Vec::with_capacity(6 + length);
                         frame_bytes.extend_from_slice(&mbap);
                         let mut tail = vec![0u8; length];
@@ -102,10 +112,7 @@ fn read_holding_registers(
 
     let mut mbap = [0u8; MBAP_HEADER_LEN - 1];
     stream.read_exact(&mut mbap)?;
-    let length = u16::from_be_bytes([mbap[4], mbap[5]]) as usize;
-    if !(2..=260).contains(&length) {
-        return Err(format!("invalid Modbus response length {length}").into());
-    }
+    let length = mbap_length(&mbap)?;
     let mut resp_bytes = Vec::with_capacity(6 + length);
     resp_bytes.extend_from_slice(&mbap);
     let mut tail = vec![0u8; length];
@@ -122,7 +129,7 @@ fn read_holding_registers(
 }
 
 #[test]
-fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> {
+fn shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> {
     // 1. Seed a real ModbusRegisterBank with simulated plant process registers:
     //    HR0: inflow = 215.0 m3/h (x10 = 2150)
     //    HR1: aeration DO = 2.25 mg/L (x100 = 225)
@@ -162,7 +169,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
             &signer,
             period_start_ms,
             "shadow.start",
-            r#"{"mode":"phase0-shadow"}"#,
+            r#"{"mode":"shadow"}"#,
         )?
         .clone();
     store.append_audit(&boot_rec)?;
@@ -181,7 +188,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     );
 
     for (poll_idx, regs) in [&regs_t0, &regs_t1].into_iter().enumerate() {
-        let ts_ms = period_start_ms + ((poll_idx as i64) + 1) * 10_000;
+        let ts_ms = period_start_ms + (i64::try_from(poll_idx)? + 1) * 10_000;
         let mut batch = Vec::new();
         for (i, &(tag_num, scale)) in scales.iter().enumerate() {
             let raw = *regs
@@ -249,7 +256,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
 
     // 5. Export a sealed ComplianceReport + ArchiveManifest under Standard A.
     let report_req = ComplianceReportRequest {
-        report_id: "WWTP-2026-PHASE0-001".to_owned(),
+        report_id: "WWTP-2026-E2E-001".to_owned(),
         facility_id: "WWTP-PILOT-01".to_owned(),
         period_start_ms,
         period_end_ms,
@@ -275,16 +282,11 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
     assert_eq!(report.provenance.lab_sample_count, 1);
     assert_eq!(report.evaluations.len(), 3);
 
-    let sealed = report.seal(
-        "arch-phase0-001",
-        &mut chain,
-        &signer,
-        period_end_ms + 1_000,
-    )?;
+    let sealed = report.seal("arch-e2e-001", &mut chain, &signer, period_end_ms + 1_000)?;
     if let Some(last_rec) = chain.records().last() {
         store.append_audit(last_rec)?;
     }
-    assert!(sealed.canonical_json.contains("\"WWTP-2026-PHASE0-001\""));
+    assert!(sealed.canonical_json.contains("\"WWTP-2026-E2E-001\""));
     assert!(sealed.csv.contains("BOD5,manual_lab,mg/L,1,17.4000"));
     assert!(sealed.csv.contains("TSS,continuous,mg/L,1,14.5000"));
     assert!(sealed.csv.contains("PH,continuous,pH,1,7.1200"));
@@ -304,7 +306,7 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
         records: persisted_audit,
     };
     let verification = verify_bundle(&bundle, &pinned_root)?;
-    assert_eq!(verification.archive_id, "arch-phase0-001");
+    assert_eq!(verification.archive_id, "arch-e2e-001");
     assert_eq!(verification.verified_records, 3);
 
     // 7. Check RFC 5424 & CEF security event formatting.
@@ -317,12 +319,12 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
         "chemist.farah",
         "Sealed weekly compliance report",
     )
-    .with_detail("archive_id", "arch-phase0-001")
+    .with_detail("archive_id", "arch-e2e-001")
     .with_detail("report_sha256", &sealed.report_sha256);
     let syslog = format_rfc5424(&seal_event);
     let cef = format_cef(&seal_event);
     assert!(syslog.contains("WORM_SEAL"));
-    assert!(syslog.contains("archive_id=\"arch-phase0-001\""));
+    assert!(syslog.contains("archive_id=\"arch-e2e-001\""));
     assert!(cef.starts_with("CEF:0|ml-rust|scadar|"));
     assert!(cef.contains("|WORM_SEAL|WORM Archive Seal|4|"));
 
@@ -457,14 +459,8 @@ fn phase0_shadow_historian_compliance_worm_siem_and_hmi_e2e() -> TestResult<()> 
             label: Some("Main Train".to_owned()),
             primary: true,
         }];
-        let mimic_svg = compose_isa101_mimic(
-            "WWTP Phase 0 Mimic",
-            640.0,
-            240.0,
-            &registry,
-            &placements,
-            &pipes,
-        )?;
+        let mimic_svg =
+            compose_isa101_mimic("WWTP Mimic", 640.0, 240.0, &registry, &placements, &pipes)?;
         let svg_report = validate_svg_bindings(&mimic_svg, &catalog)?;
         assert_eq!(svg_report.bindings.len(), 8);
     }
