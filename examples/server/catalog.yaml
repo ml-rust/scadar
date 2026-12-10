@@ -1,31 +1,9 @@
-# Example tag catalog for examples/server/scadar.yaml.
+# Example tag catalog for examples/server/scadar.yaml. Tags of PUMP_01, VALVE_01, and
+# TANK_01 come from their equipment types in equipment/core.yaml; ids 1 to 4 and 6 are
+# taken by them.
 schema_version: 1
 tags:
-  - id: 1
-    name: PUMP_01.RUN
-    data_type: bool
-    write_policy: sbo
-  - id: 2
-    name: PUMP_01.FLOW
-    data_type: float
-    unit: m3/h
-    faceplate: pump
-    max_age_ms: 5000
-  - id: 3
-    name: VALVE_01.POSITION
-    data_type: float
-    unit: "%"
-    max_age_ms: 5000
-  - id: 4
-    name: VALVE_01.COMMAND
-    data_type: bool
-    write_policy: sbo_four_eyes
   - id: 5
     name: BREAKER_01.CLOSED
     data_type: bool
     class: soe
-  - id: 6
-    name: TANK_01.LEVEL
-    data_type: float
-    unit: m
-    max_age_ms: 5000

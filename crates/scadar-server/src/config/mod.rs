@@ -1,5 +1,11 @@
 mod diff;
 mod diff_sections;
+mod equipment;
+mod equipment_check;
+mod equipment_expand;
+mod equipment_expr;
+mod equipment_load;
+mod equipment_merge;
 mod error;
 mod ha;
 mod hmi;
@@ -17,6 +23,10 @@ mod tests_auth;
 #[cfg(test)]
 mod tests_diff;
 #[cfg(test)]
+mod tests_equipment;
+#[cfg(test)]
+mod tests_equipment_load;
+#[cfg(test)]
 mod tests_ha;
 #[cfg(test)]
 mod tests_hmi;
@@ -29,6 +39,10 @@ mod validate_driver;
 mod validate_opcua;
 
 pub use diff::{ApplyMode, ChangeClass, ChangeGroup, ChangeKind, ConfigChange, ConfigDiff};
+pub use equipment::{
+    AlarmTemplate, EQUIPMENT_SCHEMA_VERSION, EquipmentSpec, EquipmentType, EquipmentTypePack,
+    MAX_EQUIPMENT_ID_LEN, ParamSpec, PointTemplate, TemplateValue,
+};
 pub use error::{ConfigIssue, ServerError, ServerResult};
 pub use ha::{DEFAULT_HA_POLL_MS, HaMode, HaSection, HaTlsFiles, HaTransport};
 pub use hmi::{HmiSection, LoadedMimic, MAX_MIMIC_ID_LEN, MimicSpec};

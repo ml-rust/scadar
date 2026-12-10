@@ -70,6 +70,7 @@ struct StageReply<'a> {
     id: u64,
     sha: &'a str,
     catalog_sha: &'a str,
+    equipment_sha: Option<&'a str>,
     current_sha: &'a str,
     sensitive: bool,
     approval_required: bool,
@@ -105,6 +106,8 @@ impl ReloadService {
             cfg.sha.clone_from(&parts.current.source.config_sha);
             cfg.catalog_sha
                 .clone_from(&parts.current.source.catalog_sha);
+            cfg.equipment_sha
+                .clone_from(&parts.current.source.equipment_sha);
         }
         Self {
             inner: Mutex::new(Inner {
@@ -169,6 +172,7 @@ impl ReloadService {
             current_sha: inner.current.source.config_sha.clone(),
             new_sha: None,
             new_catalog_sha: None,
+            new_equipment_sha: None,
             sensitive: false,
             changes: 0,
             reason: None,
@@ -182,8 +186,7 @@ impl ReloadService {
         if let Some(s) = inner.staged.get(&id) {
             event.stager = Some(s.stager.clone());
             event.approver.clone_from(&s.approver);
-            event.new_sha = Some(s.loaded.source.config_sha.clone());
-            event.new_catalog_sha = Some(s.loaded.source.catalog_sha.clone());
+            event.set_new_source(&s.loaded.source);
             event.sensitive = s.diff.sensitive();
             event.changes = s.diff.changes.len();
         }
@@ -218,7 +221,7 @@ impl ReloadService {
                     .map_err(|e| ReloadError::Invalid(e.to_string()))
             });
         let loaded = checked.map_err(|e| self.refuse(event.clone(), e))?;
-        event.new_catalog_sha = Some(loaded.source.catalog_sha.clone());
+        event.set_new_source(&loaded.source);
         let diff = ConfigDiff::between(&inner.current, &loaded);
         event.sensitive = diff.sensitive();
         event.changes = diff.changes.len();
@@ -253,6 +256,7 @@ impl ReloadService {
             id,
             sha: &loaded.source.config_sha,
             catalog_sha: &loaded.source.catalog_sha,
+            equipment_sha: loaded.source.equipment_sha.as_deref(),
             current_sha: &inner.current.source.config_sha,
             sensitive: diff.sensitive(),
             approval_required: diff.sensitive(),
@@ -353,8 +357,7 @@ impl ReloadService {
             return Err(self.refuse(event, ReloadError::NoPrevious));
         };
         let diff = ConfigDiff::between(&inner.current, &previous);
-        event.new_sha = Some(previous.source.config_sha.clone());
-        event.new_catalog_sha = Some(previous.source.catalog_sha.clone());
+        event.set_new_source(&previous.source);
         event.sensitive = diff.sensitive();
         event.changes = diff.changes.len();
         let summary = self

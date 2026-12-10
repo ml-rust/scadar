@@ -5,6 +5,7 @@ use scadar_core::TagCatalogConfig;
 pub use scadar_worm::sha256_hex;
 use serde::Deserialize;
 
+use super::equipment_load::{apply_equipment, read_packs};
 use super::error::{ServerError, ServerResult};
 use super::hmi::{LoadedMimic, load_mimics};
 use super::model::{SERVER_SCHEMA_VERSION, ServerConfig};
@@ -19,14 +20,20 @@ pub struct ConfigSource {
     pub config_sha: String,
     /// Lowercase hex SHA-256 of the tag catalog bytes.
     pub catalog_sha: String,
+    /// Lowercase hex SHA-256 over the SHA-256 digests of the `equipment_types` files, one
+    /// per line in configuration order; `None` when the configuration lists none.
+    pub equipment_sha: Option<String>,
 }
 
 /// A validated configuration together with its resolved tag catalog.
+///
+/// Equipment instances are already expanded: their tags are in `catalog`, their alarms in
+/// `config.alarms`, and their points in the points of their driver.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedConfig {
-    /// The parsed configuration.
+    /// The parsed configuration, with equipment alarms and points appended.
     pub config: ServerConfig,
-    /// The tag catalog the configuration refers to.
+    /// The tag catalog the configuration refers to, with equipment tags appended.
     pub catalog: TagCatalogConfig,
     /// Catalog path after resolving against the config file's directory.
     pub catalog_path: PathBuf,
@@ -57,16 +64,32 @@ pub fn parse(text: &str) -> ServerResult<ServerConfig> {
     })
 }
 
+/// Largest configuration, tag catalog, or equipment type pack file read, in bytes.
+pub(super) const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Read a UTF-8 text file, refusing one larger than `cap` bytes before reading it.
+pub(super) fn read_text_capped(path: &Path, cap: u64) -> std::io::Result<String> {
+    let size = fs::metadata(path)?.len();
+    if size > cap {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("larger than {cap} bytes"),
+        ));
+    }
+    fs::read_to_string(path)
+}
+
 fn read(path: &Path) -> ServerResult<String> {
-    fs::read_to_string(path).map_err(|source| ServerError::Io {
+    read_text_capped(path, MAX_CONFIG_FILE_BYTES).map_err(|source| ServerError::Io {
         path: path.display().to_string(),
         source,
     })
 }
 
-/// Read, parse, and cross-validate a configuration file and its tag catalog.
+/// Read, parse, and cross-validate a configuration file, its tag catalog, and its
+/// equipment type packs, expanding every equipment instance.
 ///
-/// A relative `catalog` path resolves against the directory of `path`. All validation
+/// Relative `catalog` and `equipment_types` paths resolve against the directory of `path`. All validation
 /// findings are returned together in [`ServerError::Validation`].
 pub fn load(path: &Path) -> ServerResult<LoadedConfig> {
     let base = path.parent().unwrap_or_else(|| Path::new("."));
@@ -79,8 +102,9 @@ pub fn load_text(text: &str, dir: &Path) -> ServerResult<LoadedConfig> {
     load_parsed(text, dir, false)
 }
 
-/// [`load_text`] for configuration text submitted over the API: the `catalog` path must
-/// be relative, free of `..`, and stay under `dir`, and the file is not read otherwise.
+/// [`load_text`] for configuration text submitted over the API: the `catalog` and
+/// `equipment_types` paths must be relative, free of `..`, and stay under `dir`, and the
+/// files are not read otherwise.
 pub fn load_text_scoped(text: &str, dir: &Path) -> ServerResult<LoadedConfig> {
     load_parsed(text, dir, true)
 }
@@ -94,21 +118,25 @@ pub(super) fn stays_inside(path: &Path, dir: &Path) -> bool {
 }
 
 fn load_parsed(text: &str, dir: &Path, scoped: bool) -> ServerResult<LoadedConfig> {
-    let config = parse(text)?;
+    let mut config = parse(text)?;
     if scoped && !stays_inside(&config.catalog, dir) {
         return Err(ServerError::CatalogScope);
     }
     let catalog_path = dir.join(&config.catalog);
     let catalog_text = read(&catalog_path)?;
-    let catalog =
-        TagCatalogConfig::from_yaml_str(&catalog_text).map_err(|source| ServerError::Catalog {
-            path: catalog_path.display().to_string(),
-            source,
-        })?;
-    let issues = validate(&config, &catalog);
+    let catalog_error = |source| ServerError::Catalog {
+        path: catalog_path.display().to_string(),
+        source,
+    };
+    let mut catalog = TagCatalogConfig::from_yaml_str(&catalog_text).map_err(catalog_error)?;
+    let packs =
+        read_packs(&config, dir, scoped).map_err(|issues| ServerError::Validation { issues })?;
+    let (origins, mut issues) = apply_equipment(&mut config, &mut catalog, &packs.packs);
+    issues.extend(origins.remap(validate(&config, &catalog)));
     if !issues.is_empty() {
         return Err(ServerError::Validation { issues });
     }
+    catalog.validate().map_err(catalog_error)?;
     let mimics = load_mimics(&config, &catalog, dir, scoped)
         .map_err(|issues| ServerError::Validation { issues })?;
     Ok(LoadedConfig {
@@ -119,6 +147,7 @@ fn load_parsed(text: &str, dir: &Path, scoped: bool) -> ServerResult<LoadedConfi
             dir: dir.to_path_buf(),
             config_sha: sha256_hex(text.as_bytes()),
             catalog_sha: sha256_hex(catalog_text.as_bytes()),
+            equipment_sha: packs.sha,
         },
         mimics,
     })

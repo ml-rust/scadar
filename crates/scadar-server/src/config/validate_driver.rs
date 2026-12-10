@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use super::model::{RunMode, ServerConfig};
 use super::validate::Issues;
@@ -77,18 +78,9 @@ fn validate_driver(
         if end > 65_536 {
             out.add(format!("{pp}.address"), "range extends past address 65535");
         }
-        if let Some((_, s, _, k)) = spans
-            .iter()
-            .find(|(a, s, e, _)| *a == pt.area && start < *e && *s < end)
-        {
-            let what = if *s == start { "duplicate" } else { "overlaps" };
-            out.add(
-                format!("{pp}.address"),
-                format!("{what} points[{k}] in the same area"),
-            );
-        }
         spans.push((pt.area, start, end, j));
     }
+    report_overlaps(&spans, p, out);
 
     if let Some(f) = d.fence_register {
         if cfg.mode == RunMode::Shadow {
@@ -115,5 +107,64 @@ fn validate_driver(
                 format!("collides with points[{k}]"),
             );
         }
+    }
+}
+
+/// Report each point whose range overlaps a point with a lower index in the same area.
+///
+/// Sorts by (area, start, index) and sweeps with the ranges still open, so the cost is
+/// O(n log n). The named partner is an overlapping lower-index point, not always the
+/// lowest-index one.
+fn report_overlaps(spans: &[(DriverArea, u32, u32, usize)], p: &str, out: &mut Issues) {
+    let mut order: Vec<(DriverArea, u32, usize)> =
+        spans.iter().map(|&(a, s, _, j)| (a, s, j)).collect();
+    order.sort_unstable();
+    let mut open: BTreeSet<usize> = BTreeSet::new();
+    let mut unmatched: BTreeSet<usize> = BTreeSet::new();
+    let mut ends: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::new();
+    let mut area = None;
+    let mut found: BTreeMap<usize, usize> = BTreeMap::new();
+    for (a, start, j) in order {
+        if area != Some(a) {
+            area = Some(a);
+            open.clear();
+            unmatched.clear();
+            ends.clear();
+        }
+        while let Some(&Reverse((end, k))) = ends.peek()
+            && end <= start
+        {
+            ends.pop();
+            open.remove(&k);
+            unmatched.remove(&k);
+        }
+        match open.first() {
+            Some(&k) if k < j => {
+                found.insert(j, k);
+            }
+            _ => {
+                unmatched.insert(j);
+            }
+        }
+        let later: Vec<usize> = unmatched.range(j + 1..).copied().collect();
+        for x in later {
+            unmatched.remove(&x);
+            found.insert(x, j);
+        }
+        open.insert(j);
+        if let Some(&(_, _, end, _)) = spans.get(j) {
+            ends.push(Reverse((end, j)));
+        }
+    }
+    for (j, k) in found {
+        let same_start = match (spans.get(j), spans.get(k)) {
+            (Some(a), Some(b)) => a.1 == b.1,
+            _ => false,
+        };
+        let what = if same_start { "duplicate" } else { "overlaps" };
+        out.add(
+            format!("{p}.points[{j}].address"),
+            format!("{what} points[{k}] in the same area"),
+        );
     }
 }

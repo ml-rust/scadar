@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `equipment templates`: engineers can define a pump, valve, tank, or other equipment type once with its tags, alarms, and Modbus points, then declare each piece of equipment in one line with its own addresses and limits, and every expanded item gets the usual checks. List type packs under `equipment_types`, declare instances under `equipment`, and start from the core pack shown in the operations guide.
+
+### Fixed
+
+- `configuration`: `check-config` now reports two alarms on the same tag, which used to pass the check and then stop the node at start. Keep one alarm per tag.
+
 ## [0.20.0] - 2026-12-10
 
 ### Added

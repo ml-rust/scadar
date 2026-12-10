@@ -271,6 +271,9 @@ pub struct ConfigHealth {
     pub sha: String,
     /// SHA-256 of the running tag catalog's bytes.
     pub catalog_sha: String,
+    /// Digest of the running equipment type packs, as
+    /// [`crate::config::ConfigSource::equipment_sha`]; `None` without packs.
+    pub equipment_sha: Option<String>,
     /// Reloads and rollbacks applied since start.
     pub reloads: u64,
     /// Time of the last applied reload or rollback, Unix milliseconds.

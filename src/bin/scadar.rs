@@ -19,6 +19,7 @@ use zeroize::Zeroize;
 
 const EXAMPLE_CONFIG: &str = include_str!("../../examples/server/scadar.yaml");
 const EXAMPLE_CATALOG: &str = include_str!("../../examples/server/catalog.yaml");
+const EXAMPLE_EQUIPMENT: &str = include_str!("../../examples/server/equipment/core.yaml");
 
 const USAGE: &str = "usage: scadar <command>
   check-config <path>       load and validate a server configuration, and check that
@@ -29,6 +30,7 @@ const USAGE: &str = "usage: scadar <command>
                             against <current>, each marked safe or sensitive
   print-default-config      print an annotated example configuration
   print-default-catalog     print the example tag catalog it refers to
+  print-default-equipment   print the equipment type pack it refers to
   add-user --config <path> --user <name> --role <role>
                             create or replace a login in the config's auth.store_path;
                             reads the password from the first line of stdin; role is
@@ -240,9 +242,10 @@ fn check_config(path: &str) -> Result<(), String> {
     let mfa_users = check_mfa_enrolment(&loaded, file.parent()).map_err(|e| e.to_string())?;
     let cfg = &loaded.config;
     println!(
-        "OK: {path} (node {}, {} drivers, {} alarms, {} catalog tags, {mfa_users} accounts with a second factor)",
+        "OK: {path} (node {}, {} drivers, {} equipment instances, {} alarms, {} catalog tags, {mfa_users} accounts with a second factor)",
         cfg.node.id,
         cfg.drivers.len(),
+        cfg.equipment.len(),
         cfg.alarms.len(),
         loaded.catalog.tags.len()
     );
@@ -312,6 +315,8 @@ fn config_diff(args: &[&str]) -> Result<(), String> {
             "current_catalog_sha": old.source.catalog_sha,
             "new_sha": next.source.config_sha,
             "new_catalog_sha": next.source.catalog_sha,
+            "current_equipment_sha": old.source.equipment_sha,
+            "new_equipment_sha": next.source.equipment_sha,
             "sensitive": diff.sensitive(),
             "requires_restart": diff.needs_node_restart().count() > 0,
             "changes": diff.changes,
@@ -321,6 +326,12 @@ fn config_diff(args: &[&str]) -> Result<(), String> {
     } else {
         println!("current {current} sha256 {}", old.source.config_sha);
         println!("new     {new} sha256 {}", next.source.config_sha);
+        if old.source.catalog_sha != next.source.catalog_sha {
+            println!("tag catalog file changed");
+        }
+        if old.source.equipment_sha != next.source.equipment_sha {
+            println!("equipment type packs changed");
+        }
         print!("{}", diff.render());
     }
     Ok(())
@@ -371,6 +382,10 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         ["print-default-catalog"] => {
             print!("{EXAMPLE_CATALOG}");
+            Ok(())
+        }
+        ["print-default-equipment"] => {
+            print!("{EXAMPLE_EQUIPMENT}");
             Ok(())
         }
         ["run", rest @ ..] => run_node(rest),

@@ -153,6 +153,21 @@ fn duplicate_and_overlapping_points_rejected() -> TestResult {
     Ok(())
 }
 
+/// Points listed out of address order are still checked against every earlier overlap.
+#[test]
+fn overlaps_are_found_in_any_listing_order() -> TestResult {
+    let pts = "      - { tag: A, area: input, address: 20, data: u16 }\n      - { tag: A, area: input, address: 0, data: f32 }\n      - { tag: A, area: input, address: 10, data: u16 }\n      - { tag: A, area: input, address: 1, data: u16 }\n      - { tag: A, area: input, address: 3, data: u16 }\n      - { tag: A, area: input, address: 4, data: u16 }\n      - { tag: A, area: input, address: 19, data: f32 }\n";
+    let issues = issues_for(&driver_with(pts, ""))?;
+    assert!(!has(&issues, "drivers[0].points[0].address"));
+    assert!(!has(&issues, "drivers[0].points[1].address"));
+    assert!(!has(&issues, "drivers[0].points[2].address"));
+    assert!(has(&issues, "drivers[0].points[3].address"));
+    assert!(!has(&issues, "drivers[0].points[4].address"));
+    assert!(!has(&issues, "drivers[0].points[5].address"));
+    assert!(has(&issues, "drivers[0].points[6].address"));
+    Ok(())
+}
+
 #[test]
 fn fence_register_collision_and_shadow() -> TestResult {
     let pts = "      - { tag: A, area: holding, address: 9, data: f32 }\n";

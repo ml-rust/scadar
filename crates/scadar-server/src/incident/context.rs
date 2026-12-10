@@ -36,6 +36,9 @@ pub struct IncidentContext {
     pub config_sha256: String,
     /// SHA-256 of the tag catalog file bytes.
     pub catalog_sha256: String,
+    /// Digest of the equipment type packs, as
+    /// [`crate::config::ConfigSource::equipment_sha`]; `None` without packs.
+    pub equipment_sha256: Option<String>,
     /// Tags in the catalog.
     pub tag_count: usize,
     /// Asset register.
@@ -108,6 +111,7 @@ impl IncidentContext {
             .to_owned(),
             config_sha256: loaded.source.config_sha.clone(),
             catalog_sha256: loaded.source.catalog_sha.clone(),
+            equipment_sha256: loaded.source.equipment_sha.clone(),
             tag_count: loaded.catalog.tags.len(),
             assets: cfg.drivers.iter().map(asset).collect(),
             max_records: cfg.incident.max_records,

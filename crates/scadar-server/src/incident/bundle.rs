@@ -155,6 +155,7 @@ fn snapshots(
     let config = json!({
         "config_sha256": ctx.config_sha256,
         "catalog_sha256": ctx.catalog_sha256,
+        "equipment_sha256": ctx.equipment_sha256,
         "tag_count": ctx.tag_count,
     });
     let clock_records = refs(records, |t| {

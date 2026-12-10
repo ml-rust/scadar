@@ -235,13 +235,14 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
         &mut out,
         "scadar_config_info",
         "gauge",
-        "SHA-256 of the running configuration and tag catalog bytes.",
+        "SHA-256 of the running configuration, tag catalog, and equipment type pack bytes.",
     );
     let _ = writeln!(
         out,
-        "scadar_config_info{{sha=\"{}\",catalog_sha=\"{}\"}} 1",
+        "scadar_config_info{{sha=\"{}\",catalog_sha=\"{}\",equipment_sha=\"{}\"}} 1",
         escape(&cfg.sha),
-        escape(&cfg.catalog_sha)
+        escape(&cfg.catalog_sha),
+        escape(cfg.equipment_sha.as_deref().unwrap_or_default())
     );
     single(
         &mut out,

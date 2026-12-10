@@ -68,6 +68,8 @@ impl ReloadService {
             cfg.sha.clone_from(&inner.current.source.config_sha);
             cfg.catalog_sha
                 .clone_from(&inner.current.source.catalog_sha);
+            cfg.equipment_sha
+                .clone_from(&inner.current.source.equipment_sha);
             cfg.reloads = cfg.reloads.saturating_add(1);
             cfg.last_reload_ms = Some(self.clock.now_ms());
         }

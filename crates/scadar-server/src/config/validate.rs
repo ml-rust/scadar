@@ -38,6 +38,16 @@ impl Issues {
             self.add(path, "must not be empty");
         }
     }
+
+    /// Number of findings so far.
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The findings, in the order they were added.
+    pub(super) fn into_vec(self) -> Vec<ConfigIssue> {
+        self.0
+    }
 }
 
 /// Cross-validate a parsed configuration against its tag catalog, returning every finding.
@@ -48,8 +58,15 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     out.blank("node.id", &cfg.node.id);
     out.blank("node.site", &cfg.node.site);
     validate_http(cfg, &mut out);
+    let mut alarm_tags: BTreeMap<&str, usize> = BTreeMap::new();
     for (i, alarm) in cfg.alarms.iter().enumerate() {
         validate_alarm(i, alarm, &tags, &mut out);
+        if let Some(first) = alarm_tags.insert(alarm.tag.as_str(), i) {
+            out.add(
+                format!("alarms[{i}].tag"),
+                format!("duplicate of alarms[{first}] ('{}')", alarm.tag),
+            );
+        }
     }
     validate_drivers(cfg, &tags, &mut out);
     validate_storage(&cfg.storage, &mut out);
@@ -88,7 +105,7 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     if cfg.incident.deadline_ms == 0 {
         out.add("incident.deadline_ms", "must be at least 1");
     }
-    out.0
+    out.into_vec()
 }
 
 fn validate_http(cfg: &ServerConfig, out: &mut Issues) {

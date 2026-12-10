@@ -8,7 +8,7 @@ use super::error::EngineError;
 use super::io::Outputs;
 use super::runtime::RuntimeParts;
 use super::state::{Comm, DriverLink, Engine};
-use crate::config::LoadedConfig;
+use crate::config::{ConfigSource, LoadedConfig};
 
 /// Step of a configuration reload, sealed as `config.<step>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -59,6 +59,9 @@ pub struct ConfigEvent {
     pub new_sha: Option<String>,
     /// SHA-256 of the new configuration's catalog bytes.
     pub new_catalog_sha: Option<String>,
+    /// Digest of the new configuration's equipment type packs, as
+    /// [`ConfigSource::equipment_sha`]; `None` when it has none.
+    pub new_equipment_sha: Option<String>,
     /// True when any change needs a second engineer.
     pub sensitive: bool,
     /// Number of changes.
@@ -68,6 +71,15 @@ pub struct ConfigEvent {
     /// Route that was refused before reaching the reload service, when it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,
+}
+
+impl ConfigEvent {
+    /// Record the digests of the configuration being moved to.
+    pub(crate) fn set_new_source(&mut self, source: &ConfigSource) {
+        self.new_sha = Some(source.config_sha.clone());
+        self.new_catalog_sha = Some(source.catalog_sha.clone());
+        self.new_equipment_sha.clone_from(&source.equipment_sha);
+    }
 }
 
 /// Engine tables of a new configuration, built off the engine thread and swapped in whole

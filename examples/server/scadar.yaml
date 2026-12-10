@@ -21,18 +21,29 @@ http:
 # Tag catalog, resolved relative to this file's directory.
 catalog: catalog.yaml
 
-alarms:
-  - tag: TANK_01.LEVEL
-    hi: 4.5
-    lo: 0.5
-    deadband: 0.1
-    priority: high
-    flood_group: tank-01
-  - tag: PUMP_01.FLOW
-    lo: 10.0
-    deadband: 1.0
-    priority: medium
+# Equipment type packs, relative to this file's directory, and the equipment declared
+# from them. Each instance adds its tags <id>.<tag> to the catalog, starting at tag_base,
+# and its alarms and Modbus points to the driver it names.
+equipment_types: [equipment/core.yaml]
+equipment:
+  - id: PUMP_01
+    type: pump
+    driver: plc-1
+    tag_base: 1 # PUMP_01.RUN is tag 1, PUMP_01.FLOW tag 2
+    params: { coil: 0, input: 0 }
+  - id: VALVE_01
+    type: valve
+    driver: plc-1
+    tag_base: 3
+    params: { coil: 1, holding: 10 }
+  - id: TANK_01
+    type: tank
+    driver: plc-1
+    tag_base: 6
+    params: { input: 2, hi_level: 4.5, lo_level: 0.5, flood_group: tank-01, word_order: little }
 
+# Hand-written alarms (alarms: [...]) and points sit beside the equipment ones, like the
+# BREAKER_01 point below; one on a tag an instance already alarms or polls is refused.
 drivers:
   - id: plc-1
     kind: modbus_tcp
@@ -43,21 +54,7 @@ drivers:
     watchdog_timeout_ms: 5000
     fence_register: 100 # holding register written to fence a deposed node
     points:
-      - { tag: PUMP_01.RUN, area: coil, address: 0, data: u16 }
       - { tag: BREAKER_01.CLOSED, area: discrete, address: 0, data: u16 }
-      - { tag: VALVE_01.COMMAND, area: coil, address: 1, data: u16 }
-      - tag: PUMP_01.FLOW
-        area: input
-        address: 0
-        data: f32
-        word_order: big
-      - tag: VALVE_01.POSITION
-        area: holding
-        address: 10
-        scale: 0.1
-        offset: 0.0
-        data: u16
-      - { tag: TANK_01.LEVEL, area: input, address: 2, data: f32, word_order: little }
 
 storage:
   db_path: data/historian.db

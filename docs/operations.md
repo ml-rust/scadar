@@ -15,10 +15,11 @@ Rust 1.95 or newer is needed to build. Check the install with `scadar` (no argum
 
 | Command | Purpose |
 | --- | --- |
-| `scadar check-config <path>` | Load and validate a configuration and its tag catalog, and check that every account needing a second factor has one. |
+| `scadar check-config <path>` | Load and validate a configuration, its tag catalog, and its equipment type packs, and check that every account needing a second factor has one. |
 | `scadar config diff --config <current> --new <new> [--json]` | Validate a new configuration and list its changes, each marked safe or sensitive. |
 | `scadar print-default-config` | Print an annotated example configuration. |
 | `scadar print-default-catalog` | Print the example tag catalog the example configuration refers to. |
+| `scadar print-default-equipment` | Print the core equipment type pack the example configuration refers to. |
 | `scadar add-user --config <path> --user <name> --role <role>` | Create or replace a login. The password is the first line of stdin. |
 | `scadar totp-new --user <name> (--config <path> \| --node <id>) [--out <file>]` | Print a new TOTP secret and its `otpauth://` URI for an authenticator app. See [Two-Step Sign-In](#two-step-sign-in). |
 | `scadar run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]` | Run a node until a stop is requested. |
@@ -35,14 +36,16 @@ Exit codes: `0` on success, `2` on any error or on an unclean shutdown.
 sudo install -d -m 0750 -o root -g scadar /etc/scadar
 scadar print-default-config  | sudo tee /etc/scadar/site.yaml
 scadar print-default-catalog | sudo tee /etc/scadar/catalog.yaml
+sudo install -d -m 0750 -o root -g scadar /etc/scadar/equipment
+scadar print-default-equipment | sudo tee /etc/scadar/equipment/core.yaml
 scadar check-config /etc/scadar/site.yaml
 ```
 
-`check-config` reports every finding with its config path, for example `http.tick_ms`. It prints one `OK:` line with node, driver, alarm, and tag counts when the file is valid.
+`check-config` reports every finding with its config path, for example `http.tick_ms`. It prints one `OK:` line with node, driver, equipment instance, alarm, and tag counts when the file is valid. The alarm and tag counts include those of equipment instances.
 
 Path rules:
 
-- `catalog` resolves against the directory of the config file.
+- `catalog` and `equipment_types` resolve against the directory of the config file.
 - Relative `storage` and `auth.store_path` paths also resolve against that directory.
 - Use absolute paths for state, such as `/var/lib/scadar/historian.db`, `/var/lib/scadar/critical.spill`, and `/var/lib/scadar/users.json`. The config directory is usually read-only to the service.
 - `storage.spill.path` must differ from `storage.db_path`.
@@ -55,6 +58,7 @@ Main sections:
 | `node` | `id` and `site`, both non-empty. |
 | `mode` | `full` (default) or `shadow`. Shadow is read-only and cannot pair for HA. |
 | `http` | `bind` socket address, `max_clients` above zero, `tick_ms` within 250 to 500. |
+| `equipment_types`, `equipment` | Equipment type packs and the equipment declared from them. See [Equipment Templates](#equipment-templates). |
 | `alarms` | Per tag: `hi` and/or `lo` (`lo` below `hi`), `deadband` of zero or more, `priority`, optional `flood_group`. |
 | `drivers` | Field drivers and their points. |
 | `storage` | `db_path`, `spill` (`path`, `max_bytes`, `sync`), `memory_capacity`, `sdt_defaults`. |
@@ -68,6 +72,52 @@ Main sections:
 `storage.spill.sync` is `every_append` or `every_n(N)` with N of at least 1. With `every_append`, the critical records of each engine step are written to the spill together and synced to disk once, before that step's control writes and operator replies go out. With `every_n(N)`, the sync runs once N records were written since the last one. The sync never holds up the storage thread, so the spill keeps draining on a slow disk.
 
 Fixed limits (not configurable): 64 KiB request body, 8 KiB request head, 5 s socket timeout, 10 s to receive a request, 1024 sessions, 15 s WebSocket ping.
+
+## Equipment Templates
+
+Define a kind of equipment once as a type, then declare each piece of equipment as an instance. At load, every instance expands into catalog tags, alarms, and Modbus points on its driver. The expanded items get every check hand-written ones get, and the running node sees no difference. `examples/server/equipment/core.yaml` holds the types `motor`, `pump`, `valve`, `tank`, and `meter`; `scadar print-default-equipment` prints it.
+
+```yaml
+equipment_types: [equipment/core.yaml]
+equipment:
+  - id: PUMP_01
+    type: pump
+    driver: plc-1
+    tag_base: 1
+    params: { coil: 0, input: 0, low_flow: 12.5 }
+```
+
+This adds `PUMP_01.RUN` (tag id 1) and `PUMP_01.FLOW` (tag id 2) to the catalog, a low flow alarm on `PUMP_01.FLOW` at 12.5, and their two points to driver `plc-1`.
+
+**Type packs**: each file under `equipment_types` has `schema_version: 1` and a list of `types`. Type ids are unique across all packs. A type has:
+
+| Field | Notes |
+| --- | --- |
+| `id` | 1 to 64 ASCII letters, digits, `_`, or `-`. |
+| `description` | What the type models; not empty. |
+| `params` | Map of parameter name to `{ description, default }`, both optional. A parameter without `default` must be set by each instance. Names are ASCII letters, digits, or `_`. |
+| `tags` | Catalog tag fields (`data_type`, `unit`, `faceplate`, `max_age_ms`, `write_policy`, `class`, `historian`). `name` is relative, such as `RUN` or `PUMP.SPEED`. `id` is added to the instance's `tag_base`. |
+| `alarms` | Alarm fields with a relative `tag`. `hi`, `lo`, and `deadband` may reference parameters; `flood_group` is text or `${name}`. |
+| `points` | Modbus point fields with a relative `tag`. `address`, `scale`, and `offset` may reference parameters; `word_order` is `big`, `little`, or `${name}`. |
+| `faceplate` | Optional; set on every tag that does not name its own. |
+
+A type may not list two alarms or two points on one tag. A configuration, expanded or not, may not alarm one tag twice. A configuration, catalog, or type pack file larger than 16 MiB is refused before it is read.
+
+**Instances**: `id` is 1 to 64 ASCII letters, digits, `_`, or `-`, unique, and becomes the tag prefix: tag `RUN` of instance `PUMP_01` is `PUMP_01.RUN`. `type` names a type. `tag_base` is the first tag id. `driver` names a Modbus or simulator driver and is required when the type has points. `params` sets parameter values: numbers, or text for text fields.
+
+**Parameters and offsets**: a numeric field is a number, `${name}`, or `${name} + N` with a whole `N` of zero or more. Nothing else is evaluated. An address must come out as a whole number from 0 to 65535. In flow style (`{ ... }`), quote a reference: `address: "${base} + 2"`.
+
+**Mixing with hand-written items**: hand-written catalog tags, alarms, and points keep working beside instances. A tag name or tag id taken twice, an alarm on a tag an instance already alarms, or a point on a tag an instance already polls on the same driver is refused and names both sources.
+
+**Errors** name the place to fix:
+
+- `equipment_types[0]: types[1].alarms[0].hi: unknown param 'hi_lvl'`: a mistake in the type, in the pack listed first, second type.
+- `equipment[2].params.base: required by type 'pump'`, `equipment[2].params.bas: unknown param 'bas' for type 'pump'`, `equipment[2].type: unknown type 'pmup'`, `equipment[2].driver: unknown driver 'plc-9'`: a mistake in the third instance.
+- `equipment[2].params.base: address 70002 is outside 0..=65535 (used by equipment_types[0]: types[1].points[1].address)`: a parameter value that does not fit the field that uses it.
+- `equipment[2].points[1].address: overlaps drivers[0].points[3] in the same area`: a check on an expanded item names the instance and the template entry, here the second point of the type.
+- `equipment[2].tag_base: tag id 6 of 'TANK_02.LEVEL' collides with tag id 6 of the catalog`: two sources claim one tag id.
+
+Changing an instance or a type is a change to what it expands to; see [Config Reload](#config-reload).
 
 ## Secrets
 
@@ -467,7 +517,7 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `scadar_ha_replication_lag_ms` | gauge | Delay of the last alarm state change received from the leader, in ms. 0 when none was received. |
 | `scadar_opcua_server_up` | gauge | 1 while the OPC UA server accepts connections. |
 | `scadar_opcua_server_sessions` | gauge | Open OPC UA sessions. |
-| `scadar_config_info{sha,catalog_sha}` | gauge | Always 1; labels carry the SHA-256 of the running configuration and catalog. |
+| `scadar_config_info{sha,catalog_sha,equipment_sha}` | gauge | Always 1; labels carry the SHA-256 of the running configuration and catalog, and the digest of its type packs (empty without type packs). |
 | `scadar_config_reloads_total` | counter | Reloads and rollbacks applied since start. |
 | `scadar_config_last_reload_timestamp_ms` | gauge | Time of the last applied reload, Unix ms. 0 before the first. |
 | `scadar_sessions_active` | gauge | Sessions held. |
@@ -751,7 +801,7 @@ Interval `quality` is `Good` when good data covers the whole interval and every 
 
 ## Config Reload
 
-A running node takes a new configuration without a restart in three steps: stage, approve, apply. Every step, refusal, and rollback is sealed in the audit chain as `config.stage`, `config.approve`, `config.apply`, `config.rollback`, or `config.refuse`, with the actor, the stager, the approver, and the SHA-256 of the running and the new configuration.
+A running node takes a new configuration without a restart in three steps: stage, approve, apply. Every step, refusal, and rollback is sealed in the audit chain as `config.stage`, `config.approve`, `config.apply`, `config.rollback`, or `config.refuse`, with the actor, the stager, the approver, the SHA-256 of the running and the new configuration, and the digests of the new catalog and type packs (`new_catalog_sha`, `new_equipment_sha`, null without type packs).
 
 Check a change offline first:
 
@@ -760,7 +810,7 @@ scadar config diff --config site.yaml --new site-new.yaml
 scadar config diff --config site.yaml --new site-new.yaml --json
 ```
 
-The new file gets the same checks as `check-config`. Each change is listed under `tag`, `alarm`, `driver`, `write-policy`, or `other`, and marked `safe` or `sensitive`:
+The new file gets the same checks as `check-config`. Equipment is compared after expansion: a changed instance or type shows as the tags, alarms, and points it changes. The text report says when the tag catalog file or a type pack file changed; `--json` carries their digests as `current_catalog_sha`, `new_catalog_sha`, `current_equipment_sha`, and `new_equipment_sha`. Each change is listed under `tag`, `alarm`, `driver`, `write-policy`, or `other`, and marked `safe` or `sensitive`:
 
 | Change | Class | Running node |
 | --- | --- | --- |
@@ -776,11 +826,11 @@ The new file gets the same checks as `check-config`. Each change is listed under
 | `sbo` | sensitive | restart needed |
 | `node`, `mode`, `http`, `audit`, `ha`, `auth`, `security`, `opcua_server` | sensitive | restart needed |
 | `storage`, `siem` | safe | restart needed |
-| `catalog` path | safe | applied in place |
+| `catalog` path, `equipment_types` paths | safe | applied in place |
 
 On a running node, with an `engineer` session:
 
-1. `POST /api/config/stage` with the new YAML as an `application/yaml` body. The node validates it, reads the catalog it names relative to the running configuration's directory, and replies with `id`, `sha`, `catalog_sha`, `current_sha`, `sensitive`, `expires_at_ms`, the `diff`, and a text `report`. Compare `sha` with `sha256sum site-new.yaml`. A change that needs a restart is refused with 409 and the list of such changes.
+1. `POST /api/config/stage` with the new YAML as an `application/yaml` body. The node validates it, reads the catalog and type packs it names relative to the running configuration's directory, and replies with `id`, `sha`, `catalog_sha`, `equipment_sha` (null without type packs), `current_sha`, `sensitive`, `expires_at_ms`, the `diff`, and a text `report`. Compare `sha` with `sha256sum site-new.yaml`. A change that needs a restart is refused with 409 and the list of such changes.
 2. When `sensitive` is true, a different engineer sends `POST /api/config/approve/<id>`. The stager cannot approve their own change.
 3. `POST /api/config/apply/<id>`. Sensitive changes without an approval are refused with 409.
 
@@ -790,11 +840,11 @@ Apply is all or nothing. The node builds the new engine tables and starts the ch
 
 Alarms whose tag still has an alarm keep their state, acknowledgement, and shelve; new limits apply from the next reading. New alarms start normal. Removed alarms are cleared, and the `config.apply` record lists each one with its last state.
 
-`POST /api/config/rollback` makes the previous configuration live again, through the same swap and with the same record. Only one step back is kept, in memory. Rollback goes back to the previous live configuration without a second approval, because it was already approved. Every rollback is audited. A request from a session without config edit is refused with 403 and sealed as `config.refuse` with the actor, the route, and the reason `forbidden`. A staged `catalog` path must be relative and stay inside the config directory.
+`POST /api/config/rollback` makes the previous configuration live again, through the same swap and with the same record. Only one step back is kept, in memory. Rollback goes back to the previous live configuration without a second approval, because it was already approved. Every rollback is audited. A request from a session without config edit is refused with 403 and sealed as `config.refuse` with the actor, the route, and the reason `forbidden`. A staged `catalog` path and each `equipment_types` path must be relative and stay inside the config directory.
 
 The applied configuration is not written to disk. Copy the approved file over the configuration path, so a restart loads it, and check `config.sha` in `/healthz` against `sha256sum` of the file.
 
-`/healthz` reports `config.sha`, `config.catalog_sha`, `config.reloads`, and `config.last_reload_ms`.
+`/healthz` reports `config.sha`, `config.catalog_sha`, `config.equipment_sha` (null without type packs), `config.reloads`, and `config.last_reload_ms`.
 
 ## WebSocket Feed
 

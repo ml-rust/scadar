@@ -8,6 +8,7 @@ use scadar_core::{
 use scadar_store::SyncPolicy;
 use serde::Deserialize;
 
+use super::equipment::EquipmentSpec;
 use super::error::ServerError;
 use super::ha::{HaMode, HaSection};
 use super::hmi::HmiSection;
@@ -351,6 +352,12 @@ pub struct ServerConfig {
     pub http: HttpConfig,
     /// Tag catalog YAML path, relative to this file's directory.
     pub catalog: PathBuf,
+    /// Equipment type pack YAML paths, relative to this file's directory.
+    #[serde(default)]
+    pub equipment_types: Vec<PathBuf>,
+    /// Equipment instances; each expands at load into catalog tags, alarms, and points.
+    #[serde(default)]
+    pub equipment: Vec<EquipmentSpec>,
     /// Alarm limits.
     #[serde(default)]
     pub alarms: Vec<AlarmSpec>,

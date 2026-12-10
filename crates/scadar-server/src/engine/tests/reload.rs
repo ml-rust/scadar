@@ -8,7 +8,7 @@ use scadar_core::{AlarmMachine, AlarmPriority, AlarmState, TagId};
 use super::support::{
     FLOW, LEVEL, TestResult, engine, event_types, level, loaded, ok_reply, op, records, session,
 };
-use crate::config::{AlarmSpec, LoadedConfig};
+use crate::config::{AlarmSpec, ConfigSource, LoadedConfig};
 use crate::engine::{
     ConfigAction, ConfigEvent, ConfigSwap, Engine, EngineError, EngineInput, OperatorAction,
     Outputs, ReloadSummary,
@@ -24,6 +24,7 @@ fn event() -> ConfigEvent {
         current_sha: "old".to_owned(),
         new_sha: Some("new".to_owned()),
         new_catalog_sha: Some("cat".to_owned()),
+        new_equipment_sha: None,
         sensitive: true,
         changes: 1,
         reason: None,
@@ -187,5 +188,31 @@ fn config_event_is_sealed_under_its_step() -> TestResult {
     refuse.reason = Some("requires restart: other http".to_owned());
     let out = e.step(1_000, vec![EngineInput::Config(refuse)]);
     assert_eq!(event_types(&out), vec!["config.refuse"]);
+    Ok(())
+}
+
+#[test]
+fn apply_record_carries_the_equipment_pack_digest() -> TestResult {
+    let mut e = engine("full")?;
+    let mut next = loaded("full")?;
+    next.source = ConfigSource {
+        config_sha: "cfg".to_owned(),
+        catalog_sha: "cat".to_owned(),
+        equipment_sha: Some("packs".to_owned()),
+        ..ConfigSource::default()
+    };
+    let mut apply = event();
+    apply.set_new_source(&next.source);
+    let swap = ConfigSwap::build(6, u64::MAX, &next, apply)?;
+    let out = e.step(1_000, vec![EngineInput::ConfigSwap(Box::new(swap))]);
+    assert_eq!(event_types(&out), vec!["config.apply"]);
+    let record = records(&out).into_iter().next().ok_or("no record")?;
+    assert!(record.payload.contains("\"new_sha\":\"cfg\""));
+    assert!(record.payload.contains("\"new_catalog_sha\":\"cat\""));
+    assert!(
+        record.payload.contains("\"new_equipment_sha\":\"packs\""),
+        "{}",
+        record.payload
+    );
     Ok(())
 }

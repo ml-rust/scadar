@@ -206,7 +206,9 @@ pub(super) fn drivers(c: &mut Collector, old: &[DriverSpec], new: &[DriverSpec])
     }
 }
 
-/// Every other section; all of them need a node restart except the catalog path.
+/// Every other section; all of them need a node restart except the catalog and type pack
+/// paths. Equipment instances and types show as the tags, alarms, and points they expand
+/// to, not here.
 pub(super) fn other(c: &mut Collector, o: &ServerConfig, n: &ServerConfig) {
     let sensitive = Rule::new(Other, Sensitive, NodeRestart);
     let safe = Rule::new(Other, Safe, NodeRestart);
@@ -225,4 +227,6 @@ pub(super) fn other(c: &mut Collector, o: &ServerConfig, n: &ServerConfig) {
     c.section(sbo, "sbo", &o.sbo, &n.sbo);
     let path = Rule::new(Other, Safe, Hot);
     c.field(path, "catalog", "path", &o.catalog, &n.catalog);
+    let (ot, nt) = (&o.equipment_types, &n.equipment_types);
+    c.field(path, "equipment_types", "paths", ot, nt);
 }

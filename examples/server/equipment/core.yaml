@@ -1,0 +1,122 @@
+# Core equipment types for Modbus field devices. List this file under equipment_types
+# and declare instances under equipment; see Equipment Templates in docs/operations.md.
+# Tag names are relative to the instance id; tag ids are added to the instance's tag_base.
+schema_version: 1
+types:
+  - id: motor
+    description: Fixed-speed motor with run command, running and fault feedback, and current
+    faceplate: motor
+    params:
+      coil: { description: run command coil }
+      discrete: { description: first of two feedback inputs (running then fault) }
+      input: { description: first of two input registers holding the current as f32 }
+      max_current: { description: high current alarm limit in A }
+      current_deadband: { default: 0.5 }
+      word_order: { default: big }
+    tags:
+      - { id: 0, name: RUN, data_type: bool, write_policy: sbo }
+      - { id: 1, name: RUNNING, data_type: bool }
+      - { id: 2, name: FAULT, data_type: bool, class: soe }
+      - { id: 3, name: CURRENT, data_type: float, unit: A, max_age_ms: 5000 }
+    alarms:
+      - tag: CURRENT
+        hi: ${max_current}
+        deadband: ${current_deadband}
+        priority: high
+    points:
+      - { tag: RUN, area: coil, address: "${coil}", data: u16 }
+      - { tag: RUNNING, area: discrete, address: "${discrete}", data: u16 }
+      - { tag: FAULT, area: discrete, address: "${discrete} + 1", data: u16 }
+      - tag: CURRENT
+        area: input
+        address: ${input}
+        data: f32
+        word_order: ${word_order}
+
+  - id: pump
+    description: Pump with run command and outlet flow
+    faceplate: pump
+    params:
+      coil: { description: run command coil }
+      input: { description: first of two input registers holding the flow as f32 }
+      low_flow: { description: low flow alarm limit in m3/h, default: 10.0 }
+      flow_deadband: { default: 1.0 }
+      word_order: { default: big }
+    tags:
+      - { id: 0, name: RUN, data_type: bool, write_policy: sbo }
+      - { id: 1, name: FLOW, data_type: float, unit: m3/h, max_age_ms: 5000 }
+    alarms:
+      - tag: FLOW
+        lo: ${low_flow}
+        deadband: ${flow_deadband}
+        priority: medium
+    points:
+      - { tag: RUN, area: coil, address: "${coil}", data: u16 }
+      - tag: FLOW
+        area: input
+        address: ${input}
+        data: f32
+        word_order: ${word_order}
+
+  - id: valve
+    description: Modulating valve with open command and position feedback in percent
+    faceplate: valve
+    params:
+      coil: { description: open command coil }
+      holding: { description: position register in tenths of a percent }
+    tags:
+      - { id: 0, name: POSITION, data_type: float, unit: "%", max_age_ms: 5000 }
+      - { id: 1, name: COMMAND, data_type: bool, write_policy: sbo_four_eyes }
+    points:
+      - { tag: POSITION, area: holding, address: "${holding}", scale: 0.1, data: u16 }
+      - { tag: COMMAND, area: coil, address: "${coil}", data: u16 }
+
+  - id: tank
+    description: Tank with level measurement and high and low level alarms
+    faceplate: tank
+    params:
+      input: { description: first of two input registers holding the level in m as f32 }
+      hi_level: { description: high level alarm limit in m }
+      lo_level: { description: low level alarm limit in m }
+      level_deadband: { default: 0.1 }
+      flood_group: { description: alarm flood suppression group }
+      word_order: { default: big }
+    tags:
+      - { id: 0, name: LEVEL, data_type: float, unit: m, max_age_ms: 5000 }
+    alarms:
+      - tag: LEVEL
+        hi: ${hi_level}
+        lo: ${lo_level}
+        deadband: ${level_deadband}
+        priority: high
+        flood_group: ${flood_group}
+    points:
+      - tag: LEVEL
+        area: input
+        address: ${input}
+        data: f32
+        word_order: ${word_order}
+
+  - id: meter
+    description: Flow meter with rate and running total
+    faceplate: meter
+    params:
+      input: { description: first of four input registers (rate then total as f32) }
+      scale: { description: raw to engineering factor of both values, default: 1.0 }
+      word_order: { default: big }
+    tags:
+      - { id: 0, name: FLOW, data_type: float, unit: m3/h, max_age_ms: 5000 }
+      - { id: 1, name: TOTAL, data_type: float, unit: m3 }
+    points:
+      - tag: FLOW
+        area: input
+        address: ${input}
+        scale: ${scale}
+        data: f32
+        word_order: ${word_order}
+      - tag: TOTAL
+        area: input
+        address: ${input} + 2
+        scale: ${scale}
+        data: f32
+        word_order: ${word_order}

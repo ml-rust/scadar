@@ -28,6 +28,10 @@ pub use config::{
     UserAuthSpec, WordOrder, load, load_text, parse, sha256_hex, validate,
 };
 pub use config::{
+    AlarmTemplate, EQUIPMENT_SCHEMA_VERSION, EquipmentSpec, EquipmentType, EquipmentTypePack,
+    MAX_EQUIPMENT_ID_LEN, ParamSpec, PointTemplate, TemplateValue,
+};
+pub use config::{
     GroupMatch, HmiSection, LDAP_USERNAME_PLACEHOLDER, LdapConfig, LoadedMimic, MAX_MIMIC_ID_LEN,
     MfaClaim, MimicSpec, OIDC_CALLBACK_PATH, OidcConfig,
 };
