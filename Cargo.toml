@@ -37,6 +37,7 @@ thiserror = "2.0"
 time = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time", "sync"] }
 fieldr-modbus = "0.3.0"
+fieldr-iec104 = "0.3.0"
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 scadar-worm = { path = "crates/scadar-worm", version = "=0.21.0" }
 scadar-core = { path = "crates/scadar-core", version = "=0.21.0" }
@@ -90,6 +91,7 @@ zeroize = { workspace = true }
 default = ["hmi"]
 hmi = ["dep:scadar-hmi", "dep:symblr"]
 opcua = ["scadar-server/opcua"]
+iec104 = ["scadar-server/iec104"]
 sparkplug = ["scadar-server/sparkplug"]
 
 [[bin]]

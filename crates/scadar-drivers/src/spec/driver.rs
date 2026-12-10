@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use super::iec104::Iec104Spec;
 use super::opcua::OpcUaSpec;
 
 /// Driver transport.
@@ -12,6 +13,8 @@ pub enum DriverKind {
     Sim,
     /// OPC UA client; settings under `opcua`.
     Opcua,
+    /// IEC 60870-5-104 client (controlling station); settings under `iec104`.
+    Iec104,
 }
 
 /// Modbus data area of a point.
@@ -109,7 +112,7 @@ pub struct DriverSpec {
     pub id: String,
     /// Transport kind.
     pub kind: DriverKind,
-    /// Endpoint, for example `10.0.0.5:502` or `opc.tcp://10.0.0.6:4840`.
+    /// Endpoint, for example `10.0.0.5:502`, `opc.tcp://10.0.0.6:4840`, or `10.0.0.7:2404`.
     pub endpoint: String,
     /// Modbus unit id; required for `modbus_tcp`, refused for `opcua`.
     #[serde(default)]
@@ -129,4 +132,7 @@ pub struct DriverSpec {
     /// OPC UA client settings; required for `kind: opcua`, refused otherwise.
     #[serde(default)]
     pub opcua: Option<OpcUaSpec>,
+    /// IEC 60870-5-104 client settings; required for `kind: iec104`, refused otherwise.
+    #[serde(default)]
+    pub iec104: Option<Iec104Spec>,
 }

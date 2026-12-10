@@ -140,6 +140,14 @@ pub enum DriverError {
         /// Status code name or failure text.
         message: String,
     },
+    /// IEC 60870-5-104 link failure, protocol violation, or refused command.
+    #[error("iec104 {op}: {message}")]
+    Iec104 {
+        /// Operation that failed.
+        op: &'static str,
+        /// Failure text.
+        message: String,
+    },
     /// A configuration reload replaced the driver before this queued write ran.
     #[error("driver reconfigured")]
     Reconfigured,

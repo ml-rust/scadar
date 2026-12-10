@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use scadar_core::TagValue;
@@ -28,36 +28,7 @@ pub(super) struct Sample {
     pub value: opcua::types::DataValue,
 }
 
-/// Session state shared with the driver.
-#[derive(Debug, Default)]
-pub(super) struct Link {
-    /// Session active and subscribed.
-    pub up: bool,
-    /// Sessions lost since start; a change between polls is a loss even if already back up.
-    pub losses: u64,
-    /// Last failure text.
-    pub reason: String,
-}
-
-/// Shared link handle.
-pub(super) type SharedLink = Arc<Mutex<Link>>;
-
-/// Update the link under its lock, recovering a poisoned lock.
-pub(super) fn with_link<R>(link: &SharedLink, f: impl FnOnce(&mut Link) -> R) -> R {
-    let mut guard = link.lock().unwrap_or_else(PoisonError::into_inner);
-    f(&mut guard)
-}
-
-/// Mark the link down with `reason`, counting a loss when it was up.
-pub(super) fn mark_down(link: &SharedLink, reason: String) {
-    with_link(link, |l| {
-        if l.up {
-            l.losses = l.losses.saturating_add(1);
-        }
-        l.up = false;
-        l.reason = reason;
-    });
-}
+pub(super) use crate::link_state::{Link, SharedLink, mark_down, with_link};
 
 /// One control write handed to the bridge.
 pub(super) struct WriteJob {

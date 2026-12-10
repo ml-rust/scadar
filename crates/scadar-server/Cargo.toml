@@ -49,6 +49,8 @@ opcua = [
     "scadar-drivers/opcua",
     "dep:tokio",
 ]
+# IEC 60870-5-104 client field driver (scadar-drivers); pulls fieldr-iec104.
+iec104 = ["scadar-drivers/iec104"]
 # Sparkplug B edge node publishing live values to an MQTT broker; pulls prost.
 sparkplug = ["dep:prost"]
 

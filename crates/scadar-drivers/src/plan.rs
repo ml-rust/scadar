@@ -113,7 +113,7 @@ impl PollPlan {
 
     /// Plan without Modbus reads for a subscription driver: one read-only placeholder point per
     /// tag, used only for comm-loss readings and tag lookup.
-    #[cfg(feature = "opcua")]
+    #[cfg(any(feature = "opcua", feature = "iec104"))]
     pub(crate) fn tags_only(tags: &[(TagId, String, TagDataType)]) -> Self {
         let points: Vec<PlanPoint> = tags
             .iter()

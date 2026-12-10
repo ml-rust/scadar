@@ -87,8 +87,8 @@ pub(super) fn write_sequence(
 /// # Errors
 ///
 /// [`DriverError::Plan`] when the points do not resolve against `catalog`;
-/// [`DriverError::Config`] for unusable settings, or for `kind: opcua` in a build without the
-/// `opcua` feature.
+/// [`DriverError::Config`] for unusable settings, or for `kind: opcua` or `kind: iec104` in a
+/// build without the matching feature.
 pub fn build_driver(
     spec: &DriverSpec,
     catalog: &TagCatalogConfig,
@@ -102,6 +102,14 @@ pub fn build_driver(
         DriverKind::Opcua => {
             return Err(DriverError::Config(
                 "kind opcua needs scadar built with the opcua feature".to_owned(),
+            ));
+        }
+        #[cfg(feature = "iec104")]
+        DriverKind::Iec104 => Box::new(super::iec104::Iec104Driver::new(spec, catalog)?),
+        #[cfg(not(feature = "iec104"))]
+        DriverKind::Iec104 => {
+            return Err(DriverError::Config(
+                "kind iec104 needs scadar built with the iec104 feature".to_owned(),
             ));
         }
     })

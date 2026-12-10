@@ -43,6 +43,7 @@ pub(super) fn spec(kind: DriverKind, endpoint: &str, points: Vec<PointSpec>) -> 
         fence_register: None,
         points,
         opcua: None,
+        iec104: None,
     }
 }
 

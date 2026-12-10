@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use scadar_core::{Quality, TagCatalogConfig, TagDataType, TagId, TagValue, VtqSample};
 
-use super::bridge::{Bridge, Sample, WriteJob, with_link};
+use super::bridge::{Bridge, Sample, WriteJob};
 use super::config::BridgeConfig;
 use super::convert::{quality_of, sample_ms, to_tag};
 use crate::error::{DriverError, PlanError};
+use crate::link_state::{LinkView, LinkWatch};
 use crate::plan::PollPlan;
 use crate::spec::DriverSpec;
 use crate::traits::{FieldDriver, PointReading, WriteAck, WriteCommand};
@@ -30,10 +31,7 @@ pub struct OpcUaDriver {
     by_tag: BTreeMap<TagId, usize>,
     last: BTreeMap<TagId, TagValue>,
     bridge: Bridge,
-    grace_ms: u64,
-    started_ms: Option<u64>,
-    ever_up: bool,
-    seen_losses: u64,
+    watch: LinkWatch,
     floor_ms: i64,
     write_wait: Duration,
 }
@@ -69,10 +67,7 @@ impl OpcUaDriver {
             by_tag,
             last: BTreeMap::new(),
             bridge: Bridge::spawn(cfg)?,
-            grace_ms: spec.timeout_ms,
-            started_ms: None,
-            ever_up: false,
-            seen_losses: 0,
+            watch: LinkWatch::new(spec.timeout_ms),
             floor_ms: 0,
             write_wait,
         })
@@ -125,29 +120,25 @@ impl FieldDriver for OpcUaDriver {
 
     fn poll(&mut self, now_ms: u64) -> Result<Vec<PointReading>, DriverError> {
         let now = i64::try_from(now_ms).map_err(|_| PlanError::Timestamp(now_ms))?;
-        let started = *self.started_ms.get_or_insert(now_ms);
-        let (up, losses, reason) =
-            with_link(&self.bridge.link, |l| (l.up, l.losses, l.reason.clone()));
+        let view = self.watch.observe(&self.bridge.link, now_ms);
         let samples: Vec<Sample> = self.bridge.samples.try_iter().collect();
-        let lost_between = losses != self.seen_losses;
-        self.seen_losses = losses;
-        if up && !lost_between {
-            self.ever_up = true;
-            return Ok(samples
-                .into_iter()
-                .filter_map(|s| self.reading(s, now))
-                .collect());
-        }
-        if !self.ever_up && !lost_between && now_ms.saturating_sub(started) < self.grace_ms {
-            return Ok(Vec::new());
-        }
+        let (restored, reason) = match view {
+            LinkView::Up => {
+                return Ok(samples
+                    .into_iter()
+                    .filter_map(|s| self.reading(s, now))
+                    .collect());
+            }
+            LinkView::Grace => return Ok(Vec::new()),
+            LinkView::Down { restored, reason } => (restored, reason),
+        };
         // Values queued before or across the loss are dropped; the server resends current
         // values when the subscription is restored. Later samples are never stamped before
         // this loss, so the CVT accepts them over the BadCommFailure readings.
         self.floor_ms = now;
         Err(DriverError::OpcUa {
             op: "session",
-            message: if up {
+            message: if restored {
                 "session lost and restored".to_owned()
             } else {
                 reason

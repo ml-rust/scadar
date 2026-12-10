@@ -3,17 +3,21 @@ name = "scadar-drivers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Field-device drivers for scadar: Modbus TCP, OPC UA client and a simulator"
+description = "Field-device drivers for scadar: Modbus TCP, OPC UA client, IEC 60870-5-104 client and a simulator"
 license.workspace = true
 repository.workspace = true
-keywords = ["scada", "modbus", "opc-ua", "iiot", "plc"]
+keywords = ["scada", "modbus", "opc-ua", "iec104", "plc"]
 categories = ["network-programming", "embedded"]
 publish.workspace = true
 
 [dependencies]
 async-opcua = { workspace = true, optional = true }
+fieldr-iec104 = { workspace = true, optional = true }
 fieldr-modbus = { workspace = true }
 futures-util = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+rustls-native-certs = { workspace = true, optional = true }
+rustls-pki-types = { workspace = true, optional = true }
 scadar-core = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
@@ -28,6 +32,13 @@ tokio = { version = "1", default-features = false, features = ["rt-multi-thread"
 [features]
 # OPC UA client field driver; pulls async-opcua and tokio.
 opcua = ["dep:async-opcua", "dep:futures-util", "dep:tokio"]
+# IEC 60870-5-104 client field driver with optional IEC 62351-3 TLS; pulls fieldr-iec104 and rustls.
+iec104 = [
+    "dep:fieldr-iec104",
+    "dep:rustls",
+    "dep:rustls-native-certs",
+    "dep:rustls-pki-types",
+]
 
 [lints]
 workspace = true
