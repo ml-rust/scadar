@@ -21,6 +21,7 @@ use super::ha_listen::PairListener;
 use super::ha_poll::{PEER_QUEUE_DEPTH, PairParts, pair_setup, start_pair};
 use super::ha_state::HaCell;
 use super::health::{HealthProbe, HealthState};
+use super::mfa::MfaGate;
 use super::options::{EngineSummary, HostOptions, StorageSummary};
 use super::reload::{ReloadParts, ReloadService};
 use super::reload_drivers::{SharedRunners, lock_runners};
@@ -240,7 +241,8 @@ impl Host {
         if options.serve_http {
             let path = store_path(loaded, options.base_dir.as_deref());
             let store = load_store(&path, cfg.auth.config)?;
-            let users = Arc::new(UserBook::new(store, path));
+            let mfa = MfaGate::build(cfg, &store)?;
+            let users = Arc::new(UserBook::new(store, path, mfa));
             let auth_dropped = Arc::new(AtomicU64::new(0));
             #[cfg(feature = "opcua")]
             let (ua_users, ua_auth) = (Arc::clone(&users), auth_tx.clone());

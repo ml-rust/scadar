@@ -61,6 +61,9 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
         out.add("auth.config", e.to_string());
     }
     out.blank_path("auth.store_path", &cfg.auth.store_path);
+    if cfg.auth.users.keys().any(String::is_empty) {
+        out.add("auth.users", "a username must not be empty");
+    }
     out.blank_path("catalog", &cfg.catalog);
     if cfg.incident.max_records == 0 {
         out.add("incident.max_records", "must be at least 1");

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -14,7 +14,6 @@ use serde_json::Value;
 
 use super::audit_read::read_audit;
 use super::bridge::{ApiCall, Fanout, send_within};
-use super::coerce::coerce;
 use super::engine_loop::CvtSnapshot;
 use super::error::HostError;
 use super::ha_poll::PairSecret;
@@ -26,7 +25,7 @@ use super::metrics::{ApiCounts, render};
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
-use crate::engine::{EngineInput, OperatorCommand, OperatorReply};
+use crate::engine::EngineInput;
 use crate::http::{
     ApiBackend, ApiError, HealthView, OperatorRequest, OperatorResponse, SessionInfo, SessionToken,
     SignedLease,
@@ -66,17 +65,17 @@ pub(super) struct HostApi {
     cvt: CvtSnapshot,
     fanout: Arc<Fanout>,
     probe: HealthProbe,
-    calls: SyncSender<ApiCall>,
+    pub(super) calls: SyncSender<ApiCall>,
     /// Login audit inputs; full means a login flood, never a reason to stall operators.
     auth: SyncSender<EngineInput>,
     auth_dropped: Arc<AtomicU64>,
     clock: Arc<dyn Clock>,
-    tags: BTreeMap<String, (u32, TagDataType)>,
+    pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
     users: Arc<UserBook>,
     sessions: SessionTable,
     db_path: PathBuf,
-    next_correlation: AtomicU64,
-    reply_wait: Duration,
+    pub(super) next_correlation: AtomicU64,
+    pub(super) reply_wait: Duration,
     /// Pair secret signing lease replies; `None` outside a pair.
     ha_secret: Option<PairSecret>,
     /// Incident export context and the audit signing key.
@@ -113,81 +112,18 @@ impl HostApi {
         i64::try_from(self.clock.now_ms()).unwrap_or(i64::MAX)
     }
 
-    /// Queue `input` for the engine's next step, waiting at most the reply wait for room.
-    fn submit(
-        &self,
-        input: EngineInput,
-        reply: Option<SyncSender<OperatorReply>>,
-    ) -> Result<(), ApiError> {
-        let call = ApiCall {
-            input,
-            reply,
-            reload: None,
-        };
-        send_within(&self.calls, call, self.reply_wait)
-    }
-
     /// Queue a failed login's audit input without waiting; a full queue drops and counts it,
     /// as the engine already sees the flood that filled it.
-    fn record_auth_failure(&self, actor: &str, peer: &str) {
+    fn record_auth_failure(&self, actor: &str, peer: &str, reason: Option<&str>) {
         let failure = EngineInput::AuthFailure {
             actor: actor.to_owned(),
             peer: Some(peer.to_owned()),
+            reason: reason.map(str::to_owned),
         };
         // A stopped engine cannot record it either; the refusal stands regardless.
         if let Err(TrySendError::Full(_)) = self.auth.try_send(failure) {
             self.auth_dropped.fetch_add(1, Ordering::AcqRel);
         }
-    }
-
-    /// Wait for the engine's reply to an operator input.
-    ///
-    /// On timeout the input stays queued or in flight and the engine may still apply it,
-    /// so the caller is told the outcome is unknown rather than that it failed.
-    fn wait_reply(&self, rx: &Receiver<OperatorReply>) -> Result<OperatorReply, ApiError> {
-        rx.recv_timeout(self.reply_wait).map_err(|e| match e {
-            RecvTimeoutError::Timeout => ApiError::Unavailable(
-                "engine reply timed out; the outcome is unknown and the engine may still \
-                 apply it, so check the audit log before retrying"
-                    .into(),
-            ),
-            RecvTimeoutError::Disconnected => ApiError::Unavailable("engine stopped".into()),
-        })
-    }
-
-    /// One operator request on `session`, whose lock the caller holds.
-    fn operator_locked(
-        &self,
-        request: &OperatorRequest,
-        session: &mut AuthSession,
-    ) -> Result<OperatorResponse, ApiError> {
-        let &(tag_id, data_type) = self
-            .tags
-            .get(&request.tag)
-            .ok_or_else(|| ApiError::BadRequest(format!("unknown tag '{}'", request.tag)))?;
-        let mut typed = request.clone();
-        typed.value = typed
-            .value
-            .take()
-            .map(|v| coerce(v, data_type))
-            .transpose()?;
-        let action = typed.to_action(tag_id)?;
-        let correlation_id = self.next_correlation.fetch_add(1, Ordering::AcqRel);
-        let (tx, rx) = sync_channel(1);
-        let command = OperatorCommand {
-            correlation_id,
-            session: session.clone(),
-            action,
-        };
-        self.submit(EngineInput::Operator(command), Some(tx))?;
-        let reply = self.wait_reply(&rx)?;
-        *session = reply.session;
-        reply.result.map_err(|e| ApiError::from(&e))?;
-        Ok(OperatorResponse {
-            correlation_id,
-            verb: request.verb,
-            tag: request.tag.clone(),
-        })
     }
 
     fn history(&self) -> HistoryReader<'_> {
@@ -280,14 +216,30 @@ impl ApiBackend for HostApi {
             .ok_or(ApiError::Unauthorized)?
     }
 
-    /// Locked-out accounts answer exactly like wrong passwords, so the response never
-    /// confirms that an account exists; the lockout still reaches the audit chain.
-    fn login(&self, user: &str, password: &str, peer: &str) -> Result<SessionToken, ApiError> {
+    /// Locked-out accounts and wrong one-time codes answer exactly like wrong passwords,
+    /// so the response never confirms that an account exists; the lockout still reaches
+    /// the audit chain. A missing code after a matching password is a prompt, not a
+    /// failure, so it is answered [`ApiError::MfaRequired`] and does not count toward lockout;
+    /// it still raises a rate-limited security event.
+    fn login(
+        &self,
+        user: &str,
+        password: &str,
+        code: Option<&str>,
+        peer: &str,
+    ) -> Result<SessionToken, ApiError> {
         let now = self.now();
-        let outcome = match self.users.authenticate(user, password, now) {
+        let outcome = match self.users.authenticate(user, password, code, now) {
             Ok(outcome) => outcome,
+            Err(CoreError::SecondFactorRequired) => {
+                // A prompt, not a failure: audited, but never counted toward lockout.
+                self.record_auth_failure(user, peer, Some("one-time code required"));
+                return Err(ApiError::MfaRequired);
+            }
             Err(err) => {
-                self.record_auth_failure(user, peer);
+                let reason = matches!(err, CoreError::SecondFactorRejected)
+                    .then_some("one-time code rejected");
+                self.record_auth_failure(user, peer, reason);
                 return Err(match err {
                     CoreError::NonMonotonicTimestamp { .. } => {
                         ApiError::Unavailable("clock stepped backwards".into())

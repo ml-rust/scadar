@@ -39,8 +39,17 @@ pub trait ApiBackend: Send + Sync {
     fn metrics(&self) -> String;
     /// Forward an operator request to the engine; blocks at most the engine timeout.
     fn operator(&self, request: OperatorRequest) -> Result<OperatorResponse, ApiError>;
-    /// Authenticate a remote user and open a session.
-    fn login(&self, user: &str, password: &str, peer: &str) -> Result<SessionToken, ApiError>;
+    /// Authenticate a remote user with an optional one-time `code` and open a session.
+    ///
+    /// An account needing a second factor answers [`ApiError::MfaRequired`] when `code` is
+    /// `None`, and [`ApiError::Unauthorized`] for a wrong code.
+    fn login(
+        &self,
+        user: &str,
+        password: &str,
+        code: Option<&str>,
+        peer: &str,
+    ) -> Result<SessionToken, ApiError>;
     /// Look up a live session.
     fn session(&self, token: &SessionToken) -> Option<SessionInfo>;
     /// Export sealed audit records as JSON lines from `from_seq`, at most `limit` records.

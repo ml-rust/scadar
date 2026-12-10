@@ -68,6 +68,7 @@ impl Engine {
         now: i64,
         actor: &str,
         peer: Option<&str>,
+        reason: Option<&str>,
         out: &mut Outputs,
     ) -> Result<(), EngineError> {
         let mut event = self.security_event(
@@ -79,6 +80,9 @@ impl Engine {
         );
         if let Some(peer) = peer {
             event = event.with_detail("peer", peer);
+        }
+        if let Some(reason) = reason {
+            event = event.with_detail("reason", reason);
         }
         self.emit_security(now, event.with_detail("outcome", "failure"), out)?;
         if let Some(burst) = self.burst.record_failure(actor, now) {

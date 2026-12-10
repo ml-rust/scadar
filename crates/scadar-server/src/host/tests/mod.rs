@@ -2,6 +2,7 @@ mod api;
 mod client;
 mod handoff;
 mod incident;
+mod mfa;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod pair;
@@ -14,5 +15,6 @@ mod restart;
 mod sdt_flush;
 mod slow_sync;
 mod support;
+mod totp;
 mod users;
 mod web_tls;

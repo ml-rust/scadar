@@ -113,6 +113,7 @@ storage:
 audit:
   signer: {{ kid: {KID}, seed: 'file:{}' }}
 auth: {{ store_path: users }}
+security: {{ mfa_required_roles: [] }}
 ",
         seed.display()
     );

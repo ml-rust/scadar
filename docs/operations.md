@@ -15,11 +15,12 @@ Rust 1.95 or newer is needed to build. Check the install with `scadar` (no argum
 
 | Command | Purpose |
 | --- | --- |
-| `scadar check-config <path>` | Load and validate a configuration and its tag catalog. |
+| `scadar check-config <path>` | Load and validate a configuration and its tag catalog, and check that every account needing a second factor has one. |
 | `scadar config diff --config <current> --new <new> [--json]` | Validate a new configuration and list its changes, each marked safe or sensitive. |
 | `scadar print-default-config` | Print an annotated example configuration. |
 | `scadar print-default-catalog` | Print the example tag catalog the example configuration refers to. |
 | `scadar add-user --config <path> --user <name> --role <role>` | Create or replace a login. The password is the first line of stdin. |
+| `scadar totp-new --user <name> (--config <path> \| --node <id>) [--out <file>]` | Print a new TOTP secret and its `otpauth://` URI for an authenticator app. See [Two-Step Sign-In](#two-step-sign-in). |
 | `scadar run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]` | Run a node until a stop is requested. |
 | `scadar pair-certs --out <dir> --nodes <id>,<id>` | Write a private CA and one certificate and key per pair node for `ha.transport: mtls`. See [Active-Standby Pair](#active-standby-pair). |
 | `scadar incident-export --config <path> --from <time> --to <time> --out <path> [--actor <name>]` | Write a signed incident bundle from the store of a stopped node. See [Incident Bundle](#incident-bundle). |
@@ -59,9 +60,9 @@ Main sections:
 | `storage` | `db_path`, `spill` (`path`, `max_bytes`, `sync`), `memory_capacity`, `sdt_defaults`. |
 | `audit` | `signer.kid`, `signer.seed` (secret source), `epoch` (number or secret source, at least 1, default 1). |
 | `ha` | `mode` `standalone` (default) or `pair`. See Active-Standby Pair. |
-| `auth` | `store_path`, optional `config` (hashing, idle timeout, break-glass, backoff). |
+| `auth` | `store_path`, optional `config` (hashing, idle timeout, break-glass, backoff), optional `users` (per-account `totp`). |
 | `sbo` | Select-before-operate timing and second-approver rule. |
-| `security` | Event aggregator, failed-login burst detector, time sync thresholds, watched certificates. |
+| `security` | `mfa_required_roles`, event aggregator, failed-login burst detector, time sync thresholds, watched certificates. |
 | `siem` | `sink`. |
 
 `storage.spill.sync` is `every_append` or `every_n(N)` with N of at least 1. With `every_append`, the critical records of each engine step are written to the spill together and synced to disk once, before that step's control writes and operator replies go out. With `every_n(N)`, the sync runs once N records were written since the last one. The sync never holds up the storage thread, so the spill keeps draining on a slow disk.
@@ -184,7 +185,7 @@ Address space: the folder `Objects/Tags` holds one variable per catalog tag with
 
 The address space is read-only: writes are refused. Control stays in the web API, which runs select-before-operate and the audit log.
 
-Logins: clients log in with a user from the user store (`scadar add-user`). Every role may read. Each login, failed or not, is recorded in the audit chain and sent to the SIEM sink like a web API login, and failed logins count toward the same lockout. On a `none` endpoint the password is still encrypted with the server certificate.
+Logins: clients log in with a user from the user store (`scadar add-user`). Every role may read. OPC UA has no field for a one-time code, so an account that needs one (see [Two-Step Sign-In](#two-step-sign-in)) is refused even with the right password, and each refusal is a security event. Give OPC UA clients their own `viewer` account without a second factor; the server is read-only. Each login, failed or not, is recorded in the audit chain and sent to the SIEM sink like a web API login, and failed logins count toward the same lockout. On a `none` endpoint the password is still encrypted with the server certificate.
 
 Live changes reach the server through the same feed as WebSocket clients, so the server takes one of the `http.max_clients` subscriber slots.
 
@@ -208,6 +209,43 @@ printf '%s\n' "$PASSWORD" | scadar add-user --config /etc/scadar/site.yaml --use
 - Writes are atomic: a temporary file is synced and renamed over the store.
 - Running it again for the same user replaces that user.
 - Restart the node to load changes. A running node does not reread the store.
+- An `engineer` or `admin` account also needs a TOTP secret before the node starts. See [Two-Step Sign-In](#two-step-sign-in).
+
+## Two-Step Sign-In
+
+Accounts that can change the plant configuration or the users need a one-time code at web login, from an authenticator app: TOTP (RFC 6238) with SHA-1, 30-second steps, and 6 digits.
+
+```yaml
+auth:
+  store_path: /var/lib/scadar/users.json
+  users:
+    alice: { totp: file:/etc/scadar/alice.totp }
+security:
+  mfa_required_roles: [engineer, admin] # the default
+```
+
+| Key | Notes |
+| --- | --- |
+| `security.mfa_required_roles` | Roles whose accounts need a code. Default `[engineer, admin]`. `[]` turns the second factor off. |
+| `auth.users.<name>.totp` | Secret source (`env:VAR` or `file:PATH`) holding the account's base32 secret. An account with a secret needs a code whatever its role. |
+
+`operator` is not in the default list because control-room operators often share a console and must act at once during an upset. Add `operator` to require codes of them too.
+
+The node refuses to start, and `check-config` fails, when an enabled account of a listed role has no `totp`. A secret that cannot be read or is shorter than 128 bits also stops the start.
+
+Enrol an account:
+
+```sh
+scadar totp-new --user alice --config /etc/scadar/site.yaml --out /etc/scadar/alice.totp
+```
+
+1. The command prints the secret and an `otpauth://` URI with issuer `scadar` and account `alice@<node id>`. Enter the secret in the authenticator app, or show the URI as a QR code.
+2. With `--out` it also writes the secret to a new file with mode `0600`. It never overwrites a file. Without `--out` it writes nothing.
+3. Set `auth.users.alice.totp: file:/etc/scadar/alice.totp`, make the file readable by the service user only, and restart the node.
+
+Login: send the password and the code together, `{"user","password","code"}`. Without `code`, an account that needs one gets 401 with body `{"error":"mfa_required"}` once the password matches; ask for the code and send the login again. A wrong code is a failed login: it is audited, sent to the SIEM sink, and counts toward the same lockout as a wrong password. The code of the current step and of one step either side is accepted. Each step is accepted once per account, so a used code cannot log in again. Codes and secrets are never logged.
+
+Each node checks codes against its own clock, so keep time sync healthy. A restart forgets which steps were used, so a code seen just before a restart can be used once more for up to 90 seconds.
 
 ## Run and Stop
 
@@ -421,7 +459,7 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/readyz` | none | Readiness. |
 | GET | `/metrics` | none | Prometheus metrics. |
 | GET | `/api/ha/lease?nonce=<hex>` | none, signed with the pair secret | Peer lease for an HA pair. Nonce is 32 to 64 lowercase hex characters. The reply carries an `X-Scadar-Ha-Mac` header. Answers 404 on a node that is not in a pair or uses `ha.transport: mtls`. |
-| POST | `/api/login` | none | Body `{"user","password"}`. Returns `{"token"}` and sets the session cookie. User is 1 to 64 bytes, no control characters. |
+| POST | `/api/login` | none | Body `{"user","password"}`, plus `"code"` for an account with a second factor. Returns `{"token"}` and sets the session cookie. User is 1 to 64 bytes, no control characters. See [Two-Step Sign-In](#two-step-sign-in). |
 | GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
 | POST | `/api/control` | session; role checked per action | Operator action. |
 | GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
@@ -453,7 +491,7 @@ Status codes:
 | --- | --- |
 | 200 | Success. |
 | 400 | Malformed request, unknown tag, or tag not writable. |
-| 401 | No session, expired session, or wrong login. Locked-out accounts also get 401. |
+| 401 | No session, expired session, or wrong login. Locked-out accounts and wrong one-time codes also get 401. Body `{"error":"mfa_required"}` asks for the one-time code. |
 | 403 | Role lacks the permission, or cross-origin WebSocket. |
 | 404 / 405 | Unknown path / wrong method. |
 | 408 | Request not received within 10 s. |
@@ -618,7 +656,7 @@ The sink never blocks the engine. Dropped events are counted in the health detai
 
 ## Upgrade
 
-1. Run `scadar check-config` with the new binary against the current config.
+1. Run `scadar check-config` with the new binary against the current config, as the service user so it can read the user store.
 2. Stop the node and wait for a clean exit.
 3. Back up the database (`storage.db_path`, plus `-wal` and `-shm` files if present), the spill file, the user store, the config, the catalog, and the signing seed.
 4. Replace the binary.

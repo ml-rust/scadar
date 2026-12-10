@@ -26,7 +26,7 @@ This page lists what `scadar` protects, where trust changes, which controls exis
 
 | Threat (STRIDE) | Control in code |
 | --- | --- |
-| Spoofing: stolen or guessed login | Passwords are hashed with Argon2id and a random salt. Failed remote logins trigger a growing backoff. A locked account answers like a wrong password, so responses do not reveal that an account exists. A failed-login burst detector raises security events. |
+| Spoofing: stolen or guessed login | Passwords are hashed with Argon2id and a random salt. Engineer and admin accounts also need a one-time TOTP code at web login, by default; wrong codes count toward the same backoff and a code works once. Failed remote logins trigger a growing backoff. A locked account answers like a wrong password, so responses do not reveal that an account exists. A failed-login burst detector raises security events. |
 | Spoofing: session theft | Tokens are 32 random bytes. The session table holds only an HMAC of each token under a key made at start. The cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` with `http.tls`. Idle sessions fall back to viewer. Sessions end after 12 hours. |
 | Spoofing: stale writer after failover | Every write carries a fencing term from the HA controller. Each node mints terms from its own slot (one even, one odd), so two nodes never hold the same term. A driver with `fence_register` writes the term into a PLC holding register, and the PLC refuses a lower term once a higher one has written. |
 | Spoofing: fake or replayed peer lease | The lease reply carries an HMAC-SHA256 under the pair secret (compared in constant time). The poller checks its own random nonce, the configured peer id, and the clock difference. A reply that fails any check is rejected and counted. |

@@ -1,5 +1,6 @@
-//! `scadar` server command line: run a node, check a configuration, add a user, export an
-//! incident bundle, generate HA pair certificates, and print the example configuration.
+//! `scadar` server command line: run a node, check a configuration, add a user, enrol a
+//! TOTP second factor, export an incident bundle, generate HA pair certificates, and print
+//! the example configuration.
 
 use std::env;
 use std::io::{BufRead, Read};
@@ -11,7 +12,8 @@ use std::time::Duration;
 use scadar_core::Role;
 use scadar_server::{
     Clock, ConfigDiff, Host, HostOptions, ShutdownHandle, SystemClock, add_user,
-    export_incident_offline, generate_pair_certs, load, parse_time_ms,
+    check_mfa_enrolment, export_incident_offline, generate_pair_certs, load, parse_time_ms,
+    totp_enrolment, write_totp_secret,
 };
 use zeroize::Zeroize;
 
@@ -19,7 +21,9 @@ const EXAMPLE_CONFIG: &str = include_str!("../../examples/server/scadar.yaml");
 const EXAMPLE_CATALOG: &str = include_str!("../../examples/server/catalog.yaml");
 
 const USAGE: &str = "usage: scadar <command>
-  check-config <path>       load and validate a server configuration
+  check-config <path>       load and validate a server configuration, and check that
+                            every account of a security.mfa_required_roles role in
+                            the user store has auth.users.<name>.totp
   config diff --config <current> --new <new> [--json]
                             validate <new> like check-config and list its changes
                             against <current>, each marked safe or sensitive
@@ -29,6 +33,11 @@ const USAGE: &str = "usage: scadar <command>
                             create or replace a login in the config's auth.store_path;
                             reads the password from the first line of stdin; role is
                             viewer, operator, engineer, admin, or auditor
+  totp-new --user <name> (--config <path> | --node <id>) [--out <file>]
+                            print a new base32 TOTP secret and its otpauth:// URI for
+                            an authenticator app (account <name>@<node id>); --out
+                            also writes the secret to a new mode 0600 file, for
+                            auth.users.<name>.totp: file:<file>
   incident-export --config <path> --from <time> --to <time> --out <path> [--actor <name>]
                             write a signed incident bundle for a window from the store of
                             a stopped node and seal an incident.export audit record; times
@@ -226,10 +235,12 @@ fn incident_export_cmd(args: &[&str]) -> Result<(), String> {
 }
 
 fn check_config(path: &str) -> Result<(), String> {
-    let loaded = load(Path::new(path)).map_err(|e| e.to_string())?;
+    let file = Path::new(path);
+    let loaded = load(file).map_err(|e| e.to_string())?;
+    let mfa_users = check_mfa_enrolment(&loaded, file.parent()).map_err(|e| e.to_string())?;
     let cfg = &loaded.config;
     println!(
-        "OK: {path} (node {}, {} drivers, {} alarms, {} catalog tags)",
+        "OK: {path} (node {}, {} drivers, {} alarms, {} catalog tags, {mfa_users} accounts with a second factor)",
         cfg.node.id,
         cfg.drivers.len(),
         cfg.alarms.len(),
@@ -238,6 +249,43 @@ fn check_config(path: &str) -> Result<(), String> {
     if let Some(warning) = cfg.http.cleartext_warning(&cfg.http.bind) {
         eprintln!("warning: {warning}");
     }
+    Ok(())
+}
+
+fn totp_new_cmd(args: &[&str]) -> Result<(), String> {
+    let (mut user, mut config, mut node, mut out) = (None, None, None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let slot = match *arg {
+            "--user" => &mut user,
+            "--config" => &mut config,
+            "--node" => &mut node,
+            "--out" => &mut out,
+            _ => return Err(USAGE.to_owned()),
+        };
+        *slot = it.next().copied();
+    }
+    let node = match (config, node) {
+        (Some(config), None) => {
+            load(Path::new(config))
+                .map_err(|e| e.to_string())?
+                .config
+                .node
+                .id
+        }
+        (None, Some(node)) => node.to_owned(),
+        _ => return Err(format!("totp-new needs --config or --node\n{USAGE}")),
+    };
+    let user = user
+        .filter(|u| !u.is_empty())
+        .ok_or_else(|| USAGE.to_owned())?;
+    let enrolment = totp_enrolment(user, &node).map_err(|e| e.to_string())?;
+    if let Some(out) = out {
+        write_totp_secret(Path::new(out), &enrolment).map_err(|e| e.to_string())?;
+        eprintln!("scadar: secret written to {out}; set auth.users.{user}.totp: file:{out}");
+    }
+    println!("secret {}", enrolment.secret.as_str());
+    println!("uri    {}", enrolment.uri.as_str());
     Ok(())
 }
 
@@ -328,6 +376,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["run", rest @ ..] => run_node(rest),
         ["add-user", rest @ ..] => add_user_cmd(rest),
         ["incident-export", rest @ ..] => incident_export_cmd(rest),
+        ["totp-new", rest @ ..] => totp_new_cmd(rest),
         ["pair-certs", rest @ ..] => pair_certs_cmd(rest),
         _ => Err(USAGE.to_owned()),
     }

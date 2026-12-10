@@ -13,7 +13,7 @@ use opcua::server::authenticator::{
     AuthManager, Password, UserToken, user_pass_security_policy_id,
 };
 use opcua::types::{Error, NodeId, StatusCode, UAString, UserTokenPolicy, UserTokenType};
-use scadar_core::Permission;
+use scadar_core::{CoreError, Permission};
 use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
@@ -53,10 +53,11 @@ pub(super) struct Gate {
 impl Gate {
     /// Queue a failed login's audit input without waiting; a full queue drops and counts
     /// it, as the engine already sees the flood that filled it.
-    fn refuse(&self, actor: &str) {
+    fn refuse(&self, actor: &str, reason: Option<&str>) {
         let failure = EngineInput::AuthFailure {
             actor: actor.to_owned(),
             peer: Some(PEER.to_owned()),
+            reason: reason.map(str::to_owned),
         };
         if let Err(TrySendError::Full(_)) = self.auth.try_send(failure) {
             self.auth_dropped.fetch_add(1, Ordering::AcqRel);
@@ -65,19 +66,27 @@ impl Gate {
 
     /// Check `user` and `password`; a success is admitted only once its audit input is
     /// queued.
-    fn login(&self, user: &str, password: &str) -> Result<(), Error> {
+    ///
+    /// OPC UA has no field for a one-time code, so an account needing a second factor is
+    /// refused even with the right password, and the refusal is a security event.
+    pub(super) fn login(&self, user: &str, password: &str) -> Result<(), Error> {
         let now = i64::try_from(self.clock.now_ms()).unwrap_or(i64::MAX);
         let denied = || Error::new(StatusCode::BadUserAccessDenied, "login refused");
-        let outcome = self.users.authenticate(user, password, now).map_err(|_| {
-            self.refuse(user);
-            denied()
-        })?;
+        let outcome = self
+            .users
+            .authenticate(user, password, None, now)
+            .map_err(|e| {
+                let reason = matches!(e, CoreError::SecondFactorRequired)
+                    .then_some("account needs a second factor, which OPC UA cannot carry");
+                self.refuse(user, reason);
+                denied()
+            })?;
         if !outcome
             .session
             .effective_role()
             .has_permission(Permission::ViewTelemetry)
         {
-            self.refuse(user);
+            self.refuse(user, None);
             return Err(denied());
         }
         let success = EngineInput::AuthSuccess {
@@ -107,7 +116,7 @@ impl AuthManager for ScadarAuth {
         if self.allow_anonymous {
             Ok(())
         } else {
-            self.gate.refuse("anonymous");
+            self.gate.refuse("anonymous", None);
             Err(Error::new(
                 StatusCode::BadIdentityTokenRejected,
                 "anonymous sessions are refused",
@@ -128,7 +137,7 @@ impl AuthManager for ScadarAuth {
             {
                 Ok(Ok(permit)) => permit,
                 _ => {
-                    gate.refuse(username);
+                    gate.refuse(username, None);
                     return Err(Error::new(
                         StatusCode::BadResourceUnavailable,
                         "too many concurrent logins",

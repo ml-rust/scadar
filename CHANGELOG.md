@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `sign-in`: engineers and admins now sign in to the web API with a password and a six-digit code from an authenticator app, so a stolen password alone cannot change configuration or users. Before upgrading a node whose user store has engineer or admin accounts, run `scadar totp-new` for each and set `auth.users.<name>.totp`, or set `security.mfa_required_roles: []`, and remove `auth.users` entries naming missing or disabled accounts; otherwise the node refuses to start. These accounts can no longer sign in to the OPC UA server; give OPC UA clients a viewer account. Rust users: `ApiBackend::login` takes the code.
+
 ## [0.14.0] - 2026-12-10
 
 ### Added

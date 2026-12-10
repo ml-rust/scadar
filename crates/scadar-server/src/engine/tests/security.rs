@@ -10,6 +10,7 @@ fn failure(actor: &str) -> EngineInput {
     EngineInput::AuthFailure {
         actor: actor.to_owned(),
         peer: Some("10.0.0.9".to_owned()),
+        reason: None,
     }
 }
 

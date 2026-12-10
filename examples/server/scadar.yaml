@@ -100,12 +100,20 @@ ha:
 auth:
   store_path: data/users.json
   # config: hasher, idle_timeout_ms, break_glass_ttl_ms, remote_* backoff (core defaults apply)
+  # Per-account settings. totp is the base32 secret from scadar totp-new, as env:VAR or
+  # file:PATH (mode 0600); every account of a role in security.mfa_required_roles needs one.
+  # users:
+  #   alice: { totp: file:/etc/scadar/alice.totp }
 
 sbo:
   ttl_ms: 5000
   require_second_approver: false
 
 security:
+  # Roles that must enter a one-time code at web login. Operators are left out because
+  # control rooms often share a console; add operator to require it of them too.
+  # [] turns the second factor off.
+  mfa_required_roles: [engineer, admin]
   aggregator: { window_ms: 60000, max_per_window: 5, max_keys: 1024 }
   burst: { threshold: 5, window_ms: 60000, escalate_at: 20 }
   # timesync: core defaults apply (degrade_ns, unsync_ns, recover_ns, clear_samples, step_ns, stale_ms)

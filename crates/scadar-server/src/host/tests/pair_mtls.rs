@@ -66,6 +66,7 @@ ha:
   priority: {priority}
   config: {{ node_id: {id}, lease_duration_ms: {LEASE_MS}, clock_skew_margin_ms: {SKEW_MS}, min_plc_reachability_pct: 50, require_witness: false }}
 auth: {{ store_path: users }}
+security: {{ mfa_required_roles: [] }}
 ",
         seed = seed.display(),
     );

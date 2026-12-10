@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use scadar_core::{
-    AggregatorConfig, AlarmPriority, AuthConfig, BurstConfig, HaConfig, SboConfig, TimeSyncConfig,
+    AggregatorConfig, AlarmPriority, AuthConfig, BurstConfig, HaConfig, Role, SboConfig,
+    TimeSyncConfig,
 };
 use scadar_store::SyncPolicy;
 use serde::Deserialize;
@@ -227,7 +229,23 @@ pub struct AuthSection {
     /// Hashing, timeout, and backoff parameters.
     #[serde(default)]
     pub config: AuthConfig,
+    /// Per-user sign-in settings, keyed by user store username.
+    #[serde(default)]
+    pub users: BTreeMap<String, UserAuthSpec>,
 }
+
+/// Sign-in settings of one user store account.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserAuthSpec {
+    /// Source of the base32 TOTP secret (RFC 6238, SHA-1, 30 s, 6 digits); when set, the
+    /// account needs a one-time code at every web login whatever its role.
+    #[serde(default)]
+    pub totp: Option<SecretSource>,
+}
+
+/// Roles that need a second factor when `security.mfa_required_roles` is not set.
+pub const DEFAULT_MFA_REQUIRED_ROLES: [Role; 2] = [Role::Engineer, Role::Admin];
 
 /// Certificate to watch for expiry.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -240,9 +258,13 @@ pub struct CertSpec {
 }
 
 /// Security settings.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SecuritySection {
+    /// Roles whose accounts need a TOTP code at web login; default
+    /// [`DEFAULT_MFA_REQUIRED_ROLES`]. Every enabled account of a listed role must have
+    /// `auth.users.<name>.totp`, or the node refuses to start.
+    pub mfa_required_roles: Vec<Role>,
     /// Event rate limiting.
     pub aggregator: AggregatorConfig,
     /// Failed-login bursts.
@@ -251,6 +273,18 @@ pub struct SecuritySection {
     pub timesync: TimeSyncConfig,
     /// Watched certificates.
     pub certs: Vec<CertSpec>,
+}
+
+impl Default for SecuritySection {
+    fn default() -> Self {
+        Self {
+            mfa_required_roles: DEFAULT_MFA_REQUIRED_ROLES.to_vec(),
+            aggregator: AggregatorConfig::default(),
+            burst: BurstConfig::default(),
+            timesync: TimeSyncConfig::default(),
+            certs: Vec::new(),
+        }
+    }
 }
 
 /// SIEM event sink: `stderr` or `udp:ADDR`.

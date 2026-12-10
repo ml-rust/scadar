@@ -14,6 +14,11 @@ pub enum ApiError {
     #[error("authentication required")]
     Unauthorized,
 
+    /// The password matched but the account needs a one-time code; the body's `error` is
+    /// exactly `mfa_required`, so a client can ask for the code and log in again.
+    #[error("mfa_required")]
+    MfaRequired,
+
     /// The session lacks the needed permission.
     #[error("forbidden: {0}")]
     Forbidden(String),
@@ -75,7 +80,7 @@ impl ApiError {
     pub const fn status(&self) -> (u16, &'static str) {
         match self {
             Self::BadRequest(_) => (400, "Bad Request"),
-            Self::Unauthorized => (401, "Unauthorized"),
+            Self::Unauthorized | Self::MfaRequired => (401, "Unauthorized"),
             Self::Forbidden(_) => (403, "Forbidden"),
             Self::NotFound => (404, "Not Found"),
             Self::MethodNotAllowed => (405, "Method Not Allowed"),

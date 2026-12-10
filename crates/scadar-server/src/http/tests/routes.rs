@@ -84,6 +84,35 @@ fn api_requires_auth() -> TestResult {
 }
 
 #[test]
+fn login_without_code_answers_mfa_required_then_code_logs_in() -> TestResult {
+    let backend = MockBackend::new();
+    let prompt = call(
+        &backend,
+        &post("/api/login", None, r#"{"user":"eng","password":"pw"}"#),
+    )?;
+    assert_eq!(prompt.status(), 401);
+    let body: serde_json::Value = serde_json::from_slice(prompt.body())?;
+    assert_eq!(
+        body.get("error").and_then(|e| e.as_str()),
+        Some("mfa_required")
+    );
+    let wrong = r#"{"user":"eng","password":"pw","code":"000000"}"#;
+    let wrong = call(&backend, &post("/api/login", None, wrong))?;
+    assert_eq!(wrong.status(), 401);
+    let body: serde_json::Value = serde_json::from_slice(wrong.body())?;
+    assert_ne!(
+        body.get("error").and_then(|e| e.as_str()),
+        Some("mfa_required")
+    );
+    let right = r#"{"user":"eng","password":"pw","code":"123456"}"#;
+    assert_eq!(
+        call(&backend, &post("/api/login", None, right))?.status(),
+        200
+    );
+    Ok(())
+}
+
+#[test]
 fn login_sets_cookie_and_cookie_authenticates() -> TestResult {
     let backend = MockBackend::new();
     let resp = call(

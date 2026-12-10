@@ -88,6 +88,35 @@ pub enum HostError {
         mode: u32,
     },
 
+    /// Accounts whose role needs a second factor have no TOTP secret configured.
+    #[error(
+        "accounts {users} need a second factor: give each auth.users.<name>.totp \
+         (scadar totp-new), or remove the role from security.mfa_required_roles"
+    )]
+    MfaNotEnrolled {
+        /// Comma-separated usernames.
+        users: String,
+    },
+
+    /// `auth.users` names accounts that are absent from the user store or disabled.
+    #[error(
+        "auth.users names accounts {users} that are missing or disabled in the user store; \
+         fix the name or remove the entry"
+    )]
+    MfaUnknownUser {
+        /// Comma-separated usernames.
+        users: String,
+    },
+
+    /// A configured TOTP secret could not be read or is not usable base32.
+    #[error("auth.users.{user}.totp: {reason}")]
+    TotpSecret {
+        /// Username.
+        user: String,
+        /// Why it was refused; never secret material.
+        reason: String,
+    },
+
     /// The pair link certificates or keys could not be loaded or generated.
     #[error("ha.tls: {0}")]
     PairTls(#[from] PairTlsError),

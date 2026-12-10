@@ -94,6 +94,9 @@ fn parse_json<T: DeserializeOwned>(req: &Request) -> Result<T, ApiError> {
 struct LoginBody {
     user: String,
     password: String,
+    /// One-time code of an account with a second factor.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -111,9 +114,10 @@ fn login(backend: &dyn ApiBackend, req: &mut Request, peer: &str) -> Result<Resp
     let result = if malformed {
         Err(ApiError::BadRequest("invalid user".into()))
     } else {
-        backend.login(&body.user, &body.password, peer)
+        backend.login(&body.user, &body.password, body.code.as_deref(), peer)
     };
     body.password.zeroize();
+    body.code.zeroize();
     let token = result?;
     Ok(Response::json(
         (200, "OK"),

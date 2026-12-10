@@ -1,4 +1,5 @@
 mod api;
+mod api_operator;
 mod audit_read;
 mod bridge;
 mod build;
@@ -24,6 +25,7 @@ mod history;
 mod incident;
 mod incident_offline;
 mod metrics;
+mod mfa;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod options;
@@ -42,6 +44,8 @@ mod storage;
 #[cfg(test)]
 mod tests;
 mod tls_files;
+mod totp;
+mod totp_enrol;
 mod user_book;
 mod users;
 mod web_tls;
@@ -58,8 +62,11 @@ pub use health::{
     OpcUaServerHealth, StorageHealth,
 };
 pub use incident_offline::export_incident_offline;
+pub use mfa::check_mfa_enrolment;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};
 pub use shutdown::ShutdownHandle;
+pub use totp::TotpSecretError;
+pub use totp_enrol::{TOTP_ISSUER, TotpEnrolment, totp_enrolment, write_totp_secret};
 pub use users::add_user;
 pub use web_tls::WebTlsError;
 #[cfg(test)]

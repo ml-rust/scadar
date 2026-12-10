@@ -103,10 +103,19 @@ impl ApiBackend for MockBackend {
         reply
     }
 
-    fn login(&self, user: &str, password: &str, _peer: &str) -> Result<SessionToken, ApiError> {
-        match (user, password) {
-            ("op", "pw") => SessionToken::new(OPERATOR_TOKEN),
-            ("aud", "pw") => SessionToken::new(AUDITOR_TOKEN),
+    /// `eng` needs the code `123456` and then gets the operator token.
+    fn login(
+        &self,
+        user: &str,
+        password: &str,
+        code: Option<&str>,
+        _peer: &str,
+    ) -> Result<SessionToken, ApiError> {
+        match (user, password, code) {
+            ("op", "pw", _) => SessionToken::new(OPERATOR_TOKEN),
+            ("aud", "pw", _) => SessionToken::new(AUDITOR_TOKEN),
+            ("eng", "pw", None) => Err(ApiError::MfaRequired),
+            ("eng", "pw", Some("123456")) => SessionToken::new(OPERATOR_TOKEN),
             _ => Err(ApiError::Unauthorized),
         }
     }

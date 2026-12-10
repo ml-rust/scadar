@@ -58,9 +58,11 @@ impl Engine {
                 self.witness = reachable;
                 Ok(())
             }
-            EngineInput::AuthFailure { actor, peer } => {
-                self.on_auth_failure(now, &actor, peer.as_deref(), out)
-            }
+            EngineInput::AuthFailure {
+                actor,
+                peer,
+                reason,
+            } => self.on_auth_failure(now, &actor, peer.as_deref(), reason.as_deref(), out),
             EngineInput::PeerAuthFailure { peer, reason } => {
                 self.on_peer_auth_failure(now, &peer, &reason, out)
             }

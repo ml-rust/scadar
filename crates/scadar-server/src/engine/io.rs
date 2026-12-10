@@ -184,6 +184,9 @@ pub enum EngineInput {
         actor: String,
         /// Remote peer address, if any.
         peer: Option<String>,
+        /// Why the login failed when more than a wrong password, such as a rejected
+        /// one-time code; never secret material.
+        reason: Option<String>,
     },
     /// The HA pair link refused a peer: a failed TLS handshake, a wrong peer name, or a bad
     /// lease MAC. Raises one `AUTH` security event, rate-limited.

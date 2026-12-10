@@ -47,6 +47,7 @@ fn scripted_inputs(
         inputs.push(EngineInput::AuthFailure {
             actor: "mallory".to_owned(),
             peer: None,
+            reason: None,
         });
     }
     if i.is_multiple_of(200) {

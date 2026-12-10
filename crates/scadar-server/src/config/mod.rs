@@ -8,6 +8,8 @@ mod opcua_server;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_auth;
+#[cfg(test)]
 mod tests_diff;
 #[cfg(test)]
 mod tests_ha;
@@ -23,9 +25,10 @@ pub use ha::{DEFAULT_HA_POLL_MS, HaMode, HaSection, HaTlsFiles, HaTransport};
 pub use load::{ConfigSource, LoadedConfig, load, load_text, load_text_scoped, parse, sha256_hex};
 pub use model::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, DEFAULT_INCIDENT_DEADLINE_MS,
-    DEFAULT_INCIDENT_MAX_RECORDS, EpochSource, HttpConfig, HttpTlsFiles, IncidentConfig,
-    NodeConfig, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecuritySection, ServerConfig,
-    SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig, SyncSpec,
+    DEFAULT_INCIDENT_MAX_RECORDS, DEFAULT_MFA_REQUIRED_ROLES, EpochSource, HttpConfig,
+    HttpTlsFiles, IncidentConfig, NodeConfig, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
+    SecuritySection, ServerConfig, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
+    SyncSpec, UserAuthSpec,
 };
 pub use opcua_server::{OpcUaServerConfig, OpcUaServerSecurity};
 pub use scadar_drivers::spec::{
