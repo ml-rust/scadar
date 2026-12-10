@@ -1,0 +1,33 @@
+[package]
+name = "scadar-drivers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Field-device drivers for scadar: Modbus TCP, OPC UA client and a simulator"
+license.workspace = true
+repository.workspace = true
+keywords = ["scada", "modbus", "opc-ua", "iiot", "plc"]
+categories = ["network-programming", "embedded"]
+publish.workspace = true
+
+[dependencies]
+async-opcua = { workspace = true, optional = true }
+fieldr-modbus = { workspace = true }
+futures-util = { workspace = true, optional = true }
+scadar-core = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, optional = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+# In-process OPC UA server for the client driver round-trip test.
+async-opcua = { workspace = true, features = ["server"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net"] }
+
+[features]
+# OPC UA client field driver; pulls async-opcua and tokio.
+opcua = ["dep:async-opcua", "dep:futures-util", "dep:tokio"]
+
+[lints]
+workspace = true

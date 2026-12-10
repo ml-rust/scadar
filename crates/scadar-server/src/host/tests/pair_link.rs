@@ -13,7 +13,6 @@ use rustls::ClientConnection;
 use scadar_core::HaRole;
 
 use super::support::{TempDir, TestResult};
-use crate::driver::SystemClock;
 use crate::engine::{EngineInput, PeerView};
 use crate::host::ha_allow::PeerFilter;
 use crate::host::ha_frame::{
@@ -27,6 +26,7 @@ use crate::host::ha_tls::{PairTls, TlsPaths, TlsStream, load};
 use crate::host::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, PeerFault};
 use crate::host::health::HealthState;
 use crate::host::{LinkState, PairCertFiles, generate_pair_certs};
+use scadar_drivers::SystemClock;
 
 pub(super) type Res<T> = Result<T, Box<dyn Error>>;
 

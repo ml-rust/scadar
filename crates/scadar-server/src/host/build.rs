@@ -32,9 +32,9 @@ use super::storage::StorageWorker;
 use super::user_book::UserBook;
 use super::users::{load_store, store_path};
 use crate::config::{LoadedConfig, ServerError};
-use crate::driver::{Clock, DriverRunner, FieldDriver, RunnerConfig, build_driver};
 use crate::engine::{AuditHead, AuditSetup, Engine};
 use crate::http::HttpHandle;
+use scadar_drivers::{Clock, DriverRunner, FieldDriver, RunnerConfig, build_driver};
 
 /// Running SCADA node: one engine thread, one storage thread, one thread per driver, and in
 /// HA pair mode one peer poll thread.

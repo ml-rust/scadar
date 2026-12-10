@@ -6,8 +6,8 @@ use opcua::types::{MessageSecurityMode, NodeId};
 use scadar_core::{TagCatalogConfig, TagDataType, TagId};
 use zeroize::Zeroizing;
 
-use crate::config::{DriverSpec, OpcUaAuth, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec};
-use crate::driver::error::{DriverError, PlanError};
+use crate::error::{DriverError, PlanError};
+use crate::spec::{DriverSpec, OpcUaAuth, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec};
 
 /// Session identity with the password already read from its secret source.
 pub(super) enum Identity {

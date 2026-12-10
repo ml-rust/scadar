@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::reload_error::ReloadError;
 use crate::config::LoadedConfig;
-use crate::driver::{Clock, DriverEvent, DriverRunner, RunnerConfig, WriteCommand, build_driver};
+use scadar_drivers::{Clock, DriverEvent, DriverRunner, RunnerConfig, WriteCommand, build_driver};
 
 /// Driver runners of a host, shared by its main thread and the reload path.
 pub(super) type SharedRunners = Arc<Mutex<Vec<DriverRunner>>>;

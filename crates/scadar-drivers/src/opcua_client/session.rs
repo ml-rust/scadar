@@ -17,7 +17,7 @@ use tokio::time::timeout;
 use super::bridge::{Ctx, Sample, WriteJob, mark_down, with_link};
 use super::config::{BridgeConfig, Identity};
 use super::convert::{ConvertError, to_variant};
-use crate::driver::error::{DriverError, PlanError};
+use crate::error::{DriverError, PlanError};
 
 /// Longest backoff of the library's own session reconnect.
 const SESSION_RETRY_MAX: Duration = Duration::from_secs(30);

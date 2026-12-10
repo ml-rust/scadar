@@ -6,11 +6,11 @@ use scadar_core::{
 use scadar_store::SyncPolicy;
 use serde::Deserialize;
 
-use super::driver::DriverSpec;
 use super::error::ServerError;
 use super::ha::{HaMode, HaSection};
 use super::opcua_server::OpcUaServerConfig;
-use super::secret::SecretSource;
+use scadar_drivers::spec::DriverSpec;
+use scadar_drivers::spec::SecretSource;
 
 /// Supported `schema_version` of [`ServerConfig`].
 pub const SERVER_SCHEMA_VERSION: u32 = 1;

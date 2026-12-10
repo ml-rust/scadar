@@ -12,11 +12,11 @@ use opcua::types::{DataValue, MessageSecurityMode, NodeId, ObjectId};
 use scadar_core::{Quality, TagCatalogConfig, TagId, TagValue};
 
 use super::OpcUaDriver;
-use crate::config::{
+use crate::spec::{
     DriverKind, DriverSpec, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode, OpcUaSecurityPolicy,
     OpcUaSpec,
 };
-use crate::driver::traits::{FieldDriver, PointReading, WriteCommand};
+use crate::traits::{FieldDriver, PointReading, WriteCommand};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

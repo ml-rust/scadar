@@ -169,7 +169,8 @@ Interlocks stay in the PLC.
 | Crate | Purpose |
 | --- | --- |
 | `scadar` | Facade crate (`default = ["hmi"]`), FAT/SAT suite, and all CLI binaries |
-| `scadar-server` | Server config, field drivers, deterministic runtime engine, node host, web API, and active-standby pair |
+| `scadar-server` | Server config, deterministic runtime engine, node host, web API, and active-standby pair |
+| `scadar-drivers` | Field-device drivers: Modbus TCP master, OPC UA client (`opcua` feature), and simulator |
 | `scadar-worm` | Ed25519-signed SHA-256 hash chain, Merkle proofs, root-anchored key trust store, and offline archive checker |
 | `scadar-core` | Live tag table, tag catalog and classes, ISA-18.2 alarms, SBO gate, `WriteAuthorizer`, PLC watchdog, ingest policy, RBAC and Argon2id auth, security monitors, and Active-Standby HA |
 | `scadar-store` | Storage traits, WAL-mode SQLite store, Swinging Door compression, `HistorianWriter`, at-least-once `IngestPipeline`, `FileSpill`, manual samples, and sealed compliance reports |

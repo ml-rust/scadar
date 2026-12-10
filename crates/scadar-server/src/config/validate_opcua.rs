@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::driver::DriverSpec;
 use super::ha::HaMode;
 use super::model::ServerConfig;
-use super::opcua::{
+use super::validate::Issues;
+use scadar_drivers::spec::DriverSpec;
+use scadar_drivers::spec::{
     OpcUaAuth, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec, node_id_is_valid,
 };
-use super::validate::Issues;
 
 /// Longest accepted interval or timeout, in milliseconds (one day).
 const MAX_INTERVAL_MS: u64 = 86_400_000;

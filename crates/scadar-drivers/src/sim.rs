@@ -5,7 +5,7 @@ use scadar_core::{FencingGuard, TagCatalogConfig};
 use super::error::DriverError;
 use super::plan::{BlockData, PollPlan, WireWrite};
 use super::traits::{FieldDriver, PointReading, WriteAck, WriteCommand, write_sequence};
-use crate::config::{DriverArea, DriverSpec};
+use crate::spec::{DriverArea, DriverSpec};
 
 /// In-process driver over a register image with scripted changes and injected faults.
 ///

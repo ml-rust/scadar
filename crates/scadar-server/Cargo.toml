@@ -3,7 +3,7 @@ name = "scadar-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "SCADA server configuration (versioned YAML schema, secret sources, catalog cross-validation) and Modbus TCP and simulator field drivers"
+description = "SCADA server: versioned YAML configuration, deterministic runtime engine, node host, web API, and active-standby pair"
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
@@ -11,14 +11,13 @@ publish.workspace = true
 [dependencies]
 async-opcua = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
-fieldr-modbus = { workspace = true }
-futures-util = { workspace = true, optional = true }
 getrandom = { workspace = true }
 rcgen = { workspace = true }
 rustls = { workspace = true }
 rustls-pki-types = { workspace = true }
 rustls-webpki = { workspace = true }
 scadar-core = { workspace = true }
+scadar-drivers = { workspace = true }
 scadar-hmi = { workspace = true }
 scadar-store = { workspace = true }
 scadar-worm = { workspace = true }
@@ -32,17 +31,17 @@ tokio = { workspace = true, optional = true, features = ["net"] }
 zeroize = { workspace = true }
 
 [dev-dependencies]
-# In-process OPC UA server for the client driver round-trip test.
+# OPC UA server and client used by the host OPC UA tests.
 async-opcua = { workspace = true, features = ["server"] }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
 
 [features]
-# OPC UA client field driver and OPC UA server; pulls async-opcua and tokio.
+# OPC UA client field driver (scadar-drivers) and OPC UA server; pulls async-opcua and tokio.
 opcua = [
     "dep:async-opcua",
     "async-opcua/server",
     "dep:async-trait",
-    "dep:futures-util",
+    "scadar-drivers/opcua",
     "dep:tokio",
 ]
 

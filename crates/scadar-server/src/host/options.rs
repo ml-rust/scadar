@@ -4,9 +4,9 @@ use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
 
-use crate::driver::Clock;
 use crate::engine::EngineOptions;
 use crate::http::HttpLimits;
+use scadar_drivers::Clock;
 
 /// Host settings not carried by the configuration file.
 #[derive(Clone)]

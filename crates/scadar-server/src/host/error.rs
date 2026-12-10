@@ -4,9 +4,9 @@ use thiserror::Error;
 
 use super::ha_tls::PairTlsError;
 use crate::config::ServerError;
-use crate::driver::DriverError;
 use crate::engine::EngineError;
 use crate::http::ApiError;
+use scadar_drivers::DriverError;
 
 /// Errors raised while building, running, or stopping a [`super::Host`].
 #[derive(Debug, Error)]

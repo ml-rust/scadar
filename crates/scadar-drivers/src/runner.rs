@@ -11,7 +11,7 @@ use super::clock::Clock;
 use super::error::DriverError;
 use super::plan::PollPlan;
 use super::traits::{FieldDriver, PointReading, WriteAck, WriteCommand};
-use crate::config::DriverSpec;
+use crate::spec::DriverSpec;
 
 /// Longest single wait, bounding write latency and stop response.
 const WAIT_SLICE_MS: u64 = 10;

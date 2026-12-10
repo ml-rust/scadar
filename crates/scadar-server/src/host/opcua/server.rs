@@ -26,8 +26,8 @@ use super::auth::{Gate, HASH_PERMITS, HASH_WAIT, ScadarAuth};
 use super::feed::Feed;
 use super::space::{TagEntry, populate};
 use crate::config::{OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaServerConfig};
-use crate::driver::Clock;
 use crate::engine::EngineInput;
+use scadar_drivers::Clock;
 
 /// Longest wait for the server to build, including first-start key generation.
 const START_TIMEOUT: Duration = Duration::from_secs(60);

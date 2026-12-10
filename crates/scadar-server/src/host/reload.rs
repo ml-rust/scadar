@@ -16,10 +16,10 @@ use super::health::HealthState;
 use super::reload_error::ReloadError;
 use super::reload_swap::{StepReply, json, sealed_by_engine};
 use crate::config::{ConfigDiff, LoadedConfig, load_text_scoped};
-use crate::driver::{Clock, DriverEvent};
 use crate::engine::{ConfigAction, ConfigEvent, ConfigSwap, EngineInput};
 use crate::http::ApiError;
 use crate::incident::IncidentContext;
+use scadar_drivers::{Clock, DriverEvent};
 
 /// How long a staged configuration stays applicable, in milliseconds.
 pub(super) const STAGE_TTL_MS: i64 = 15 * 60 * 1_000;

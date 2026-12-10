@@ -7,10 +7,10 @@ use scadar_worm::{GENESIS_PREV_HASH, WormRecord};
 
 use super::support::{TestResult, VALVE, level, loaded, op, records, session, setup};
 use crate::config::{HaMode, HaSection};
-use crate::driver::{Clock, VirtualClock};
 use crate::engine::{
     DriverWrite, Engine, EngineError, EngineInput, HA_ROLE, OperatorAction, PeerView,
 };
+use scadar_drivers::{Clock, VirtualClock};
 
 const TICK: u64 = 100;
 pub(super) const LEASE: i64 = 1_000;

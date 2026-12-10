@@ -13,7 +13,6 @@ use scadar_core::HaRole;
 
 use super::pair_link::{Res, Server, TIMEOUT, certs, serve, soon, tls};
 use super::support::{TempDir, TestResult};
-use crate::driver::SystemClock;
 use crate::engine::{AlarmStateDelta, AlarmStateRecord, AlarmStateSync, EngineInput, PeerView};
 use crate::host::ha_frame::{
     FrameError, FrameReader, MAX_FRAME, PAIR_WIRE_VERSION, PairMessage, send,
@@ -24,6 +23,7 @@ use crate::host::ha_push::Pusher;
 use crate::host::ha_receive::ReplicaReceiver;
 use crate::host::ha_replica::ReplicaHub;
 use crate::host::ha_tls::{PairTls, TlsStream};
+use scadar_drivers::SystemClock;
 
 fn delta(seq: u64, tag: &str, reason_len: usize) -> AlarmStateDelta {
     let mut record = AlarmStateRecord::normal(tag.to_owned());

@@ -22,7 +22,7 @@ use super::ha_tls::{TlsStream, tls_cause};
 use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage};
 use super::health::HealthState;
 use super::shutdown::spawn;
-use crate::driver::Clock;
+use scadar_drivers::Clock;
 
 /// Most peer connections served at once; a reconnecting peer may overlap its stale link.
 pub(super) const MAX_PAIR_CONNS: usize = 2;

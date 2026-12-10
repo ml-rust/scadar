@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use super::model::ServerConfig;
-use super::opcua::{OpcUaSecurityMode, OpcUaSecurityPolicy};
 use super::validate::Issues;
+use scadar_drivers::spec::{OpcUaSecurityMode, OpcUaSecurityPolicy};
 
 /// Most OPC UA sessions accepted by [`OpcUaServerConfig::max_sessions`].
 const MAX_SESSIONS_LIMIT: u32 = 1_024;

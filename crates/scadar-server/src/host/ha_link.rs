@@ -13,9 +13,9 @@ use super::ha_poll::PairSecret;
 use super::ha_wire::{Expect, PeerFault, check};
 use super::options::PeerOverride;
 use super::sessions::os_random;
-use crate::driver::Clock;
 use crate::engine::{EngineInput, PeerView};
 use crate::http::{HA_LEASE_PATH, get};
+use scadar_drivers::Clock;
 
 /// Longest accepted lease reply, head included.
 const MAX_LEASE_REPLY: usize = 8 * 1_024;

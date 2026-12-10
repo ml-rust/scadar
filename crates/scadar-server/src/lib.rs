@@ -1,8 +1,7 @@
 //! SCADA server: a versioned YAML configuration schema that wires drivers, alarms, storage,
 //! audit signing, high availability, authentication, and security settings to a tag catalog,
-//! with all-errors cross-validation and file or environment secret sources; field drivers
-//! (Modbus TCP master, in-process simulator, and an OPC UA client behind the `opcua` feature)
-//! run on one poll thread each; and a deterministic
+//! with all-errors cross-validation and file or environment secret sources; the field drivers
+//! of `scadar-drivers` are re-exported here and run on one poll thread each; and a deterministic
 //! runtime engine turns driver, operator, and clock inputs into CVT deltas, historian samples,
 //! sealed audit records, alarm annunciations, and gated writes; a host runs the engine, storage,
 //! and driver threads with orderly shutdown and health reporting; and an HTTP/1.1 API serves
@@ -10,7 +9,6 @@
 //! a blocking HTTP and WebSocket client lets external tools drive that API.
 
 mod config;
-mod driver;
 mod engine;
 mod host;
 mod http;
@@ -24,17 +22,10 @@ pub use config::{
     EpochSource, HaMode, HaSection, HaTlsFiles, HaTransport, HttpConfig, IncidentConfig,
     LoadedConfig, NodeConfig, OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode,
     OpcUaSecurityPolicy, OpcUaServerConfig, OpcUaServerSecurity, OpcUaSpec, OpcUaUserAuth,
-    PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretSource,
-    SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink, SignerConfig,
-    SpillSection, StorageConfig, SyncSpec, WordOrder, load, load_text, parse, sha256_hex, validate,
-};
-#[cfg(feature = "opcua")]
-pub use driver::OpcUaDriver;
-pub use driver::{
-    BlockData, Clock, DriverError, DriverEvent, DriverRunner, FieldDriver, MAX_BACKOFF_MS,
-    MAX_READ_GAP, ModbusTcpDriver, PlanError, PlanPoint, PointReading, PollPlan, ReadRequest,
-    RunnerConfig, SimDriver, SystemClock, VirtualClock, WireWrite, WriteAck, WriteCommand,
-    backoff_delay_ms, build_driver,
+    PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretError,
+    SecretSource, SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink,
+    SignerConfig, SpillSection, StorageConfig, SyncSpec, WordOrder, load, load_text, parse,
+    sha256_hex, validate,
 };
 pub use engine::{
     AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, Annunciation, AuditHead,
@@ -61,4 +52,12 @@ pub use http::{
 pub use incident::{
     AssetEntry, ExportRequest, ExportedBundle, IncidentContext, IncidentError, LiveView,
     build_bundle, parse_time_ms,
+};
+#[cfg(feature = "opcua")]
+pub use scadar_drivers::OpcUaDriver;
+pub use scadar_drivers::{
+    BlockData, Clock, DriverError, DriverEvent, DriverRunner, FieldDriver, MAX_BACKOFF_MS,
+    MAX_READ_GAP, ModbusTcpDriver, PlanError, PlanPoint, PointReading, PollPlan, ReadRequest,
+    RunnerConfig, SimDriver, SystemClock, VirtualClock, WireWrite, WriteAck, WriteCommand,
+    backoff_delay_ms, build_driver,
 };

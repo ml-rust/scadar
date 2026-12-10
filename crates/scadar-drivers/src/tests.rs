@@ -4,7 +4,7 @@ use fieldr_modbus::{RegisterValue, WordOrder as WireOrder, encode_registers};
 use scadar_core::{Quality, TagCatalogConfig, TagId, TagValue};
 
 use super::*;
-use crate::config::{DriverArea, DriverKind, DriverSpec, PointDataKind, PointSpec, WordOrder};
+use crate::spec::{DriverArea, DriverKind, DriverSpec, PointDataKind, PointSpec, WordOrder};
 
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 

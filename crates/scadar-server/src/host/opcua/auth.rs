@@ -19,8 +19,8 @@ use zeroize::Zeroizing;
 
 use super::super::bridge::send_within;
 use super::super::user_book::UserBook;
-use crate::driver::Clock;
 use crate::engine::EngineInput;
+use scadar_drivers::Clock;
 
 /// Peer recorded in audit records of OPC UA logins; the library does not expose the
 /// client address to the authenticator.

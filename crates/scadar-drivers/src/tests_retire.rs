@@ -8,7 +8,7 @@ use scadar_core::{TagId, TagValue};
 
 use super::tests::{TestResult, catalog, point, spec};
 use super::*;
-use crate::config::{DriverArea, DriverKind, PointDataKind};
+use crate::spec::{DriverArea, DriverKind, PointDataKind};
 
 /// Sim driver whose poll reports entry, then waits for the test to release it.
 struct GatedDriver {

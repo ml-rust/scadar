@@ -15,8 +15,8 @@ use scadar_store::{
 use scadar_worm::{GENESIS_PREV_HASH, WormRecord};
 
 use crate::config::{LoadedConfig, load};
-use crate::driver::{SimDriver, SystemClock};
 use crate::host::{HealthReport, Host, HostOptions};
+use scadar_drivers::{SimDriver, SystemClock};
 
 pub(super) type TestResult = Result<(), Box<dyn Error>>;
 

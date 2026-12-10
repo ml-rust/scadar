@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use scadar_core::HaConfig;
 use serde::Deserialize;
 
-use super::secret::SecretSource;
+use scadar_drivers::spec::SecretSource;
 
 /// HA topology.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]

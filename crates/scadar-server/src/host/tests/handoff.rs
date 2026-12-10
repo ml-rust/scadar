@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 use scadar_core::{TagId, TagValue};
 
 use super::support::{DRIVER, TempDir, TestResult, loaded};
-use crate::driver::{Clock, DriverEvent, SystemClock, WriteCommand};
 use crate::engine::{EngineError, ReloadOutcome, ReloadSummary};
 use crate::host::bridge::ReloadSlot;
 use crate::host::reload_drivers::{SharedRunners, commands, lock_runners, spawn_drivers};
 use crate::host::reload_handoff::SwapHandoff;
+use scadar_drivers::{Clock, DriverEvent, SystemClock, WriteCommand};
 
 type Commands = BTreeMap<String, SyncSender<WriteCommand>>;
 

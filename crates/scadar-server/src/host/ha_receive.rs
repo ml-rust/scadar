@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use super::ha_frame::PairMessage;
 use super::ha_link::now_ms;
 use super::health::HealthState;
-use crate::driver::Clock;
 use crate::engine::{AlarmStateRecord, AlarmStateSync, EngineInput};
+use scadar_drivers::Clock;
 
 /// Most records one snapshot may carry; a larger one is dropped.
 const MAX_SNAPSHOT_RECORDS: usize = 200_000;

@@ -10,7 +10,7 @@ use super::health::{HealthProbe, HealthReport};
 use super::options::HostReport;
 use super::reload_drivers::lock_runners;
 use super::shutdown::{ShutdownHandle, join_bounded, spawn};
-use crate::driver::DriverRunner;
+use scadar_drivers::DriverRunner;
 
 /// Extra join wait for the storage thread past its drain deadline (SDT flush).
 const STORAGE_JOIN_MARGIN: Duration = Duration::from_secs(2);

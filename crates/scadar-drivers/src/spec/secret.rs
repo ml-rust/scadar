@@ -3,9 +3,60 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use serde::Deserialize;
+use thiserror::Error;
 use zeroize::Zeroizing;
 
-use super::error::{ServerError, ServerResult};
+/// Why a secret source was refused or could not be read.
+#[derive(Debug, Error)]
+pub enum SecretError {
+    /// A file could not be read.
+    #[error("cannot read '{path}': {source}")]
+    Io {
+        /// Path that failed.
+        path: String,
+        /// Underlying I/O error.
+        source: std::io::Error,
+    },
+
+    /// A secret source string is not `env:VAR` or `file:PATH`.
+    #[error("invalid secret source: {reason}")]
+    InvalidSource {
+        /// Why the source was refused.
+        reason: String,
+    },
+
+    /// The named environment variable is unset or not valid Unicode.
+    #[error("environment variable '{var}' is unset or not valid Unicode")]
+    EnvUnavailable {
+        /// Variable name.
+        var: String,
+    },
+
+    /// The secret file permissions are wider than owner read/write only.
+    #[error("secret file '{path}' has mode {mode:04o}; restrict it to 0600")]
+    FileInsecure {
+        /// File path.
+        path: String,
+        /// Permission bits found.
+        mode: u32,
+    },
+
+    /// The secret file is larger than the 64 KiB limit.
+    #[error("secret file '{path}' is larger than {limit} bytes")]
+    FileTooLarge {
+        /// File path.
+        path: String,
+        /// Largest accepted size in bytes.
+        limit: usize,
+    },
+
+    /// The secret resolved to an empty value.
+    #[error("secret '{source_label}' is empty")]
+    Empty {
+        /// Source label, without the value.
+        source_label: String,
+    },
+}
 
 /// Where a secret value is read from at startup; the value is never stored in the config.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -19,8 +70,8 @@ pub enum SecretSource {
 
 impl SecretSource {
     /// Parse `env:VAR` or `file:PATH`; any other form is refused.
-    pub fn parse(raw: &str) -> ServerResult<Self> {
-        let bad = |reason: &str| ServerError::InvalidSecretSource {
+    pub fn parse(raw: &str) -> Result<Self, SecretError> {
+        let bad = |reason: &str| SecretError::InvalidSource {
             reason: reason.to_owned(),
         };
         if let Some(var) = raw.strip_prefix("env:") {
@@ -47,17 +98,16 @@ impl SecretSource {
 
     /// Read the secret. File sources must be mode 0600 or tighter on unix; trailing whitespace
     /// is trimmed.
-    pub fn resolve(&self) -> ServerResult<Zeroizing<String>> {
+    pub fn resolve(&self) -> Result<Zeroizing<String>, SecretError> {
         let raw = match self {
             Self::Env(var) => Zeroizing::new(
-                std::env::var(var)
-                    .map_err(|_| ServerError::SecretEnvUnavailable { var: var.clone() })?,
+                std::env::var(var).map_err(|_| SecretError::EnvUnavailable { var: var.clone() })?,
             ),
             Self::File(path) => read_secret_file(path)?,
         };
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return Err(ServerError::SecretEmpty {
+            return Err(SecretError::Empty {
                 source_label: self.label(),
             });
         }
@@ -66,7 +116,7 @@ impl SecretSource {
 }
 
 impl TryFrom<String> for SecretSource {
-    type Error = ServerError;
+    type Error = SecretError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         Self::parse(&value)
@@ -74,17 +124,17 @@ impl TryFrom<String> for SecretSource {
 }
 
 /// Largest secret file read, in bytes.
-pub(crate) const MAX_SECRET_BYTES: usize = 64 * 1024;
+pub const MAX_SECRET_BYTES: usize = 64 * 1024;
 
 /// Read a secret file whose mode must be 0600 or tighter on unix; nothing is trimmed.
-pub(crate) fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing<String>> {
-    let io_err = |source| ServerError::Io {
+pub fn read_secret_file(path: &std::path::Path) -> Result<Zeroizing<String>, SecretError> {
+    let io_err = |source| SecretError::Io {
         path: path.display().to_string(),
         source,
     };
     let mut file = File::open(path).map_err(io_err)?;
     if let Some(mode) = wide_mode(&file, 0o177).map_err(io_err)? {
-        return Err(ServerError::SecretFileInsecure {
+        return Err(SecretError::FileInsecure {
             path: path.display().to_string(),
             mode,
         });
@@ -96,7 +146,7 @@ pub(crate) fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing
         .read_to_end(&mut bytes)
         .map_err(io_err)?;
     if bytes.len() > MAX_SECRET_BYTES {
-        return Err(ServerError::SecretFileTooLarge {
+        return Err(SecretError::FileTooLarge {
             path: path.display().to_string(),
             limit: MAX_SECRET_BYTES,
         });
@@ -108,7 +158,7 @@ pub(crate) fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing
 
 /// Permission bits (`& 0o7777`) of `file` when any bit of `forbidden` is set; `None` when
 /// the mode is tight enough, and always `None` off unix.
-pub(crate) fn wide_mode(file: &File, forbidden: u32) -> std::io::Result<Option<u32>> {
+pub fn wide_mode(file: &File, forbidden: u32) -> std::io::Result<Option<u32>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

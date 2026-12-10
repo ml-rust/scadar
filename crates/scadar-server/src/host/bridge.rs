@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use scadar_core::VtqSample;
 
-use crate::driver::DriverRunner;
 use crate::engine::{EngineInput, OperatorReply, ReloadOutcome};
 use crate::http::ApiError;
+use scadar_drivers::DriverRunner;
 
 /// First pause while an engine queue is full; doubles up to [`MAX_BACKOFF`].
 const MIN_BACKOFF: Duration = Duration::from_millis(1);

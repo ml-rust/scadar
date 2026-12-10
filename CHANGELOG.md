@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `drivers`: device drivers now ship as their own crate, `scadar-drivers`, so other scadar programs can reuse them. Nothing changes for operators. Rust users: import driver types from `scadar_drivers`; the old `scadar_server` paths still work, and `SecretSource` now reports `SecretError`, which converts into `ServerError`.
+
 ## [0.12.0] - 2026-12-10
 
 ### Added

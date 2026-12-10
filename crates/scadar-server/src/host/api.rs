@@ -26,12 +26,12 @@ use super::metrics::{ApiCounts, render};
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
-use crate::driver::Clock;
 use crate::engine::{EngineInput, OperatorCommand, OperatorReply};
 use crate::http::{
     ApiBackend, ApiError, HealthView, OperatorRequest, OperatorResponse, SessionInfo, SessionToken,
     SignedLease,
 };
+use scadar_drivers::Clock;
 
 /// Operator and export inputs buffered for the engine.
 pub(super) const API_QUEUE_DEPTH: usize = 256;

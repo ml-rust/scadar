@@ -15,8 +15,8 @@ use super::reload_drivers::SharedRunners;
 use super::reload_handoff::SwapHandoff;
 use super::siem::SiemWriter;
 use super::storage::{SharedQueue, lock};
-use crate::driver::{Clock, DriverEvent, WriteCommand};
 use crate::engine::{DriverWrite, Engine, EngineInput, OperatorReply, Outputs, ReloadOutcome};
+use scadar_drivers::{Clock, DriverEvent, WriteCommand};
 
 /// Latest CVT value per tag id, published by the engine thread after every step.
 pub type CvtSnapshot = Arc<RwLock<BTreeMap<u32, VtqSample>>>;

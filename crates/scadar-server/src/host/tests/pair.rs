@@ -15,13 +15,13 @@ use super::support::{
     DRIVER, KID, TempDir, TestResult, options, stored_chain, wait_for, write_seed,
 };
 use crate::config::{LoadedConfig, load};
-use crate::driver::{
-    DriverError, FieldDriver, PointReading, PollPlan, SimDriver, WriteAck, WriteCommand,
-};
 use crate::engine::{HA_ROLE, PeerView};
 use crate::host::ha_wire::{Expect, LEASE_WIRE_VERSION, LeaseMessage, PeerFault, check, sign};
 use crate::host::{Host, PeerOverride, PeerState, add_user};
 use crate::http::{ClientResponse, HA_LEASE_PATH, get};
+use scadar_drivers::{
+    DriverError, FieldDriver, PointReading, PollPlan, SimDriver, WriteAck, WriteCommand,
+};
 
 const SECRET: &str = "pair-secret-0123456789abcdef";
 pub(super) const LEASE_MS: u64 = 1_500;

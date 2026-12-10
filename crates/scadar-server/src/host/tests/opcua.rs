@@ -20,8 +20,8 @@ use super::support::{TempDir, TestResult, loaded, options, stored_chain};
 use crate::config::{
     DriverArea, LoadedConfig, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaServerSecurity,
 };
-use crate::driver::SimDriver;
 use crate::host::{Host, add_user};
+use scadar_drivers::SimDriver;
 
 const USER: &str = "viewer1";
 const PASS: &str = "view-pass-1";

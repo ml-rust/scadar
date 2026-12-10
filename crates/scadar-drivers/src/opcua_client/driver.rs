@@ -8,10 +8,10 @@ use scadar_core::{Quality, TagCatalogConfig, TagDataType, TagId, TagValue, VtqSa
 use super::bridge::{Bridge, Sample, WriteJob, with_link};
 use super::config::BridgeConfig;
 use super::convert::{quality_of, sample_ms, to_tag};
-use crate::config::DriverSpec;
-use crate::driver::error::{DriverError, PlanError};
-use crate::driver::plan::PollPlan;
-use crate::driver::traits::{FieldDriver, PointReading, WriteAck, WriteCommand};
+use crate::error::{DriverError, PlanError};
+use crate::plan::PollPlan;
+use crate::spec::DriverSpec;
+use crate::traits::{FieldDriver, PointReading, WriteAck, WriteCommand};
 
 /// Extra wait for a write reply beyond the read and write request timeouts.
 const WRITE_REPLY_MARGIN: Duration = Duration::from_secs(1);

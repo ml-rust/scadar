@@ -18,8 +18,8 @@ use super::ha_receive::ReplicaReceiver;
 use super::ha_tls::{PairTls, TlsStream, tls_cause};
 use super::ha_wire::{Expect, PeerFault, check_lease};
 use super::options::PeerOverride;
-use crate::driver::{Clock, backoff_delay_ms};
 use crate::engine::PeerView;
+use scadar_drivers::{Clock, backoff_delay_ms};
 
 /// Socket read timeout; the frame reader re-checks its deadline after each.
 pub(super) const READ_SLICE: Duration = Duration::from_millis(20);

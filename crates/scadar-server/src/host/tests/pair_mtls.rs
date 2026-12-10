@@ -13,9 +13,9 @@ use super::client::request;
 use super::pair::{CATALOG, LEASE_MS, POLL_MS, SKEW_MS, control, login, start};
 use super::support::{DRIVER, KID, TempDir, TestResult, stored_chain, wait_for, write_seed};
 use crate::config::{LoadedConfig, load};
-use crate::driver::SimDriver;
 use crate::engine::{AlarmStateRecord, HA_STATE_ADOPTED};
 use crate::host::{LinkState, PeerOverride, PeerState, add_user, generate_pair_certs};
+use scadar_drivers::SimDriver;
 
 pub(super) fn mtls_config(
     dir: &TempDir,

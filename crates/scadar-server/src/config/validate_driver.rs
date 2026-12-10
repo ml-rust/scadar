@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::driver::{DriverArea, DriverKind, DriverSpec, PointDataKind};
 use super::model::{RunMode, ServerConfig};
 use super::validate::Issues;
 use super::validate_opcua::validate_opcua;
+use scadar_drivers::spec::{DriverArea, DriverKind, DriverSpec, PointDataKind};
 
 pub(super) fn validate_drivers(cfg: &ServerConfig, tags: &BTreeSet<&str>, out: &mut Issues) {
     let mut ids: BTreeMap<&str, usize> = BTreeMap::new();

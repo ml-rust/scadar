@@ -24,8 +24,8 @@ use super::health::HealthState;
 use super::options::PeerOverride;
 use super::shutdown::spawn;
 use crate::config::{HaMode, HaTransport, RunMode, ServerConfig, ServerError, peer_authority};
-use crate::driver::Clock;
 use crate::engine::EngineInput;
+use scadar_drivers::Clock;
 
 /// Peer results and replicated alarm state buffered for the engine; the engine drains
 /// them every step.
@@ -103,7 +103,7 @@ fn hmac_transport(cfg: &ServerConfig) -> Result<PairTransport, HostError> {
         .peer_secret
         .as_ref()
         .ok_or_else(|| invalid("ha.peer_secret is required in pair mode"))?;
-    let secret = source.resolve()?;
+    let secret = source.resolve().map_err(ServerError::from)?;
     if secret.len() < MIN_SECRET_LEN {
         return Err(invalid("ha.peer_secret must be at least 16 bytes"));
     }

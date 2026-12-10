@@ -135,6 +135,7 @@ jobs:
           for crate in \
             scadar-worm \
             scadar-core \
+            scadar-drivers \
             scadar-store \
             scadar-hmi \
             scadar-server \

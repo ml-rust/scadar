@@ -8,8 +8,8 @@ use tokio::sync::mpsc;
 
 use super::config::BridgeConfig;
 use super::session::{Exit, run_session};
-use crate::driver::error::DriverError;
-use crate::driver::modbus::backoff_delay_ms;
+use crate::error::DriverError;
+use crate::modbus::backoff_delay_ms;
 
 /// Bounded depth of the sample queue from the subscription to `poll`.
 pub(super) const SAMPLE_CAPACITY: usize = 4_096;

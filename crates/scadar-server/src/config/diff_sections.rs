@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use scadar_core::TagCatalogConfig;
 
 use super::diff::{ApplyMode, ChangeClass, ChangeGroup, ChangeKind, Collector, Rule};
-use super::driver::{DriverSpec, PointSpec};
 use super::model::{AlarmSpec, ServerConfig};
-use super::opcua::{OpcUaPointSpec, OpcUaSpec};
+use scadar_drivers::spec::{DriverSpec, PointSpec};
+use scadar_drivers::spec::{OpcUaPointSpec, OpcUaSpec};
 
 use ApplyMode::{DriverRestart, Hot, NodeRestart};
 use ChangeClass::{Safe, Sensitive};

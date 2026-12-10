@@ -202,52 +202,6 @@ fn all_errors_reported_together() -> TestResult {
 }
 
 #[test]
-fn secret_parse_rules() -> TestResult {
-    assert_eq!(
-        SecretSource::parse("env:A_1")?,
-        SecretSource::Env("A_1".into())
-    );
-    assert_eq!(
-        SecretSource::parse("file:/x/y")?,
-        SecretSource::File(PathBuf::from("/x/y"))
-    );
-    for bad in ["", "env:", "env:A B", "file:", "literal", "ENV:A"] {
-        assert!(SecretSource::parse(bad).is_err(), "{bad}");
-    }
-    Ok(())
-}
-
-#[test]
-fn secret_env_resolution() -> TestResult {
-    assert!(!SecretSource::Env("PATH".into()).resolve()?.is_empty());
-    let missing = SecretSource::Env("SCADAR_SERVER_TEST_SURELY_UNSET".into());
-    assert!(matches!(
-        missing.resolve(),
-        Err(ServerError::SecretEnvUnavailable { .. })
-    ));
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn secret_file_permissions() -> TestResult {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = temp_dir("secret")?;
-    let file = dir.join("seed");
-    fs::write(&file, "abc123\n")?;
-    let src = SecretSource::File(file.clone());
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
-    assert!(matches!(
-        src.resolve(),
-        Err(ServerError::SecretFileInsecure { mode: 0o644, .. })
-    ));
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
-    assert_eq!(src.resolve()?.as_str(), "abc123");
-    fs::remove_dir_all(dir)?;
-    Ok(())
-}
-
-#[test]
 fn relative_catalog_resolves_against_config_dir() -> TestResult {
     let dir = temp_dir("rel")?;
     fs::create_dir_all(dir.join("sub"))?;

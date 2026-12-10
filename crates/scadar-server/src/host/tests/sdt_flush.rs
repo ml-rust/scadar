@@ -5,8 +5,8 @@ use scadar_store::SqliteStore;
 
 use super::support::{LEVEL, TempDir, TestResult, loaded, options, rows, wait_for};
 use crate::config::DriverArea;
-use crate::driver::SimDriver;
 use crate::host::Host;
+use scadar_drivers::SimDriver;
 
 /// Last register value of the scripted ramp.
 const RAMP_TOP: u16 = 40;

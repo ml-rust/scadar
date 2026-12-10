@@ -8,7 +8,7 @@ use super::error::DriverError;
 use super::plan::{BlockData, PollPlan, WireWrite};
 use super::traits::{FieldDriver, PointReading, WriteAck, WriteCommand, write_sequence};
 use super::transport::exchange;
-use crate::config::{DriverArea, DriverSpec};
+use crate::spec::{DriverArea, DriverSpec};
 
 /// Longest reconnect delay in milliseconds.
 pub const MAX_BACKOFF_MS: u64 = 30_000;

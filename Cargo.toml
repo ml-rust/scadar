@@ -37,6 +37,7 @@ fieldr-modbus = "0.3.0"
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 scadar-worm = { path = "crates/scadar-worm", version = "=0.12.0" }
 scadar-core = { path = "crates/scadar-core", version = "=0.12.0" }
+scadar-drivers = { path = "crates/scadar-drivers", version = "=0.12.0" }
 scadar-store = { path = "crates/scadar-store", version = "=0.12.0" }
 scadar-hmi = { path = "crates/scadar-hmi", version = "=0.12.0" }
 scadar-server = { path = "crates/scadar-server", version = "=0.12.0" }

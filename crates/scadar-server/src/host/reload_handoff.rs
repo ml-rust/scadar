@@ -8,8 +8,8 @@ use std::sync::mpsc::SyncSender;
 
 use super::bridge::ReloadSlot;
 use super::reload_drivers::{SharedRunners, commands, lock_runners, replace};
-use crate::driver::{DriverRunner, WriteCommand};
 use crate::engine::ReloadOutcome;
+use scadar_drivers::{DriverRunner, WriteCommand};
 
 /// Swaps queued to the engine, and runners stopping after a swap.
 pub(super) struct SwapHandoff {

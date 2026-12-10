@@ -4,7 +4,7 @@ use super::error::DriverError;
 use super::modbus::ModbusTcpDriver;
 use super::plan::{PollPlan, WireWrite};
 use super::sim::SimDriver;
-use crate::config::{DriverKind, DriverSpec};
+use crate::spec::{DriverKind, DriverSpec};
 
 /// One polled value for a catalog tag.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,7 +97,7 @@ pub fn build_driver(
         DriverKind::ModbusTcp => Box::new(ModbusTcpDriver::new(spec, catalog)?),
         DriverKind::Sim => Box::new(SimDriver::new(spec, catalog)?),
         #[cfg(feature = "opcua")]
-        DriverKind::Opcua => Box::new(super::opcua::OpcUaDriver::new(spec, catalog)?),
+        DriverKind::Opcua => Box::new(super::opcua_client::OpcUaDriver::new(spec, catalog)?),
         #[cfg(not(feature = "opcua"))]
         DriverKind::Opcua => {
             return Err(DriverError::Config(

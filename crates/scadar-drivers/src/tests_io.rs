@@ -10,7 +10,7 @@ use scadar_core::{Quality, TagId, TagValue};
 
 use super::tests::{TestResult, catalog, point, spec};
 use super::*;
-use crate::config::{DriverArea, DriverKind, PointDataKind, WordOrder};
+use crate::spec::{DriverArea, DriverKind, PointDataKind, WordOrder};
 
 type Boxed = Box<dyn std::error::Error>;
 

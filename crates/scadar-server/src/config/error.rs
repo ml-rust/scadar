@@ -2,6 +2,7 @@ use std::fmt;
 use std::io;
 
 use scadar_core::CoreError;
+use scadar_drivers::spec::SecretError;
 use thiserror::Error;
 
 /// Result alias for `scadar-server` operations.
@@ -123,4 +124,17 @@ pub enum ServerError {
         /// Source label, without the value.
         source_label: String,
     },
+}
+
+impl From<SecretError> for ServerError {
+    fn from(e: SecretError) -> Self {
+        match e {
+            SecretError::Io { path, source } => Self::Io { path, source },
+            SecretError::InvalidSource { reason } => Self::InvalidSecretSource { reason },
+            SecretError::EnvUnavailable { var } => Self::SecretEnvUnavailable { var },
+            SecretError::FileInsecure { path, mode } => Self::SecretFileInsecure { path, mode },
+            SecretError::FileTooLarge { path, limit } => Self::SecretFileTooLarge { path, limit },
+            SecretError::Empty { source_label } => Self::SecretEmpty { source_label },
+        }
+    }
 }
