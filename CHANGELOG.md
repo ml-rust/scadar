@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-10
+
 ### Added
 
 - `failover`: after a failover, acknowledged alarms stay acknowledged and shelved or out-of-service alarms stay that way, because the leader keeps the standby's alarm state in step, and health shows how far behind the standby is. Use `ha.transport: mtls` on both nodes; the operations guide shows how to check it. Rust users: `EngineInput`, `Outputs`, and `HaHealth` gain alarm state replication fields.
@@ -157,7 +159,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/ml-rust/scadar/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/ml-rust/scadar/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/ml-rust/scadar/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/ml-rust/scadar/compare/v0.8.0...v0.9.0
