@@ -91,7 +91,7 @@ The demo simulator and the screen above model a wastewater plant. The tag, alarm
 - **Audit:** Ed25519-signed SHA-256 hash chain with Merkle roots, key rotation, an offline verifier, and signed incident bundles for investigators.
 - **Security:** role-based access designed to IEC 62443-4-2 SL-2 requirements (not certified), Argon2id logins, syslog and CEF security events, time-sync and certificate monitors.
 - **Change control:** `scadar config diff` reviews a new configuration; a running node stages, approves (two engineers for sensitive changes), applies and rolls back without a restart, with every step audited.
-- **High availability:** lease-fenced active-standby pair with a witness, linked over mutually authenticated TLS 1.3.
+- **High availability:** lease-fenced active-standby pair with a witness, linked over mutually authenticated TLS 1.3; alarm acknowledgement, shelving and out-of-service survive a failover.
 - **Commissioning:** PLC simulator, FAT suite against the real binaries, shadow historian, importer and an offline vendored source release.
 
 See the [changelog](CHANGELOG.md) for what changed in each release, and the [operations guide](docs/operations.md) to run it.
@@ -149,7 +149,7 @@ target/debug/scadar-fat run --workdir fat-work --report fat-report.json --markdo
 
 ## Roadmap
 
-Next: replicated HA state, directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
+Next: directory sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
 
 Interlocks stay in the PLC.
 
