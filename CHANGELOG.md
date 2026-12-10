@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-10
+
 ### Added
 
 - `web`: the web API, WebSocket feed, and operator screens can run over HTTPS (TLS 1.3), so logins, session cookies, and API tokens no longer cross the network in clear text, and the node warns before the certificate expires. Set `http.tls` with a certificate from your CA; see the operations guide. Rust users: `HttpServer::spawn_tls` serves HTTPS, and `HealthReport` gains an `http` field.
@@ -169,7 +171,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/ml-rust/scadar/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/ml-rust/scadar/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/ml-rust/scadar/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/ml-rust/scadar/compare/v0.10.0...v0.11.0
