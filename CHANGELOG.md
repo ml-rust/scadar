@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-10
+
 ### Added
 
 - `failover`: the two nodes of a pair can talk over their own encrypted port where each node proves who it is with a certificate, so a stranger on the network cannot pose as the peer, and health shows when the peer fails that check. Set `ha.transport: mtls` with `scadar pair-certs` or your own certificates, as shown in the operations guide; existing pairs keep working unchanged. Rust users: `HaSection` and `PeerHealth` gain fields and `EngineInput` gains `PeerAuthFailure`.
@@ -151,7 +153,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/ml-rust/scadar/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/ml-rust/scadar/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/ml-rust/scadar/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ml-rust/scadar/compare/v0.7.0...v0.8.0
