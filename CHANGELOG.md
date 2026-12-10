@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-10
+
 ### Added
 
 - `operator screens`: operators can watch process graphics of tanks, pumps, and valves move with live values on a new Graphics tab, see bad-quality readings marked, and open a faceplate to check a tag and acknowledge its alarm. List SVG files under `hmi.mimics` and follow Graphics in the operations guide; the node refuses to start on unsafe content or unknown tags.
@@ -209,7 +211,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/ml-rust/scadar/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/ml-rust/scadar/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/ml-rust/scadar/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/ml-rust/scadar/compare/v0.16.0...v0.17.0
