@@ -10,15 +10,11 @@ use super::credential::{
     resolve_wire_credential,
 };
 use super::factor::SecondFactor;
+use super::prefix::is_reserved_username;
 use super::rbac::{LoginChannel, Role};
 use super::session::AuthSession;
+use super::throttle::backoff_until;
 use crate::error::{CoreError, CoreResult, require_non_empty};
-
-const MAX_BACKOFF_SHIFT: u32 = 30;
-
-/// Prefix of directory sign-in actors (`oidc:<username>`); reserved, so no local account
-/// can be mistaken for a directory user in the audit trail.
-pub const DIRECTORY_USER_PREFIX: &str = "oidc:";
 
 /// Offline salted user credential and remote lockout record stored in [`CredentialStore`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -134,8 +130,8 @@ impl CredentialStore {
     /// # Errors
     ///
     /// [`CoreError::EmptyField`] for a blank username or empty password,
-    /// [`CoreError::ReservedUsername`] for a username starting with
-    /// [`DIRECTORY_USER_PREFIX`], or a salt or hashing error.
+    /// [`CoreError::ReservedUsername`] for a username starting with a prefix of
+    /// [`RESERVED_USER_PREFIXES`](super::RESERVED_USER_PREFIXES), or a salt or hashing error.
     pub fn upsert_user(
         &mut self,
         username: impl Into<String>,
@@ -145,7 +141,7 @@ impl CredentialStore {
     ) -> CoreResult<()> {
         let username = username.into();
         require_non_empty(&username, "username")?;
-        if username.starts_with(DIRECTORY_USER_PREFIX) {
+        if is_reserved_username(&username) {
             return Err(CoreError::ReservedUsername { username });
         }
         if password.is_empty() {
@@ -363,18 +359,8 @@ impl CredentialStore {
 /// of `config` are spent, doubling the backoff per further failure up to its maximum.
 fn note_remote_failure(user: &mut UserRecord, config: &AuthConfig, now_ms: i64) {
     user.consecutive_remote_failures = user.consecutive_remote_failures.saturating_add(1);
-    if user.consecutive_remote_failures > config.remote_grace_attempts {
-        let shift = user
-            .consecutive_remote_failures
-            .saturating_sub(config.remote_grace_attempts)
-            .saturating_sub(1)
-            .min(MAX_BACKOFF_SHIFT);
-        let factor = 1_i64 << shift;
-        let backoff_ms = config
-            .remote_base_backoff_ms
-            .saturating_mul(factor)
-            .min(config.remote_max_backoff_ms);
-        user.remote_locked_until_ms = Some(now_ms.saturating_add(backoff_ms));
+    if let Some(until) = backoff_until(user.consecutive_remote_failures, config, now_ms) {
+        user.remote_locked_until_ms = Some(until);
     }
 }
 

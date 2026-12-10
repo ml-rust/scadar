@@ -6,3 +6,4 @@ mod migration;
 mod rbac;
 mod session;
 mod store;
+mod throttle;

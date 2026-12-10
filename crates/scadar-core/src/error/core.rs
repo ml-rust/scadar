@@ -228,8 +228,10 @@ pub enum CoreError {
         field: &'static str,
     },
 
-    /// Local username uses the reserved directory sign-in prefix `oidc:`.
-    #[error("username '{username}' uses the reserved prefix 'oidc:' of directory sign-in")]
+    /// Local username uses a reserved directory sign-in prefix, `oidc:` or `ldap:`.
+    #[error(
+        "username '{username}' uses a prefix reserved for directory sign-in ('oidc:', 'ldap:')"
+    )]
     ReservedUsername {
         /// Refused username.
         username: String,
