@@ -10,6 +10,7 @@ mod routes;
 mod routes_config;
 mod server;
 mod state;
+mod stream;
 #[cfg(test)]
 mod tests;
 mod ws;

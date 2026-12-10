@@ -100,6 +100,7 @@ fn login_sets_cookie_and_cookie_authenticates() -> TestResult {
     assert!(cookie.starts_with("scadar_session=tok-operator;"));
     assert!(cookie.contains("HttpOnly"));
     assert!(cookie.contains("SameSite=Strict"));
+    assert!(!cookie.contains("Secure"), "clear-text cookie: {cookie}");
 
     let bad = call(
         &backend,

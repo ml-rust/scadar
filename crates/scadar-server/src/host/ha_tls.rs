@@ -1,18 +1,15 @@
 //! TLS 1.3 setup of the `mtls` pair link: certificate loading, client and server
 //! configurations with mutual authentication, the peer name check, and a blocking stream.
 
-use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rustls::client::danger::HandshakeSignatureValid;
-use rustls::crypto::{CryptoProvider, ring};
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::WebPkiClientVerifier;
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{
@@ -22,10 +19,7 @@ use rustls::{
 use thiserror::Error;
 
 use super::ha_frame::is_retry;
-use crate::config::read_secret_file;
-
-/// Longest accepted certificate file.
-const MAX_CERT_FILE: u64 = 1_024 * 1_024;
+use super::tls_files::{TlsFileError, load_certs, load_key, pem_error, provider};
 
 /// Why the pair TLS material could not be loaded or generated. Never carries key bytes.
 #[derive(Debug, Error)]
@@ -79,56 +73,13 @@ pub(super) struct PairTls {
     pub(super) peer_name: ServerName<'static>,
 }
 
-fn pem_error(path: &Path, reason: impl ToString) -> PairTlsError {
-    PairTlsError::Pem {
-        path: path.display().to_string(),
-        reason: reason.to_string(),
+impl From<TlsFileError> for PairTlsError {
+    fn from(e: TlsFileError) -> Self {
+        match e {
+            TlsFileError::Read { path, reason } => Self::Read { path, reason },
+            TlsFileError::Pem { path, reason } => Self::Pem { path, reason },
+        }
     }
-}
-
-fn read_bounded(path: &Path) -> Result<Vec<u8>, PairTlsError> {
-    let err = |e: io::Error| PairTlsError::Read {
-        path: path.display().to_string(),
-        reason: e.to_string(),
-    };
-    let mut out = Vec::new();
-    File::open(path)
-        .map_err(err)?
-        .take(MAX_CERT_FILE)
-        .read_to_end(&mut out)
-        .map_err(err)?;
-    Ok(out)
-}
-
-fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, PairTlsError> {
-    let pem = read_bounded(path)?;
-    let certs = CertificateDer::pem_slice_iter(&pem)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| pem_error(path, e))?;
-    if certs.is_empty() {
-        return Err(pem_error(path, "no CERTIFICATE item"));
-    }
-    Ok(certs)
-}
-
-fn load_key(path: &Path) -> Result<PrivateKeyDer<'static>, PairTlsError> {
-    let pem = read_secret_file(path).map_err(|e| PairTlsError::Read {
-        path: path.display().to_string(),
-        reason: e.to_string(),
-    })?;
-    // The parse error names the PEM structure only, never key bytes.
-    PrivateKeyDer::from_pem_slice(pem.as_bytes()).map_err(|e| pem_error(path, e))
-}
-
-/// The *ring* provider: pure Rust and assembly, no C toolchain. rustls marks it deprecated
-/// for lacking post-quantum key exchange; the pair link is a private LAN link between two
-/// nodes that share a CA, and X25519 with TLS 1.3 stays the key exchange.
-#[expect(
-    deprecated,
-    reason = "ring has no post-quantum key exchange; see above"
-)]
-fn provider() -> Arc<CryptoProvider> {
-    Arc::new(ring::default_provider())
 }
 
 fn config_error(e: impl ToString) -> PairTlsError {
@@ -145,7 +96,9 @@ pub(super) fn load(paths: &TlsPaths, peer_name: &str) -> Result<PairTls, PairTls
     let key = load_key(&paths.key)?;
     let mut roots = RootCertStore::empty();
     for ca in load_certs(&paths.peer_ca)? {
-        roots.add(ca).map_err(|e| pem_error(&paths.peer_ca, e))?;
+        roots
+            .add(ca)
+            .map_err(|e| PairTlsError::from(pem_error(&paths.peer_ca, e)))?;
     }
     let roots = Arc::new(roots);
     let inner = WebPkiClientVerifier::builder_with_provider(Arc::clone(&roots), provider())

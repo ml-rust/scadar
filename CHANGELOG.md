@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `web`: the web API, WebSocket feed, and operator screens can run over HTTPS (TLS 1.3), so logins, session cookies, and API tokens no longer cross the network in clear text, and the node warns before the certificate expires. Set `http.tls` with a certificate from your CA; see the operations guide. Rust users: `HttpServer::spawn_tls` serves HTTPS, and `HealthReport` gains an `http` field.
+
 ## [0.13.0] - 2026-12-10
 
 ### Changed

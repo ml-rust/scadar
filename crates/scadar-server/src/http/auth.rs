@@ -65,10 +65,12 @@ pub(super) fn require(
     Ok((token, info))
 }
 
-/// `Set-Cookie` value for a new session.
-pub(super) fn session_cookie(token: &SessionToken) -> String {
+/// `Set-Cookie` value for a new session; `secure` (a TLS request) adds `Secure`, so the
+/// browser never sends the cookie in clear text.
+pub(super) fn session_cookie(token: &SessionToken, secure: bool) -> String {
+    let flag = if secure { "; Secure" } else { "" };
     format!(
-        "{SESSION_COOKIE}={}; Path=/; HttpOnly; SameSite=Strict",
+        "{SESSION_COOKIE}={}; Path=/; HttpOnly; SameSite=Strict{flag}",
         token.as_str()
     )
 }

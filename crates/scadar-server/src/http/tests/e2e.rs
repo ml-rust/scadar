@@ -63,7 +63,7 @@ pub(super) fn read_all(mut stream: TcpStream) -> Result<String, Error> {
 }
 
 /// Read the response head byte by byte so no frame bytes are consumed.
-fn read_head(stream: &mut TcpStream) -> Result<String, Error> {
+pub(super) fn read_head<S: Read>(stream: &mut S) -> Result<String, Error> {
     let mut head = Vec::new();
     let mut byte = [0_u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -77,7 +77,7 @@ fn read_head(stream: &mut TcpStream) -> Result<String, Error> {
 }
 
 /// Read one unmasked server frame.
-pub(super) fn read_frame(stream: &mut TcpStream) -> Result<(u8, Vec<u8>), Error> {
+pub(super) fn read_frame<S: Read>(stream: &mut S) -> Result<(u8, Vec<u8>), Error> {
     let mut hdr = [0_u8; 2];
     stream.read_exact(&mut hdr)?;
     let [b0, b1] = hdr;

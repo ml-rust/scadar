@@ -23,9 +23,9 @@ pub use ha::{DEFAULT_HA_POLL_MS, HaMode, HaSection, HaTlsFiles, HaTransport};
 pub use load::{ConfigSource, LoadedConfig, load, load_text, load_text_scoped, parse, sha256_hex};
 pub use model::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, DEFAULT_INCIDENT_DEADLINE_MS,
-    DEFAULT_INCIDENT_MAX_RECORDS, EpochSource, HttpConfig, IncidentConfig, NodeConfig, RunMode,
-    SERVER_SCHEMA_VERSION, SdtDefaults, SecuritySection, ServerConfig, SiemConfig, SiemSink,
-    SignerConfig, SpillSection, StorageConfig, SyncSpec,
+    DEFAULT_INCIDENT_MAX_RECORDS, EpochSource, HttpConfig, HttpTlsFiles, IncidentConfig,
+    NodeConfig, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecuritySection, ServerConfig,
+    SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig, SyncSpec,
 };
 pub use opcua_server::{OpcUaServerConfig, OpcUaServerSecurity};
 pub use scadar_drivers::spec::{

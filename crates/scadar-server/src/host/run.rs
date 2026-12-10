@@ -58,13 +58,17 @@ impl Host {
 
     /// Block until `stop` is requested or a host thread ends, then stop in order.
     ///
-    /// Driver watchdogs are refreshed once per tick while waiting. On return `stop` is
+    /// Driver watchdogs are refreshed once per tick while waiting, and the HTTPS
+    /// certificate expiry once a day. On return `stop` is
     /// requested, so a stop-file watcher on the same handle also exits.
     #[must_use]
-    pub fn run_until(self, stop: &ShutdownHandle) -> HostReport {
+    pub fn run_until(mut self, stop: &ShutdownHandle) -> HostReport {
         let wait = Duration::from_millis(self.tick_ms);
         while !stop.wait_timeout(wait) {
             self.refresh_watchdogs();
+            if let Some(watch) = &mut self.http_cert {
+                watch.poll(i64::try_from(self.clock.now_ms()).unwrap_or(i64::MAX));
+            }
             if !self.threads_alive() {
                 break;
             }

@@ -121,7 +121,7 @@ fn login(backend: &dyn ApiBackend, req: &mut Request, peer: &str) -> Result<Resp
             token: token.as_str(),
         },
     )
-    .with_header("Set-Cookie", auth::session_cookie(&token)))
+    .with_header("Set-Cookie", auth::session_cookie(&token, req.secure)))
 }
 
 #[derive(Serialize)]

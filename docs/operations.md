@@ -249,7 +249,7 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `GET /healthz` | The engine thread is alive. | It is not. |
 | `GET /readyz` | The engine and storage threads are alive, at least one engine step has run, and the last store delivery succeeded. | Any of those is false. |
 
-`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, and active system conditions.
+`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, active system conditions, and an `http` object: `tls`, `tls_not_after_ms`, `tls_expiring`, and `cleartext_remote`. See [HTTPS](#https).
 
 ## Metrics
 
@@ -379,6 +379,36 @@ Check the role:
 - `GET /healthz` detail has an `ha` object with `role`, `term`, `lease_expires_at_ms`, a `peer` object (`state`, `link`, `role`, `term`, `polls`, `rejected`, `last_error`), and a `replication` object (`seq`, `lag_ms`, `resyncs`). `link` is `up`, `down`, or `auth_failed`. In sync, the standby's `seq` equals the leader's.
 - Metrics: `scadar_ha_leader`, `scadar_ha_term`, `scadar_ha_peer_up`, `scadar_ha_peer_auth_failed`, `scadar_ha_replication_lag_ms`.
 
+## HTTPS
+
+Set `http.tls` to serve the web API, the WebSocket feed, and the operator screens over TLS 1.3. Logins, session cookies, and API tokens then never cross the network in clear text.
+
+```yaml
+http:
+  bind: 0.0.0.0:8443
+  max_clients: 64
+  tick_ms: 250
+  tls: { cert: tls/web.pem, key: tls/web.key }
+```
+
+- `cert` is the PEM chain, leaf first. `key` is the PEM private key of the leaf, mode `0600`. A key file with group or other access is refused.
+- Relative paths resolve against the config directory.
+- With `http.tls` set, the port speaks HTTPS only. A clear-text request on it is closed at once. There is no redirect port.
+- Only TLS 1.3 is offered, with ALPN `http/1.1`. Client certificates are not requested.
+- Responses carry `Strict-Transport-Security: max-age=31536000`, and the session cookie is marked `Secure`.
+- The TLS handshake counts against the request deadline, so a client that stalls the handshake is cut off like a slow request.
+- `ha.transport: hmac` polls the peer's web API in clear text and is refused with `http.tls`. Use `ha.transport: mtls` for the pair.
+
+Use a certificate from your organisation's CA, issued for the name operators type in the browser, and install that CA on the operator stations. `scadar pair-certs` makes certificates for the pair link only: browsers do not trust its private CA.
+
+Without `http.tls`, a node bound to a non-loopback address logs a warning at start, `scadar check-config` prints the same warning, and health shows `http.cleartext_remote: true`. The node still starts.
+
+Certificate expiry:
+
+- At start and once a day the node checks the leaf certificate. Health shows `http.tls_not_after_ms` and `http.tls_expiring`, which is true within 30 days of expiry.
+- When the certificate enters the 90, 60, or 30 day window, or expires, the node seals a `security.cert_expiry` audit record and sends a `CERT_EXPIRY` SIEM event with certificate id `http.tls`. Within 30 days it also logs a warning every day.
+- Certificates are read at start only. To renew, replace the files and restart the node.
+
 ## Web API
 
 All `/api/` responses carry no-store caching headers. POST bodies must be `application/json`.
@@ -435,7 +465,7 @@ Status codes:
 
 A 503 for a reply timeout means the outcome is unknown. Check the audit log before retrying.
 
-The session cookie is `scadar_session`, with `Path=/`, `HttpOnly`, and `SameSite=Strict`. It has no `Secure` flag, because the server does not speak TLS.
+The session cookie is `scadar_session`, with `Path=/`, `HttpOnly`, and `SameSite=Strict`. With `http.tls` set it also carries `Secure`; without it the cookie has no `Secure` flag, because the connection is clear text.
 
 Sessions end after 12 hours. After the idle timeout (default 15 minutes) a session is downgraded to viewer role.
 
@@ -610,6 +640,10 @@ Older archive and database versions are refused, not silently re-signed. Read th
 | `no password on stdin` | `add-user` got an empty first line. | Pipe the password in. |
 | `password line longer than 1024 bytes` | Password line too long. | Use a shorter password. |
 | `stop file ... already exists; remove it first` | Old stop file left behind. | Remove it, then start. |
+| `http.tls: ...: mode ... grants group or other access` at start | HTTPS key file mode too wide. | `chmod 600` the key file. |
+| `http.tls: ...: no CERTIFICATE item` at start | `cert` is not a PEM certificate chain. | Point `cert` at the PEM chain, leaf first. |
+| Browser shows a certificate warning | The certificate is not from a CA the station trusts, or names another host. | Use a certificate from your CA for the name in the address bar. |
+| `warning: http.tls is not set and http.bind ... is not loopback` | The web API runs in clear text on the network. | Set `http.tls`. |
 | `http server: io: ...` at start | Port in use or no right to bind. | Change `http.bind`. Ports below 1024 need `CAP_NET_BIND_SERVICE`. |
 | `/readyz` returns 503 right after start | No engine step yet, or the last store write failed. | Wait one tick. Then check `scadar_storage_failures_total` and the disk. |
 | `scadar_storage_degraded` is 1, spill grows | The database is unwritable or full. | Fix disk space and permissions. The spill drains on its own. Do not delete it. |

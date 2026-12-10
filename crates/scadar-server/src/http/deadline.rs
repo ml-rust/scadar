@@ -1,11 +1,12 @@
-use std::io::{self, ErrorKind, Read};
-use std::net::TcpStream;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
-/// Socket reader that bounds the total time spent reading a request.
+/// Socket that bounds the total time spent reading a request, TLS handshake included.
 ///
 /// Each read waits at most the I/O timeout or the time left before the deadline, so a
-/// client trickling bytes cannot hold a connection past the deadline.
+/// client trickling bytes cannot hold a connection past the deadline. Writes go straight
+/// to the socket under its write timeout.
 #[derive(Debug)]
 pub(super) struct DeadlineStream {
     stream: TcpStream,
@@ -41,11 +42,23 @@ impl DeadlineStream {
     }
 
     /// Set the read timeout of the wrapped stream.
-    ///
-    /// Use this, not a clone of the stream: on Windows a cloned socket handle keeps its own
-    /// timeouts, so a timeout set through the clone does not bound reads made here.
     pub(super) fn set_read_timeout(&self, timeout: Duration) -> io::Result<()> {
         self.stream.set_read_timeout(Some(timeout))
+    }
+
+    /// Half-close the write side of the socket.
+    pub(super) fn shutdown_write(&self) -> io::Result<()> {
+        self.stream.shutdown(Shutdown::Write)
+    }
+}
+
+impl Write for DeadlineStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
     }
 }
 

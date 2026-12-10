@@ -1,12 +1,13 @@
 //! HTTP front end startup for a host.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, PoisonError};
 
 use super::api::{ApiParts, HostApi};
 use super::bridge::{ApiCall, Fanout};
+use super::build::resolve;
 use super::engine_loop::CvtSnapshot;
 use super::error::HostError;
 use super::ha_poll::PairSecret;
@@ -16,6 +17,7 @@ use super::options::HostOptions;
 use super::reload::ReloadService;
 use super::secrets;
 use super::user_book::UserBook;
+use super::web_tls::{self, ExpiryWatch};
 use crate::config::LoadedConfig;
 use crate::engine::EngineInput;
 use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer};
@@ -40,18 +42,47 @@ pub(super) struct ServeParts {
     pub(super) reload: Arc<ReloadService>,
 }
 
-/// Bind the HTTP server on `http.bind` or the override.
+/// Bind the HTTP server on `http.bind` or the override, over HTTPS when `http.tls` is set.
+///
+/// Returns the expiry watch of the HTTPS certificate, already checked once. Serving clear
+/// text on a non-loopback address logs a warning and sets `http.cleartext_remote`.
 ///
 /// # Errors
 ///
-/// [`HostError::Random`] without a random source, and [`HostError::Http`] when the address
-/// cannot be bound.
+/// [`HostError::Random`] without a random source, [`HostError::WebTls`] when the HTTPS
+/// certificate or key cannot be used, and [`HostError::Http`] when the address cannot be
+/// bound.
 pub(super) fn start_http(
     loaded: &LoadedConfig,
     options: &HostOptions,
     parts: ServeParts,
-) -> Result<HttpHandle, HostError> {
+) -> Result<(HttpHandle, Option<ExpiryWatch>), HostError> {
     let cfg = &loaded.config;
+    let base = options.base_dir.as_deref();
+    let tls = cfg
+        .http
+        .tls
+        .as_ref()
+        .map(|files| web_tls::load(&resolve(base, &files.cert), &resolve(base, &files.key)))
+        .transpose()?;
+    let bind = options.http_bind.as_deref().unwrap_or(&cfg.http.bind);
+    let warning = cfg.http.cleartext_warning(bind);
+    if let Some(warning) = &warning {
+        eprintln!("scadar: warning: {warning}");
+    }
+    let state = Arc::clone(&parts.probe.state);
+    {
+        let mut health = state.http.lock().unwrap_or_else(PoisonError::into_inner);
+        health.tls = tls.is_some();
+        health.tls_not_after_ms = tls.as_ref().map(|t| t.not_after_ms);
+        health.cleartext_remote = warning.is_some();
+    }
+    let mut watch = tls
+        .as_ref()
+        .map(|t| ExpiryWatch::new(t.not_after_ms, parts.auth.clone(), Arc::clone(&state)));
+    if let Some(watch) = &mut watch {
+        watch.poll(i64::try_from(options.clock.now_ms()).unwrap_or(i64::MAX));
+    }
     let tags = loaded
         .catalog
         .tags
@@ -81,6 +112,9 @@ pub(super) fn start_http(
         max_clients: usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),
         ..options.http_limits
     };
-    let bind = options.http_bind.as_deref().unwrap_or(&cfg.http.bind);
-    Ok(HttpServer::spawn(bind, limits, backend, parts.stop)?)
+    let handle = match tls {
+        Some(tls) => HttpServer::spawn_tls(bind, limits, backend, parts.stop, tls.config)?,
+        None => HttpServer::spawn(bind, limits, backend, parts.stop)?,
+    };
+    Ok((handle, watch))
 }

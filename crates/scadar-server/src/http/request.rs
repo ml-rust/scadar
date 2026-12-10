@@ -19,6 +19,8 @@ pub(super) struct Request {
     pub headers: Vec<(String, String)>,
     /// Body bytes.
     pub body: Vec<u8>,
+    /// True when the request arrived over TLS; set by the server after parsing.
+    pub secure: bool,
 }
 
 impl Request {
@@ -174,5 +176,6 @@ pub(super) fn read_request<R: BufRead>(
         query,
         headers,
         body,
+        secure: false,
     })
 }

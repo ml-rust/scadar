@@ -3,6 +3,7 @@ use scadar_store::StoreError;
 use thiserror::Error;
 
 use super::ha_tls::PairTlsError;
+use super::web_tls::WebTlsError;
 use crate::config::ServerError;
 use crate::engine::EngineError;
 use crate::http::ApiError;
@@ -90,6 +91,10 @@ pub enum HostError {
     /// The pair link certificates or keys could not be loaded or generated.
     #[error("ha.tls: {0}")]
     PairTls(#[from] PairTlsError),
+
+    /// The HTTPS certificate or key could not be loaded.
+    #[error("http.tls: {0}")]
+    WebTls(#[from] WebTlsError),
 
     /// The OPC UA server could not bind, build, or start.
     #[error("opcua server: {0}")]

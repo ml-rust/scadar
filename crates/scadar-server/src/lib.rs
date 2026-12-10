@@ -19,13 +19,13 @@ pub use config::{
     AlarmSpec, ApplyMode, AuditConfig, AuthSection, CertSpec, ChangeClass, ChangeGroup, ChangeKind,
     ConfigChange, ConfigDiff, ConfigIssue, ConfigSource, DEFAULT_HA_POLL_MS,
     DEFAULT_INCIDENT_DEADLINE_MS, DEFAULT_INCIDENT_MAX_RECORDS, DriverArea, DriverKind, DriverSpec,
-    EpochSource, HaMode, HaSection, HaTlsFiles, HaTransport, HttpConfig, IncidentConfig,
-    LoadedConfig, NodeConfig, OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec, OpcUaSecurityMode,
-    OpcUaSecurityPolicy, OpcUaServerConfig, OpcUaServerSecurity, OpcUaSpec, OpcUaUserAuth,
-    PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults, SecretError,
-    SecretSource, SecuritySection, ServerConfig, ServerError, ServerResult, SiemConfig, SiemSink,
-    SignerConfig, SpillSection, StorageConfig, SyncSpec, WordOrder, load, load_text, parse,
-    sha256_hex, validate,
+    EpochSource, HaMode, HaSection, HaTlsFiles, HaTransport, HttpConfig, HttpTlsFiles,
+    IncidentConfig, LoadedConfig, NodeConfig, OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec,
+    OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaServerConfig, OpcUaServerSecurity, OpcUaSpec,
+    OpcUaUserAuth, PointDataKind, PointSpec, RunMode, SERVER_SCHEMA_VERSION, SdtDefaults,
+    SecretError, SecretSource, SecuritySection, ServerConfig, ServerError, ServerResult,
+    SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig, SyncSpec, WordOrder, load,
+    load_text, parse, sha256_hex, validate,
 };
 pub use engine::{
     AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, Annunciation, AuditHead,
@@ -37,10 +37,10 @@ pub use engine::{
 };
 pub use host::{
     CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe,
-    HealthReport, Host, HostError, HostOptions, HostReport, LinkState, OpcUaServerHealth,
-    PairCertFiles, PairTlsError, PeerHealth, PeerOverride, PeerState, ReplicationHealth,
-    ShutdownHandle, StorageHealth, StorageSummary, add_user, export_incident_offline,
-    generate_pair_certs,
+    HealthReport, Host, HostError, HostOptions, HostReport, HttpHealth, LinkState,
+    OpcUaServerHealth, PairCertFiles, PairTlsError, PeerHealth, PeerOverride, PeerState,
+    ReplicationHealth, ShutdownHandle, StorageHealth, StorageSummary, WebTlsError, add_user,
+    export_incident_offline, generate_pair_certs,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,

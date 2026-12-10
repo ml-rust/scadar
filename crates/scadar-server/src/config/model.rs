@@ -46,6 +46,45 @@ pub struct HttpConfig {
     pub max_clients: u32,
     /// Delta fan-out tick in milliseconds, `250..=500`.
     pub tick_ms: u64,
+    /// HTTPS certificate and key; when set the port speaks TLS 1.3 only.
+    #[serde(default)]
+    pub tls: Option<HttpTlsFiles>,
+}
+
+/// Certificate files of the HTTPS web front end, both PEM.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpTlsFiles {
+    /// Server certificate chain, leaf first.
+    pub cert: PathBuf,
+    /// Private key of the leaf; mode 0600 or tighter on unix.
+    pub key: PathBuf,
+}
+
+impl HttpConfig {
+    /// Warning for a web API served in clear text beyond this host: `http.tls` is unset and
+    /// `bind` is not a loopback address. `bind` is the effective listen address, which may
+    /// override [`HttpConfig::bind`].
+    #[must_use]
+    pub fn cleartext_warning(&self, bind: &str) -> Option<String> {
+        if self.tls.is_some() || bind_is_loopback(bind) {
+            return None;
+        }
+        Some(format!(
+            "http.tls is not set and http.bind {bind} is not loopback: logins, session \
+             cookies, and API tokens cross the network in clear text; set http.tls"
+        ))
+    }
+}
+
+/// True for a loopback socket address or a `localhost:PORT` name.
+fn bind_is_loopback(bind: &str) -> bool {
+    match bind.parse::<std::net::SocketAddr>() {
+        Ok(addr) => addr.ip().is_loopback(),
+        Err(_) => bind
+            .rsplit_once(':')
+            .is_some_and(|(host, _)| host.eq_ignore_ascii_case("localhost")),
+    }
 }
 
 /// Alarm limits for one tag.

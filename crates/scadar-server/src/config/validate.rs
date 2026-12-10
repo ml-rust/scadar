@@ -81,6 +81,16 @@ fn validate_http(cfg: &ServerConfig, out: &mut Issues) {
     if !(250..=500).contains(&cfg.http.tick_ms) {
         out.add("http.tick_ms", "must be within 250..=500");
     }
+    if let Some(tls) = &cfg.http.tls {
+        out.blank_path("http.tls.cert", &tls.cert);
+        out.blank_path("http.tls.key", &tls.key);
+        if cfg.ha.mode == HaMode::Pair && cfg.ha.transport == HaTransport::Hmac {
+            out.add(
+                "http.tls",
+                "ha.transport hmac polls the peer's web API over plain HTTP; use ha.transport mtls",
+            );
+        }
+    }
 }
 
 fn validate_alarm(i: usize, a: &AlarmSpec, tags: &BTreeSet<&str>, out: &mut Issues) {

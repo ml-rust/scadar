@@ -92,6 +92,19 @@ pub struct OpcUaServerHealth {
     pub sessions: u64,
 }
 
+/// State of the web front end's transport security.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct HttpHealth {
+    /// True when the web API is served over HTTPS (`http.tls` set).
+    pub tls: bool,
+    /// End of validity of the HTTPS leaf certificate, Unix milliseconds.
+    pub tls_not_after_ms: Option<i64>,
+    /// True when the HTTPS leaf certificate expires within 30 days.
+    pub tls_expiring: bool,
+    /// True when the web API is served in clear text on a non-loopback address.
+    pub cleartext_remote: bool,
+}
+
 /// Point-in-time host health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HealthReport {
@@ -125,6 +138,8 @@ pub struct HealthReport {
     pub opcua_server: OpcUaServerHealth,
     /// Running configuration and reload history.
     pub config: ConfigHealth,
+    /// Web front end transport security.
+    pub http: HttpHealth,
 }
 
 #[derive(Debug, Default)]
@@ -185,6 +200,7 @@ pub(super) struct HealthState {
     pub(super) pair_rejected: AtomicU64,
     pub(super) replica: ReplicaHub,
     pub(super) config: Mutex<ConfigHealth>,
+    pub(super) http: Mutex<HttpHealth>,
 }
 
 pub(super) fn add(counter: &AtomicU64, n: u64) {
@@ -322,6 +338,11 @@ impl HealthProbe {
             },
             config: s
                 .config
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            http: s
+                .http
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),

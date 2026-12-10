@@ -13,6 +13,9 @@ pub(super) const PROMETHEUS: &str = "text/plain; version=0.0.4; charset=utf-8";
 /// JSON lines content type.
 pub(super) const NDJSON: &str = "application/x-ndjson";
 
+/// Sent on every response over TLS: browsers then refuse clear text for a year.
+pub(super) const HSTS: (&str, &str) = ("Strict-Transport-Security", "max-age=31536000");
+
 /// Headers sent on every response.
 const SECURITY_HEADERS: [(&str, &str); 3] = [
     ("Content-Security-Policy", "default-src 'self'"),

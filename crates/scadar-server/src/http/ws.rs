@@ -1,5 +1,4 @@
 use std::io::{BufReader, ErrorKind, Read, Write};
-use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -11,11 +10,11 @@ use thiserror::Error;
 
 use super::auth::{self, TokenSource};
 use super::base64;
-use super::deadline::DeadlineStream;
 use super::error::ApiError;
 use super::request::Request;
-use super::response::push_security_headers;
+use super::response::{HSTS, push_security_headers};
 use super::state::ApiBackend;
+use super::stream::HttpStream;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// Largest client frame payload accepted, in bytes.
@@ -135,12 +134,18 @@ pub(super) fn prepare(
     Ok((accept_key(key), feed))
 }
 
-/// `101 Switching Protocols` head.
-pub(super) fn upgrade_head(accept: &str) -> String {
+/// `101 Switching Protocols` head; `hsts` adds `Strict-Transport-Security` for TLS.
+pub(super) fn upgrade_head(accept: &str, hsts: bool) -> String {
     let mut head = format!(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n"
     );
     push_security_headers(&mut head);
+    if hsts {
+        head.push_str(HSTS.0);
+        head.push_str(": ");
+        head.push_str(HSTS.1);
+        head.push_str("\r\n");
+    }
     head.push_str("\r\n");
     head
 }
@@ -335,21 +340,22 @@ fn keepalive<W: Write>(
 ///
 /// Sends the current snapshot first, then one binary frame per feed batch, and a ping
 /// every `ping`; closes with 1001 when no client frame arrives within two intervals.
+///
+/// Frames go out through `reader.get_mut()`, so one stream serves both directions.
 pub(super) fn serve(
-    mut reader: BufReader<DeadlineStream>,
-    mut out: TcpStream,
+    reader: &mut BufReader<HttpStream>,
     backend: &dyn ApiBackend,
     feed: &Receiver<Vec<VtqSample>>,
     ping: Duration,
     stop: &AtomicBool,
 ) {
-    // Set on the read handle: a timeout set through `out` (a clone) does not reach it on
-    // Windows, so reads would block for the full I/O timeout and miss pings.
     if reader.get_ref().set_read_timeout(POLL).is_err() {
         return;
     }
     let snapshot = delta_payload(&backend.snapshot());
-    if !snapshot.is_empty() && send(&mut out, &encode_frame(OP_BINARY, &snapshot)) == Next::Done {
+    if !snapshot.is_empty()
+        && send(reader.get_mut(), &encode_frame(OP_BINARY, &snapshot)) == Next::Done
+    {
         return;
     }
     let mut buf = Vec::with_capacity(MAX_CLIENT_PAYLOAD.saturating_add(MAX_FRAME_HEAD));
@@ -358,11 +364,11 @@ pub(super) fn serve(
     let mut next_ping = last_rx.checked_add(ping).unwrap_or(last_rx);
     loop {
         if stop.load(Ordering::Relaxed) {
-            send(&mut out, &close_frame(CLOSE_GOING_AWAY));
+            send(reader.get_mut(), &close_frame(CLOSE_GOING_AWAY));
             return;
         }
-        if pump_feed(&mut out, feed) == Next::Done
-            || keepalive(&mut out, ping, last_rx, &mut next_ping) == Next::Done
+        if pump_feed(reader.get_mut(), feed) == Next::Done
+            || keepalive(reader.get_mut(), ping, last_rx, &mut next_ping) == Next::Done
         {
             return;
         }
@@ -370,7 +376,7 @@ pub(super) fn serve(
             Ok(0) => return,
             Ok(n) => {
                 buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
-                if handle_frames(&mut out, &mut buf, &mut last_rx) == Next::Done {
+                if handle_frames(reader.get_mut(), &mut buf, &mut last_rx) == Next::Done {
                     return;
                 }
             }

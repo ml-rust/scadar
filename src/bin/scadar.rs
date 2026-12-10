@@ -235,6 +235,9 @@ fn check_config(path: &str) -> Result<(), String> {
         cfg.alarms.len(),
         loaded.catalog.tags.len()
     );
+    if let Some(warning) = cfg.http.cleartext_warning(&cfg.http.bind) {
+        eprintln!("warning: {warning}");
+    }
     Ok(())
 }
 

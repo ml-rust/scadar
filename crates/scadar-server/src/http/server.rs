@@ -1,5 +1,5 @@
-use std::io::{BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::io::{BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use super::deadline::DeadlineStream;
 use super::error::ApiError;
 use super::request::read_request;
-use super::response::Response;
+use super::response::{HSTS, Response};
 use super::routes;
 use super::state::ApiBackend;
+use super::stream::HttpStream;
 use super::ws;
 
 const ACCEPT_IDLE: Duration = Duration::from_millis(20);
@@ -141,7 +142,7 @@ impl HttpHandle {
     }
 }
 
-/// HTTP/1.1 API and WebSocket delta server.
+/// HTTP/1.1 API and WebSocket delta server, in clear text or over TLS.
 #[derive(Debug, Clone, Copy)]
 pub struct HttpServer;
 
@@ -149,15 +150,42 @@ struct Shared {
     backend: Arc<dyn ApiBackend>,
     limits: HttpLimits,
     stop: Arc<AtomicBool>,
+    tls: Option<Arc<rustls::ServerConfig>>,
 }
 
 impl HttpServer {
-    /// Bind `bind` and serve on a thread per connection until `stop` is set.
+    /// Bind `bind` and serve clear-text HTTP on a thread per connection until `stop` is set.
     pub fn spawn<A: ToSocketAddrs>(
         bind: A,
         limits: HttpLimits,
         backend: Arc<dyn ApiBackend>,
         stop: Arc<AtomicBool>,
+    ) -> Result<HttpHandle, ApiError> {
+        Self::start(bind, limits, backend, stop, None)
+    }
+
+    /// Bind `bind` and serve HTTPS only with `tls` on a thread per connection until `stop`
+    /// is set.
+    ///
+    /// The handshake runs on the connection thread and counts against
+    /// [`HttpLimits::request_timeout_ms`]. Responses carry `Strict-Transport-Security` and
+    /// session cookies are marked `Secure`.
+    pub fn spawn_tls<A: ToSocketAddrs>(
+        bind: A,
+        limits: HttpLimits,
+        backend: Arc<dyn ApiBackend>,
+        stop: Arc<AtomicBool>,
+        tls: Arc<rustls::ServerConfig>,
+    ) -> Result<HttpHandle, ApiError> {
+        Self::start(bind, limits, backend, stop, Some(tls))
+    }
+
+    fn start<A: ToSocketAddrs>(
+        bind: A,
+        limits: HttpLimits,
+        backend: Arc<dyn ApiBackend>,
+        stop: Arc<AtomicBool>,
+        tls: Option<Arc<rustls::ServerConfig>>,
     ) -> Result<HttpHandle, ApiError> {
         limits.validate()?;
         let io = |e: std::io::Error| ApiError::Io(e.to_string());
@@ -168,6 +196,7 @@ impl HttpServer {
             backend,
             limits,
             stop,
+            tls,
         });
         let thread = thread::Builder::new()
             .name("scadar-http".into())
@@ -193,7 +222,10 @@ fn admit(stream: TcpStream, peer: SocketAddr, gate: &Arc<ClientGate>, shared: &A
         return;
     }
     let Some(permit) = gate.try_acquire() else {
-        reject(stream, shared.limits.io_timeout_ms);
+        // A TLS client cannot read a clear-text 503; it only sees the connection close.
+        if shared.tls.is_none() {
+            reject(stream, shared.limits.io_timeout_ms);
+        }
         return;
     };
     let shared = Arc::clone(shared);
@@ -218,27 +250,33 @@ fn serve_connection(stream: TcpStream, peer: SocketAddr, shared: &Shared) {
     let limits = &shared.limits;
     let io_timeout = Duration::from_millis(limits.io_timeout_ms);
     let _nodelay = stream.set_nodelay(true);
-    let Ok(mut out) = stream.try_clone() else {
-        return;
-    };
-    // Timeouts go on the handle that uses them: Windows keeps them per cloned handle.
-    if out.set_write_timeout(Some(io_timeout)).is_err() {
+    if stream.set_write_timeout(Some(io_timeout)).is_err() {
         return;
     }
     let total = Duration::from_millis(limits.request_timeout_ms);
-    let mut reader = BufReader::new(DeadlineStream::new(stream, io_timeout, total));
+    let sock = DeadlineStream::new(stream, io_timeout, total);
+    let stream = match &shared.tls {
+        None => HttpStream::Plain(sock),
+        // A failed or late handshake just closes: the client cannot read an HTTP reply.
+        Some(config) => match HttpStream::accept_tls(Arc::clone(config), sock) {
+            Ok(stream) => stream,
+            Err(_) => return,
+        },
+    };
+    let mut reader = BufReader::new(stream);
     let mut req = match read_request(&mut reader, limits) {
         Ok(req) => req,
         Err(ApiError::Io(_)) if reader.get_ref().expired() => {
-            reply_and_close(&mut out, &Response::error(&ApiError::RequestTimeout));
+            reply_and_close(reader.get_mut(), Response::error(&ApiError::RequestTimeout));
             return;
         }
         Err(ApiError::Io(_)) => return,
         Err(err) => {
-            reply_and_close(&mut out, &Response::error(&err));
+            reply_and_close(reader.get_mut(), Response::error(&err));
             return;
         }
     };
+    req.secure = reader.get_ref().is_tls();
     if reader.get_mut().clear_deadline().is_err() {
         return;
     }
@@ -246,22 +284,24 @@ fn serve_connection(stream: TcpStream, peer: SocketAddr, shared: &Shared) {
     if req.path == "/ws" {
         match ws::prepare(backend, &req) {
             Ok((accept, feed)) => {
-                let head = ws::upgrade_head(&accept);
+                let head = ws::upgrade_head(&accept, req.secure);
+                let out = reader.get_mut();
                 if out
                     .write_all(head.as_bytes())
                     .and_then(|()| out.flush())
                     .is_ok()
                 {
                     let ping = Duration::from_millis(limits.ws_ping_ms);
-                    ws::serve(reader, out, backend, &feed, ping, &shared.stop);
+                    ws::serve(&mut reader, backend, &feed, ping, &shared.stop);
+                    let _closed = reader.get_mut().close_write();
                 }
             }
-            Err(err) => reply_and_close(&mut out, &Response::error(&err)),
+            Err(err) => reply_and_close(reader.get_mut(), Response::error(&err)),
         }
         return;
     }
     let resp = routes::handle(backend, &mut req, &peer.ip().to_string());
-    reply_and_close(&mut out, &resp);
+    reply_and_close(reader.get_mut(), resp);
 }
 
 /// Longest time spent reading off a client's unsent bytes after the reply.
@@ -269,11 +309,18 @@ const LINGER: Duration = Duration::from_millis(250);
 /// Most bytes read off after the reply before the socket is dropped anyway.
 const LINGER_BYTES: usize = 64 * 1024;
 
-/// Send the reply, then close gracefully: half-close the write side and read
-/// off what the client is still sending, so unread input does not make the
-/// kernel reset the connection and discard the reply (seen on macOS).
-fn reply_and_close(out: &mut TcpStream, resp: &Response) {
-    if resp.write_to(out).is_err() || out.shutdown(Shutdown::Write).is_err() {
+/// Send the reply, then close gracefully: half-close the write side (after close_notify
+/// over TLS) and read off what the client is still sending, so unread input does not make
+/// the kernel reset the connection and discard the reply (seen on macOS).
+///
+/// Over TLS the reply carries `Strict-Transport-Security`.
+fn reply_and_close(out: &mut HttpStream, resp: Response) {
+    let resp = if out.is_tls() {
+        resp.with_header(HSTS.0, HSTS.1.to_owned())
+    } else {
+        resp
+    };
+    if resp.write_to(out).is_err() || out.close_write().is_err() || out.clear_deadline().is_err() {
         return;
     }
     let end = Instant::now() + LINGER;
@@ -281,10 +328,10 @@ fn reply_and_close(out: &mut TcpStream, resp: &Response) {
     let mut drained = 0_usize;
     while drained < LINGER_BYTES {
         let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() || out.set_read_timeout(Some(left)).is_err() {
+        if left.is_zero() || out.set_read_timeout(left).is_err() {
             return;
         }
-        match out.read(&mut buf) {
+        match out.read_raw(&mut buf) {
             Ok(0) | Err(_) => return,
             Ok(n) => drained = drained.saturating_add(n),
         }

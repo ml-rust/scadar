@@ -31,6 +31,7 @@ use super::siem::SiemWriter;
 use super::storage::StorageWorker;
 use super::user_book::UserBook;
 use super::users::{load_store, store_path};
+use super::web_tls::ExpiryWatch;
 use crate::config::{LoadedConfig, ServerError};
 use crate::engine::{AuditHead, AuditSetup, Engine};
 use crate::http::HttpHandle;
@@ -55,6 +56,7 @@ pub struct Host {
     pub(super) shutdown_timeout: Duration,
     pub(super) http: Option<HttpHandle>,
     pub(super) http_stop: Arc<AtomicBool>,
+    pub(super) http_cert: Option<ExpiryWatch>,
     pub(super) ha_poll: Option<JoinHandle<()>>,
     pub(super) ha_listen: Option<PairListener>,
     pub(super) ha_stop: Arc<AtomicBool>,
@@ -221,6 +223,7 @@ impl Host {
             shutdown_timeout,
             http: None,
             http_stop: Arc::new(AtomicBool::new(false)),
+            http_cert: None,
             ha_poll: None,
             ha_listen: None,
             ha_stop: Arc::new(AtomicBool::new(false)),
@@ -249,7 +252,7 @@ impl Host {
                 state: Arc::clone(&state),
                 wait: Duration::from_millis(tick_ms.saturating_mul(8)).max(Duration::from_secs(5)),
             }));
-            host.http = Some(start_http(
+            let (http, http_cert) = start_http(
                 loaded,
                 &options,
                 ServeParts {
@@ -266,7 +269,9 @@ impl Host {
                     users,
                     reload,
                 },
-            )?);
+            )?;
+            host.http = Some(http);
+            host.http_cert = http_cert;
             #[cfg(feature = "opcua")]
             if cfg.opcua_server.enabled {
                 let ua = &cfg.opcua_server;

@@ -2,6 +2,7 @@ mod api;
 mod audit_read;
 mod bridge;
 mod build;
+mod cert_validity;
 mod coerce;
 mod engine_loop;
 mod error;
@@ -40,8 +41,10 @@ mod siem;
 mod storage;
 #[cfg(test)]
 mod tests;
+mod tls_files;
 mod user_book;
 mod users;
+mod web_tls;
 
 pub use build::Host;
 pub use engine_loop::CvtSnapshot;
@@ -51,10 +54,13 @@ pub use ha_replica::ReplicationHealth;
 pub use ha_state::{HaHealth, LinkState, PeerHealth, PeerState};
 pub use ha_tls::PairTlsError;
 pub use health::{
-    CommState, ConfigHealth, DriverHealth, HealthProbe, HealthReport, OpcUaServerHealth,
-    StorageHealth,
+    CommState, ConfigHealth, DriverHealth, HealthProbe, HealthReport, HttpHealth,
+    OpcUaServerHealth, StorageHealth,
 };
 pub use incident_offline::export_incident_offline;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};
 pub use shutdown::ShutdownHandle;
 pub use users::add_user;
+pub use web_tls::WebTlsError;
+#[cfg(test)]
+pub(crate) use web_tls::server_config as web_tls_config;
