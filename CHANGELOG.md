@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
 ### Added
 
 - `operator screens`: operators can watch every tag's value, unit, quality, and last change time update live on a new Values tab, alarm changes reach the Alarms tab at once, and the header shows whether the live feed is connected. Open the Values tab after sign-in; see Operator Screens in the operations guide.
@@ -197,7 +199,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/ml-rust/scadar/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/ml-rust/scadar/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/ml-rust/scadar/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/ml-rust/scadar/compare/v0.14.0...v0.15.0
