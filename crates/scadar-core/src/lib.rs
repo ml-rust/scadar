@@ -35,11 +35,11 @@ pub use auth::{
     BreakGlassOutcome, BreakGlassRequest, BreakGlassToken, CredentialRecord, CredentialStore,
     DEFAULT_BREAK_GLASS_TTL_MS, DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_PBKDF2_ITERATIONS,
     DEFAULT_REMOTE_BASE_BACKOFF_MS, DEFAULT_REMOTE_GRACE_ATTEMPTS, DEFAULT_REMOTE_MAX_BACKOFF_MS,
-    KdfKind, LoginChannel, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST, MAX_ARGON2_T_COST,
-    MAX_PASSWORD_SALT_BYTES, MAX_PBKDF2_ITERATIONS, MIN_ARGON2_M_COST_KIB, MIN_ARGON2_P_COST,
-    MIN_ARGON2_T_COST, MIN_FIPS_PBKDF2_ITERATIONS, MIN_PASSWORD_SALT_BYTES, MIN_PBKDF2_ITERATIONS,
-    PasswordHasherPolicy, Permission, Role, SecondFactor, UserRecord, VerifyOutcome,
-    constant_time_eq, derive_pbkdf2_hmac_sha256, hmac_sha256,
+    DIRECTORY_USER_PREFIX, KdfKind, LoginChannel, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST,
+    MAX_ARGON2_T_COST, MAX_PASSWORD_SALT_BYTES, MAX_PBKDF2_ITERATIONS, MIN_ARGON2_M_COST_KIB,
+    MIN_ARGON2_P_COST, MIN_ARGON2_T_COST, MIN_FIPS_PBKDF2_ITERATIONS, MIN_PASSWORD_SALT_BYTES,
+    MIN_PBKDF2_ITERATIONS, PasswordHasherPolicy, Permission, Role, SecondFactor, UserRecord,
+    VerifyOutcome, constant_time_eq, derive_pbkdf2_hmac_sha256, hmac_sha256,
 };
 pub use config::{TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition};
 pub use error::{CoreError, CoreResult};

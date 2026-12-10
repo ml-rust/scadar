@@ -228,6 +228,13 @@ pub enum CoreError {
         field: &'static str,
     },
 
+    /// Local username uses the reserved directory sign-in prefix `oidc:`.
+    #[error("username '{username}' uses the reserved prefix 'oidc:' of directory sign-in")]
+    ReservedUsername {
+        /// Refused username.
+        username: String,
+    },
+
     /// Time range end precedes start.
     #[error("invalid time range: start {start_ms} ms exceeds end {end_ms} ms")]
     InvalidTimeRange {

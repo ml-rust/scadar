@@ -16,6 +16,10 @@ use crate::error::{CoreError, CoreResult, require_non_empty};
 
 const MAX_BACKOFF_SHIFT: u32 = 30;
 
+/// Prefix of directory sign-in actors (`oidc:<username>`); reserved, so no local account
+/// can be mistaken for a directory user in the audit trail.
+pub const DIRECTORY_USER_PREFIX: &str = "oidc:";
+
 /// Offline salted user credential and remote lockout record stored in [`CredentialStore`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UserRecord {
@@ -126,6 +130,12 @@ impl CredentialStore {
     }
 
     /// Insert or replace a user account hashed with the configured [`PasswordHasherPolicy`].
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::EmptyField`] for a blank username or empty password,
+    /// [`CoreError::ReservedUsername`] for a username starting with
+    /// [`DIRECTORY_USER_PREFIX`], or a salt or hashing error.
     pub fn upsert_user(
         &mut self,
         username: impl Into<String>,
@@ -135,6 +145,9 @@ impl CredentialStore {
     ) -> CoreResult<()> {
         let username = username.into();
         require_non_empty(&username, "username")?;
+        if username.starts_with(DIRECTORY_USER_PREFIX) {
+            return Err(CoreError::ReservedUsername { username });
+        }
         if password.is_empty() {
             return Err(CoreError::EmptyField { field: "password" });
         }

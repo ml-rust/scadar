@@ -26,4 +26,4 @@ pub use credential::{
 pub use factor::SecondFactor;
 pub use rbac::{LoginChannel, Permission, Role};
 pub use session::AuthSession;
-pub use store::{AuthOutcome, CredentialStore, UserRecord};
+pub use store::{AuthOutcome, CredentialStore, DIRECTORY_USER_PREFIX, UserRecord};

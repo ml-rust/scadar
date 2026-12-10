@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::rbac::{LoginChannel, Permission, Role};
 use super::store::CredentialStore;
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, require_non_empty};
 
 /// Authenticated operator or emergency break-glass session with monotonic idle downgrade.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +21,34 @@ pub struct AuthSession {
 }
 
 impl AuthSession {
+    /// Open a remote session for a user an external identity provider authenticated,
+    /// with `role` mapped from the provider's claims and the store's idle timeout.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::EmptyField`] for a blank `username`.
+    pub fn external(
+        username: &str,
+        role: Role,
+        now_ms: i64,
+        idle_timeout_ms: i64,
+    ) -> CoreResult<Self> {
+        require_non_empty(username, "username")?;
+        Ok(Self {
+            username: username.to_owned(),
+            channel: LoginChannel::Remote,
+            base_role: role,
+            effective_role: role,
+            is_break_glass: false,
+            break_glass_expires_at_ms: None,
+            idle_downgraded: false,
+            created_at_ms: now_ms,
+            last_activity_ms: now_ms,
+            last_tick_ms: now_ms,
+            idle_timeout_ms,
+        })
+    }
+
     /// Return the authenticated username or emergency responder identifier.
     #[must_use]
     pub fn username(&self) -> &str {

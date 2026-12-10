@@ -47,6 +47,15 @@ fn config_and_store_validation_reject_weak_or_empty_inputs() -> CoreResult<()> {
         Err(CoreError::EmptyField { field: "username" })
     ));
     assert!(matches!(
+        store.upsert_user(
+            "oidc:alice",
+            Role::Operator,
+            "strong-pass",
+            b"0123456789abcdef"
+        ),
+        Err(CoreError::ReservedUsername { .. })
+    ));
+    assert!(matches!(
         store.upsert_user("op.amina", Role::Operator, "", b"0123456789abcdef"),
         Err(CoreError::EmptyField { field: "password" })
     ));
