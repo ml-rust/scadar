@@ -123,6 +123,26 @@ auth:
   #   # Lets roles in security.mfa_required_roles sign in when the provider proves a
   #   # second factor; without it those roles are refused directory sign-in.
   #   # require_mfa_claim: { claim: amr, values: [mfa, otp] }
+  # Password sign-in against Active Directory or LDAP through the normal sign-in form.
+  # Needs http.tls: the sign-in request carries the directory password. Local accounts
+  # are always tried first; while the directory is unreachable each local sign-in raises
+  # a security event. Plain unencrypted ldap:// is refused.
+  # ldap:
+  #   url: ldaps://dc1.corp.example.com # or ldap://host with starttls: true
+  #   # ca: pki/corp-ca.pem # trust this CA instead of the OS store
+  #   bind_dn: CN=svc-scadar,OU=Service Accounts,DC=corp,DC=example,DC=com
+  #   bind_password: file:/etc/scadar/ldap.secret # or env:VAR
+  #   user_base: OU=Staff,DC=corp,DC=example,DC=com
+  #   # user_filter: (&(objectClass=user)(sAMAccountName={username})) # OpenLDAP: (uid={username})
+  #   # username_attribute: sAMAccountName # canonical name of the actor; OpenLDAP: uid
+  #   # group_attribute: memberOf
+  #   # group_match: dn # or cn to map group names; unsafe if group creation is delegated
+  #   # timeout_ms: 5000
+  #   role_map: # full group DN; the most privileged mapped role wins
+  #     CN=Plant-Operators,OU=Groups,DC=corp,DC=example,DC=com: operator
+  #     CN=Plant-Engineers,OU=Groups,DC=corp,DC=example,DC=com: engineer
+  #   # Directory users of a role in security.mfa_required_roles need a TOTP secret under
+  #   # auth.users."ldap:<canonical name>" (ASCII lowercase); without one they are refused.
 
 sbo:
   ttl_ms: 5000

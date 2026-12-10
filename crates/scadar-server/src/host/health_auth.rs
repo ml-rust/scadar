@@ -2,7 +2,8 @@
 
 use serde::Serialize;
 
-/// Reachability of the directory sign-in provider (`auth.oidc`).
+/// Reachability of a directory sign-in back end: the OpenID Connect provider
+/// (`auth.oidc`) or the LDAP directory (`auth.ldap`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OidcHealth {
@@ -34,9 +35,14 @@ impl OidcHealth {
     }
 }
 
+/// Reachability of the LDAP directory (`auth.ldap`); the same states as [`OidcHealth`].
+pub type LdapHealth = OidcHealth;
+
 /// Sign-in front ends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AuthHealth {
     /// Directory sign-in provider; `None` when `auth.oidc` is not set.
     pub oidc: Option<OidcHealth>,
+    /// LDAP directory; `None` when `auth.ldap` is not set.
+    pub ldap: Option<LdapHealth>,
 }

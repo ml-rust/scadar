@@ -17,6 +17,7 @@ use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
 use super::incident::IncidentParts;
+use super::ldap::LdapService;
 use super::oidc::OidcService;
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
@@ -50,6 +51,8 @@ pub(super) struct ApiParts {
     pub(super) reload: Arc<ReloadService>,
     /// Directory sign-in; `None` without `auth.oidc`.
     pub(super) oidc: Option<Arc<OidcService>>,
+    /// LDAP password sign-in; `None` without `auth.ldap`.
+    pub(super) ldap: Option<Arc<LdapService>>,
 }
 
 impl HostApi {
@@ -75,6 +78,7 @@ impl HostApi {
             incident: parts.incident,
             reload: parts.reload,
             oidc: parts.oidc,
+            ldap: parts.ldap,
         })
     }
 }

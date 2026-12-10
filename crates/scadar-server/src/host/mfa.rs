@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use scadar_core::{CredentialStore, Role, SecondFactor, UserRecord};
+use scadar_core::{CredentialStore, LDAP_USER_PREFIX, Role, SecondFactor, UserRecord};
 use zeroize::Zeroizing;
 
 use super::error::HostError;
@@ -30,11 +30,13 @@ pub(super) fn unenrolled(cfg: &ServerConfig, store: &CredentialStore) -> Vec<Str
         .collect()
 }
 
-/// `auth.users` names that are absent from `store` or disabled, in name order.
+/// `auth.users` names that are absent from `store` or disabled, in name order. Directory
+/// users (`ldap:<name>`) live in the directory, not the store, and are skipped.
 fn unknown_accounts(cfg: &ServerConfig, store: &CredentialStore) -> Vec<String> {
     cfg.auth
         .users
         .keys()
+        .filter(|name| !name.starts_with(LDAP_USER_PREFIX))
         .filter(|name| store.users().get(*name).is_none_or(|u| !u.enabled))
         .cloned()
         .collect()
@@ -154,8 +156,30 @@ impl MfaGate {
     /// accepted for the current step or one step either side, and only for a step later
     /// than the last one accepted for that account, so a code cannot be replayed.
     pub(super) fn check(&self, user: &UserRecord, code: Option<&str>, now_ms: i64) -> SecondFactor {
-        let secret = self.secrets.get(&user.username);
-        if secret.is_none() && !self.required.contains(&user.role) {
+        self.check_named(&user.username, user.role, code, now_ms)
+    }
+
+    /// True when `role` needs a second factor.
+    pub(super) fn requires(&self, role: Role) -> bool {
+        self.required.contains(&role)
+    }
+
+    /// True when `username` has a TOTP secret configured.
+    pub(super) fn has_secret(&self, username: &str) -> bool {
+        self.secrets.contains_key(username)
+    }
+
+    /// [`Self::check`] for the account `username` holding `role`, which may be a directory
+    /// user (`ldap:<name>`) with no store record.
+    pub(super) fn check_named(
+        &self,
+        username: &str,
+        role: Role,
+        code: Option<&str>,
+        now_ms: i64,
+    ) -> SecondFactor {
+        let secret = self.secrets.get(username);
+        if secret.is_none() && !self.required.contains(&role) {
             return SecondFactor::NotRequired;
         }
         let Some(code) = code else {
@@ -166,10 +190,10 @@ impl MfaGate {
             return SecondFactor::Rejected;
         };
         let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
-        if used.get(&user.username).is_some_and(|last| *last >= step) {
+        if used.get(username).is_some_and(|last| *last >= step) {
             return SecondFactor::Rejected;
         }
-        used.insert(user.username.clone(), step);
+        used.insert(username.to_owned(), step);
         SecondFactor::Passed
     }
 }

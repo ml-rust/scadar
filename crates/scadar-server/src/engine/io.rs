@@ -208,12 +208,13 @@ pub enum EngineInput {
         /// Remote peer address, if known.
         peer: Option<String>,
     },
-    /// Successful directory sign-in through an OpenID Connect provider: seals the usual
-    /// login record with the provider's issuer.
+    /// Successful directory sign-in through an OpenID Connect provider or an LDAP
+    /// directory: seals the usual login record with the provider's issuer or the
+    /// directory's URL.
     DirectoryLogin {
-        /// `oidc:<username>`.
+        /// `oidc:<username>` or `ldap:<username>`.
         actor: String,
-        /// Issuer that vouched for the user.
+        /// Issuer or directory URL that vouched for the user.
         issuer: String,
     },
     /// A local password login succeeded while the configured directory was unreachable.
@@ -223,7 +224,7 @@ pub enum EngineInput {
         actor: String,
         /// Remote peer address, if any.
         peer: Option<String>,
-        /// Issuer that could not be reached.
+        /// Issuer or directory URL that could not be reached.
         issuer: String,
     },
     /// Sealed audit records were exported: seals one `audit.export` record.

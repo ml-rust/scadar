@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `sign-in`: operators can sign in with their Active Directory or LDAP password in the normal sign-in form, their directory groups decide their role, password guessing is locked out on the node, and local accounts keep working when the directory is down, with a security event for each such sign-in. Set `auth.ldap` as shown in the operations guide.
+
 ## [0.18.0] - 2026-12-10
 
 ### Added

@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use scadar_core::{AuthOutcome, CoreResult, CredentialStore, LoginChannel};
+use scadar_core::{
+    AuthOutcome, CoreResult, CredentialStore, DirectoryThrottle, LoginChannel, Role, SecondFactor,
+};
 
 use super::mfa::MfaGate;
 use super::users::{encode_store, write_store};
@@ -17,6 +19,17 @@ pub(super) struct UserBook {
     persist: Mutex<()>,
     /// Second-factor policy.
     mfa: MfaGate,
+    /// Remote backoff of directory users, who have no store record.
+    directory: Mutex<DirectoryThrottle>,
+}
+
+/// Second-factor verdict for a directory user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DirectoryFactor {
+    /// As for a local account.
+    Checked(SecondFactor),
+    /// The role needs a second factor and the user has no TOTP secret: refused.
+    NotEnrolled,
 }
 
 impl UserBook {
@@ -27,6 +40,7 @@ impl UserBook {
             path,
             persist: Mutex::new(()),
             mfa,
+            directory: Mutex::new(DirectoryThrottle::default()),
         }
     }
 
@@ -56,6 +70,68 @@ impl UserBook {
             self.persist();
         }
         Ok(outcome)
+    }
+
+    /// True when `user` is an account of the store, enabled or not: it always signs in
+    /// locally, never through a directory.
+    pub(super) fn is_local(&self, user: &str) -> bool {
+        self.store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .user(user)
+            .is_some()
+    }
+
+    /// Check that the directory key `actor` is not locked out at `now_ms` and charge one
+    /// attempt in flight at once, so parallel attempts cannot overrun the grace attempts.
+    pub(super) fn directory_reserve(&self, actor: &str, now_ms: i64) -> CoreResult<()> {
+        let config = *self
+            .store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .config();
+        self.directory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .reserve(actor, &config, now_ms)
+    }
+
+    /// Undo one [`directory_reserve`](Self::directory_reserve) of `actor` whose attempt was
+    /// not a guess at the credentials.
+    pub(super) fn directory_release(&self, actor: &str) {
+        let config = *self
+            .store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .config();
+        self.directory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .release(actor, &config);
+    }
+
+    /// Forget the failures of the directory user `actor`.
+    pub(super) fn directory_passed(&self, actor: &str) {
+        self.directory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .note_success(actor);
+    }
+
+    /// Second factor of the directory user `actor` holding `role`: a role that needs one
+    /// is refused unless `auth.users."<actor>".totp` is set; a user with a secret always
+    /// needs the code.
+    pub(super) fn directory_factor(
+        &self,
+        actor: &str,
+        role: Role,
+        code: Option<&str>,
+        now_ms: i64,
+    ) -> DirectoryFactor {
+        if self.mfa.requires(role) && !self.mfa.has_secret(actor) {
+            return DirectoryFactor::NotEnrolled;
+        }
+        DirectoryFactor::Checked(self.mfa.check_named(actor, role, code, now_ms))
     }
 
     /// Inactivity window of sessions, from `auth.config.idle_timeout_ms`.

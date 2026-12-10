@@ -249,7 +249,7 @@ Each node checks codes against its own clock, so keep time sync healthy. A resta
 
 ## Directory Sign-In
 
-Operators can sign in with their directory account through an OpenID Connect provider: Keycloak, Microsoft Entra ID, Okta, Authentik, or any provider with discovery. Their groups decide their role. Local accounts keep working beside it.
+Operators can sign in with their directory account through an OpenID Connect provider: Keycloak, Microsoft Entra ID, Okta, Authentik, or any provider with discovery. Their groups decide their role. Local accounts keep working beside it. It needs [HTTPS](#https) (`http.tls`): the sign-in request carries the directory password, so `check-config` and start refuse `auth.ldap` without `http.tls`.
 
 ```yaml
 http:
@@ -315,6 +315,89 @@ Keycloak example client:
 
 Entra ID uses `https://login.microsoftonline.com/<tenant>/v2.0` as issuer and sends group object ids in `groups` unless the app is set to emit names. Map those ids in `role_map`.
 
+## LDAP and Active Directory Sign-In
+
+Operators can sign in with their directory password through the normal sign-in form and `POST /api/login`. The node checks the password against an LDAP directory, such as Active Directory or OpenLDAP. Their groups decide their role. Local accounts keep working beside it. It needs [HTTPS](#https) (`http.tls`): the sign-in request carries the directory password, so `check-config` and start refuse `auth.ldap` without `http.tls`.
+
+Active Directory:
+
+```yaml
+auth:
+  store_path: /var/lib/scadar/users.json
+  ldap:
+    url: ldaps://dc1.corp.example.com # port 636 by default
+    ca: /etc/scadar/corp-ca.pem
+    bind_dn: CN=svc-scadar,OU=Service Accounts,DC=corp,DC=example,DC=com
+    bind_password: file:/etc/scadar/ldap.secret
+    user_base: OU=Staff,DC=corp,DC=example,DC=com
+    # user_filter: (&(objectClass=user)(sAMAccountName={username})) # the default
+    # username_attribute: sAMAccountName # the default
+    role_map:
+      CN=Plant-Operators,OU=Groups,DC=corp,DC=example,DC=com: operator
+      CN=Plant-Engineers,OU=Groups,DC=corp,DC=example,DC=com: engineer
+```
+
+OpenLDAP with StartTLS:
+
+```yaml
+auth:
+  ldap:
+    url: ldap://ldap.example.com # port 389 by default
+    starttls: true
+    bind_dn: cn=scadar,ou=services,dc=example,dc=com
+    bind_password: env:SCADAR_LDAP_PASSWORD
+    user_base: ou=people,dc=example,dc=com
+    user_filter: (uid={username})
+    username_attribute: uid
+    role_map:
+      cn=plant-operators,ou=groups,dc=example,dc=com: operator
+```
+
+OpenLDAP needs the `memberOf` overlay, or set `group_attribute` to an attribute of the user entry that lists the user's group DNs.
+
+| Key | Notes |
+| --- | --- |
+| `url` | `ldaps://host[:port]`, or `ldap://host[:port]` with `starttls: true`. Plain unencrypted LDAP is refused. |
+| `starttls` | Upgrade an `ldap://` connection with StartTLS before any bind. Default `false`. Not allowed with `ldaps://`. |
+| `ca` | Optional PEM file of CA certificates to trust for the directory. When unset, the operating system's certificate store is used; if it holds no usable certificate the node refuses to start. |
+| `bind_dn`, `bind_password` | Service account that searches for users. The password is a source: `env:VAR` or `file:PATH` (mode `0600`). Give it read access to the user base only. |
+| `user_base` | Search base of users. The search covers the whole subtree below it. |
+| `user_filter` | Filter finding one user. `{username}` is replaced by the login name, escaped as RFC 4515 requires, so a name such as `*)(uid=*` matches only itself. Default `(&(objectClass=user)(sAMAccountName={username}))`. Supported: `&`, `|`, `!`, `=`, `=*`, `>=`, `<=`, `~=`. Substring and extensible matches are refused. |
+| `username_attribute` | Attribute of the matched entry holding the user's canonical name, which names the actor whatever was typed, such as a `mail` alias. Default `sAMAccountName`; OpenLDAP usually needs `uid`. The entry must hold exactly one value of printable ASCII without spaces, else the sign-in is refused: a directory with non-ASCII account names needs an ASCII attribute here. |
+| `group_attribute` | User attribute listing group DNs. Default `memberOf`. |
+| `group_match` | How `role_map` keys name groups. `dn` (default): a key is the group's full DN, compared ignoring ASCII case and spaces around commas; `check-config` refuses a key without `=`. `cn`: a key may also be the value of the group's leading `CN`, ignoring case. With `cn`, anyone allowed to create a group anywhere in the directory can claim a mapped role by naming a group after it: use it only when group creation is not delegated. |
+| `role_map` | Group to role, as set by `group_match`. A user in several mapped groups gets the most privileged role. A user in no mapped group cannot sign in. |
+| `timeout_ms` | Limit of one exchange with the directory, connect included. Default `5000`, range `100..=60000`. |
+
+Sign-in:
+
+1. A login name that is a local account, enabled or not, always signs in locally. Any other name goes to the directory.
+2. The node binds as the service account, searches `user_base` with `user_filter` and a size limit of 2, and needs exactly one entry. No entry, or more than one, refuses the sign-in. The entry's `username_attribute` gives the canonical name.
+3. The node binds as that entry's DN with the given password. An empty password is refused before the directory is contacted, because LDAP treats it as an anonymous bind that succeeds.
+4. The node opens a normal session with the mapped role and seals a login audit record for actor `ldap:<canonical name>`, ASCII lowercase, with the directory URL. A user signing in as `Alice@corp.example` through a `mail` alias is `ldap:alice`.
+
+Messages are capped at 1 MiB, response message ids are checked, and referrals are never followed. TLS 1.2 and 1.3 are accepted and the certificate must name the host in `url`.
+
+A refused sign-in answers 401 like a wrong local password. The reason goes only to the audit chain and the SIEM sink as an `AUTH` failure event, such as `no directory entry matched`, `directory refused the password`, or `no mapped group`. Passwords are never logged. A wrong password, an unknown name, or an ambiguous match counts toward the same lockout and backoff as local accounts (`auth.config.remote_*`). It is kept per typed name and per canonical actor: an attempt is charged to the typed name before the directory is contacted and to the canonical actor before the user's bind, so guesses through any alias lock the one account, and parallel attempts cannot run past the grace attempts. A locked-out name or account is refused before the password is sent to the directory, so password guessing is throttled on the node as well as by the directory. Charges of attempts that turn out not to be guesses, such as an unreachable directory, are released. The lockout is kept in memory and a restart clears it.
+
+Local usernames may not start with `ldap:` or `oidc:`; `check-config` and `add-user` refuse them.
+
+Second factor: LDAP has no way to prove a second factor, so the node uses its own TOTP codes. A directory user can be enrolled under `auth.users."ldap:<canonical name>"`, in ASCII lowercase:
+
+```yaml
+auth:
+  users:
+    "ldap:alice": { totp: file:/etc/scadar/ldap-alice.totp }
+```
+
+A directory user whose mapped role is in `security.mfa_required_roles` signs in only with such a secret and a valid code; without a secret the sign-in is refused with a security event. A directory user with a secret always needs the code, whatever the role. Codes work as in [Two-Step Sign-In](#two-step-sign-in). Enrol with `scadar totp-new --user ldap:alice ...`.
+
+Directory outages:
+
+- Start does not contact the directory. A background probe binds as the service account right after start and then once a minute. Health shows `auth.ldap`: `unknown` before the first probe completes, then `ok` or `unreachable`. Without `auth.ldap` the field is `null`.
+- `unreachable` covers a failed connect, TLS handshake, StartTLS, or service bind, a malformed reply, and a failed search.
+- While the directory is `unreachable`, a directory sign-in answers 503. Local accounts still sign in. Every local sign-in while the directory is `unreachable` or still `unknown` seals and sends one `AUTH` warning, `local sign-in fallback used by <user>`, naming the directory URL, which is never rate-limited. Keep at least one local admin account for that case.
+
 ## Run and Stop
 
 ```sh
@@ -355,7 +438,7 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `GET /healthz` | The engine thread is alive. | It is not. |
 | `GET /readyz` | The engine and storage threads are alive, at least one engine step has run, and the last store delivery succeeded. | Any of those is false. |
 
-`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, active system conditions, an `http` object: `tls`, `tls_not_after_ms`, `tls_expiring`, and `cleartext_remote` (see [HTTPS](#https)), and an `auth` object whose `oidc` is `null`, `unknown`, `ok`, or `unreachable` (see [Directory Sign-In](#directory-sign-in)).
+`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, active system conditions, an `http` object: `tls`, `tls_not_after_ms`, `tls_expiring`, and `cleartext_remote` (see [HTTPS](#https)), and an `auth` object whose `oidc` and `ldap` are each `null`, `unknown`, `ok`, or `unreachable` (see [Directory Sign-In](#directory-sign-in) and [LDAP and Active Directory Sign-In](#ldap-and-active-directory-sign-in)).
 
 ## Metrics
 

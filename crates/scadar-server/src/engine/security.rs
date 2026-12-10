@@ -1,6 +1,6 @@
 use scadar_core::{
-    AggregateOutcome, CertEntry, SecurityEvent, SecurityEventKind, SecuritySeverity,
-    SystemCondition, TimeSample, TimeSyncUpdate,
+    AggregateOutcome, CertEntry, LDAP_USER_PREFIX, SecurityEvent, SecurityEventKind,
+    SecuritySeverity, SystemCondition, TimeSample, TimeSyncUpdate,
 };
 use serde::Serialize;
 
@@ -168,7 +168,7 @@ impl Engine {
                 format!("authentication succeeded for {actor}"),
             )
             .with_detail("outcome", "success")
-            .with_detail("method", "oidc")
+            .with_detail("method", directory_method(actor))
             .with_detail("issuer", issuer);
         self.emit_security(now, event, out)
     }
@@ -280,5 +280,14 @@ impl Engine {
             }
         }
         Ok(())
+    }
+}
+
+/// Sign-in method of a directory actor, from its reserved prefix.
+fn directory_method(actor: &str) -> &'static str {
+    if actor.starts_with(LDAP_USER_PREFIX) {
+        "ldap"
+    } else {
+        "oidc"
     }
 }

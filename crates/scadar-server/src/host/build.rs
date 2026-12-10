@@ -59,6 +59,7 @@ pub struct Host {
     pub(super) http_stop: Arc<AtomicBool>,
     pub(super) http_cert: Option<ExpiryWatch>,
     pub(super) oidc_probe: Option<JoinHandle<()>>,
+    pub(super) ldap_probe: Option<JoinHandle<()>>,
     pub(super) ha_poll: Option<JoinHandle<()>>,
     pub(super) ha_listen: Option<PairListener>,
     pub(super) ha_stop: Arc<AtomicBool>,
@@ -227,6 +228,7 @@ impl Host {
             http_stop: Arc::new(AtomicBool::new(false)),
             http_cert: None,
             oidc_probe: None,
+            ldap_probe: None,
             ha_poll: None,
             ha_listen: None,
             ha_stop: Arc::new(AtomicBool::new(false)),
@@ -277,6 +279,7 @@ impl Host {
             host.http = Some(served.http);
             host.http_cert = served.cert;
             host.oidc_probe = served.oidc_probe;
+            host.ldap_probe = served.ldap_probe;
             #[cfg(feature = "opcua")]
             if cfg.opcua_server.enabled {
                 let ua = &cfg.opcua_server;

@@ -2,6 +2,8 @@ mod diff;
 mod diff_sections;
 mod error;
 mod ha;
+mod ldap;
+mod ldap_filter;
 mod load;
 mod model;
 mod oidc;
@@ -16,6 +18,8 @@ mod tests_diff;
 #[cfg(test)]
 mod tests_ha;
 #[cfg(test)]
+mod tests_ldap;
+#[cfg(test)]
 mod tests_opcua;
 mod validate;
 mod validate_driver;
@@ -24,6 +28,11 @@ mod validate_opcua;
 pub use diff::{ApplyMode, ChangeClass, ChangeGroup, ChangeKind, ConfigChange, ConfigDiff};
 pub use error::{ConfigIssue, ServerError, ServerResult};
 pub use ha::{DEFAULT_HA_POLL_MS, HaMode, HaSection, HaTlsFiles, HaTransport};
+pub use ldap::{GroupMatch, LDAP_USERNAME_PLACEHOLDER, LdapConfig};
+pub(crate) use ldap::{LDAP_NEEDS_TLS, LdapUrl};
+pub(crate) use ldap_filter::{Filter, user_filter};
+#[cfg(test)]
+pub(crate) use ldap_filter::{escape_value, parse_filter};
 pub use load::{ConfigSource, LoadedConfig, load, load_text, load_text_scoped, parse, sha256_hex};
 pub use model::{
     AlarmSpec, AuditConfig, AuthSection, CertSpec, DEFAULT_INCIDENT_DEADLINE_MS,

@@ -105,8 +105,11 @@ impl Host {
             // The accept loop checks the flag every few milliseconds.
             let _ = http.join();
         }
-        if let Some(probe) = self.oidc_probe.take() {
-            // The probe checks the flag every 100 ms; one probe is bounded by its timeout.
+        for probe in [self.oidc_probe.take(), self.ldap_probe.take()]
+            .into_iter()
+            .flatten()
+        {
+            // A probe checks the flag every 100 ms; one probe is bounded by its timeout.
             let _ = join_bounded(probe, timeout);
         }
         if let Some(poller) = self.ha_poll.take() {

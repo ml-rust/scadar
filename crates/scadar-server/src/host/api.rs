@@ -20,6 +20,7 @@ use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, sign};
 use super::health::HealthProbe;
 use super::history::HistoryReader;
 use super::incident::{IncidentParts, export_live};
+use super::ldap::LdapService;
 use super::metrics::{ApiCounts, render};
 use super::oidc::OidcService;
 use super::reload::ReloadService;
@@ -63,6 +64,8 @@ pub(super) struct HostApi {
     pub(super) reload: Arc<ReloadService>,
     /// Directory sign-in; `None` without `auth.oidc`.
     pub(super) oidc: Option<Arc<OidcService>>,
+    /// LDAP password sign-in; `None` without `auth.ldap`.
+    pub(super) ldap: Option<Arc<LdapService>>,
 }
 
 impl HostApi {
@@ -182,7 +185,8 @@ impl ApiBackend for HostApi {
     /// so the response never confirms that an account exists; the lockout still reaches
     /// the audit chain. A missing code after a matching password is a prompt, not a
     /// failure, so it is answered [`ApiError::MfaRequired`] and does not count toward lockout;
-    /// it still raises a rate-limited security event.
+    /// it still raises a rate-limited security event. With `auth.ldap`, a name that is not
+    /// a local account signs in through the directory instead.
     fn login(
         &self,
         user: &str,
@@ -190,6 +194,9 @@ impl ApiBackend for HostApi {
         code: Option<&str>,
         peer: &str,
     ) -> Result<SessionToken, ApiError> {
+        if let Some(ldap) = self.directory_for(user) {
+            return self.login_directory(&ldap, user, password, code, peer);
+        }
         let now = self.now();
         let outcome = match self.users.authenticate(user, password, code, now) {
             Ok(outcome) => outcome,
@@ -219,6 +226,7 @@ impl ApiBackend for HostApi {
             self.reply_wait,
         )?;
         self.note_fallback(user, peer)?;
+        self.note_ldap_fallback(user, peer)?;
         self.sessions.open(outcome.session, now)
     }
 

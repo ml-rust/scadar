@@ -27,7 +27,9 @@ pub use config::{
     ServerResult, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig, SyncSpec,
     UserAuthSpec, WordOrder, load, load_text, parse, sha256_hex, validate,
 };
-pub use config::{MfaClaim, OIDC_CALLBACK_PATH, OidcConfig};
+pub use config::{
+    GroupMatch, LDAP_USERNAME_PLACEHOLDER, LdapConfig, MfaClaim, OIDC_CALLBACK_PATH, OidcConfig,
+};
 pub use engine::{
     AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, AlarmView, Annunciation,
     AuditHead, AuditSetup, ConditionChange, ConfigAction, ConfigEvent, ConfigSwap, DriverWrite,
@@ -38,10 +40,10 @@ pub use engine::{
 };
 pub use host::{
     AuthHealth, CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth,
-    HealthProbe, HealthReport, Host, HostError, HostOptions, HostReport, HttpHealth, LinkState,
-    OidcHealth, OpcUaServerHealth, PairCertFiles, PairTlsError, PeerHealth, PeerOverride,
-    PeerState, ReplicationHealth, ShutdownHandle, StorageHealth, StorageSummary, TOTP_ISSUER,
-    TotpEnrolment, TotpSecretError, WebTlsError, add_user, check_mfa_enrolment,
+    HealthProbe, HealthReport, Host, HostError, HostOptions, HostReport, HttpHealth, LdapHealth,
+    LinkState, OidcHealth, OpcUaServerHealth, PairCertFiles, PairTlsError, PeerHealth,
+    PeerOverride, PeerState, ReplicationHealth, ShutdownHandle, StorageHealth, StorageSummary,
+    TOTP_ISSUER, TotpEnrolment, TotpSecretError, WebTlsError, add_user, check_mfa_enrolment,
     export_incident_offline, generate_pair_certs, totp_enrolment, write_totp_secret,
 };
 pub use http::{

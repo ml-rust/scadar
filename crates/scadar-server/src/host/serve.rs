@@ -15,13 +15,14 @@ use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
 use super::incident::IncidentParts;
+use super::ldap::{LdapService, spawn_probe as spawn_ldap_probe};
 use super::oidc::{OidcService, spawn_probe};
 use super::options::HostOptions;
 use super::reload::ReloadService;
 use super::secrets;
 use super::user_book::UserBook;
 use super::web_tls::{self, ExpiryWatch};
-use crate::config::LoadedConfig;
+use crate::config::{LDAP_NEEDS_TLS, LoadedConfig};
 use crate::engine::EngineInput;
 use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer, TagMeta};
 
@@ -53,6 +54,8 @@ pub(super) struct Served {
     pub(super) cert: Option<ExpiryWatch>,
     /// Directory sign-in reachability probe.
     pub(super) oidc_probe: Option<JoinHandle<()>>,
+    /// LDAP directory reachability probe.
+    pub(super) ldap_probe: Option<JoinHandle<()>>,
 }
 
 /// Directory sign-in service and its probe thread.
@@ -87,17 +90,44 @@ fn start_oidc(
     Ok(Some((service, probe)))
 }
 
+/// LDAP sign-in service and its probe thread.
+type LdapStart = (Arc<LdapService>, JoinHandle<()>);
+
+/// LDAP sign-in of `auth.ldap` and its reachability probe, stopped with `stop`.
+fn start_ldap(
+    loaded: &LoadedConfig,
+    options: &HostOptions,
+    parts: &ServeParts,
+) -> Result<Option<LdapStart>, HostError> {
+    let cfg = &loaded.config;
+    let Some(ldap) = &cfg.auth.ldap else {
+        return Ok(None);
+    };
+    if cfg.http.tls.is_none() {
+        return Err(HostError::Ldap {
+            reason: LDAP_NEEDS_TLS.to_owned(),
+        });
+    }
+    let service = Arc::new(LdapService::build(
+        ldap,
+        options.base_dir.as_deref(),
+        Arc::clone(&parts.probe.state),
+    )?);
+    let probe = spawn_ldap_probe(Arc::clone(&service), Arc::clone(&parts.stop))?;
+    Ok(Some((service, probe)))
+}
+
 /// Bind the HTTP server on `http.bind` or the override, over HTTPS when `http.tls` is set.
 ///
 /// Returns the expiry watch of the HTTPS certificate, already checked once, and with
-/// `auth.oidc` the provider's reachability probe thread. Serving clear
+/// `auth.oidc` or `auth.ldap` their reachability probe threads. Serving clear
 /// text on a non-loopback address logs a warning and sets `http.cleartext_remote`.
 ///
 /// # Errors
 ///
 /// [`HostError::Random`] without a random source, [`HostError::WebTls`] when the HTTPS
 /// certificate or key cannot be used, [`HostError::Oidc`] when directory sign-in cannot be
-/// set up, and [`HostError::Http`] when the address cannot be
+/// set up, [`HostError::Ldap`] when LDAP sign-in cannot be set up, and [`HostError::Http`] when the address cannot be
 /// bound.
 pub(super) fn start_http(
     loaded: &LoadedConfig,
@@ -106,6 +136,7 @@ pub(super) fn start_http(
 ) -> Result<Served, HostError> {
     let cfg = &loaded.config;
     let (oidc, oidc_probe) = start_oidc(loaded, options, &parts)?.unzip();
+    let (ldap, ldap_probe) = start_ldap(loaded, options, &parts)?.unzip();
     let base = options.base_dir.as_deref();
     let tls = cfg
         .http
@@ -168,6 +199,7 @@ pub(super) fn start_http(
         incident,
         reload: parts.reload,
         oidc,
+        ldap,
     })?);
     let limits = HttpLimits {
         max_clients: usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),
@@ -181,5 +213,6 @@ pub(super) fn start_http(
         http: handle,
         cert: watch,
         oidc_probe,
+        ldap_probe,
     })
 }

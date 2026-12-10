@@ -209,6 +209,8 @@ pub(super) struct HealthState {
     pub(super) http: Mutex<HttpHealth>,
     /// [`OidcHealth`] as `u8`; 0 when directory sign-in is off.
     pub(super) oidc: AtomicU8,
+    /// [`LdapHealth`](super::health_auth::LdapHealth) as `u8`; 0 when `auth.ldap` is off.
+    pub(super) ldap: AtomicU8,
 }
 
 pub(super) fn add(counter: &AtomicU64, n: u64) {
@@ -356,6 +358,7 @@ impl HealthProbe {
                 .clone(),
             auth: AuthHealth {
                 oidc: OidcHealth::from_u8(s.oidc.load(Ordering::Acquire)),
+                ldap: OidcHealth::from_u8(s.ldap.load(Ordering::Acquire)),
             },
         }
     }

@@ -136,6 +136,13 @@ pub enum HostError {
         reason: String,
     },
 
+    /// LDAP sign-in (`auth.ldap`) could not be set up.
+    #[error("auth.ldap: {reason}")]
+    Ldap {
+        /// Why LDAP sign-in could not be set up; never secret material.
+        reason: String,
+    },
+
     /// The operating system random source failed.
     #[error("random source: {0}")]
     Random(String),

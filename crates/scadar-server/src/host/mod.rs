@@ -1,5 +1,6 @@
 mod alarm_board;
 mod api;
+mod api_ldap;
 mod api_oidc;
 mod api_operator;
 mod api_parts;
@@ -28,6 +29,7 @@ mod health_auth;
 mod history;
 mod incident;
 mod incident_offline;
+mod ldap;
 mod metrics;
 mod mfa;
 mod oidc;
@@ -66,7 +68,7 @@ pub use health::{
     CommState, ConfigHealth, DriverHealth, HealthProbe, HealthReport, HttpHealth,
     OpcUaServerHealth, StorageHealth,
 };
-pub use health_auth::{AuthHealth, OidcHealth};
+pub use health_auth::{AuthHealth, LdapHealth, OidcHealth};
 pub use incident_offline::export_incident_offline;
 pub use mfa::check_mfa_enrolment;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};

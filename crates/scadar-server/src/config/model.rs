@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use super::error::ServerError;
 use super::ha::{HaMode, HaSection};
+use super::ldap::LdapConfig;
 use super::oidc::OidcConfig;
 use super::opcua_server::OpcUaServerConfig;
 use scadar_drivers::spec::DriverSpec;
@@ -230,12 +231,16 @@ pub struct AuthSection {
     /// Hashing, timeout, and backoff parameters.
     #[serde(default)]
     pub config: AuthConfig,
-    /// Per-user sign-in settings, keyed by user store username.
+    /// Per-user sign-in settings, keyed by user store username, or by `ldap:<username>`
+    /// (lowercase) for a directory user of `auth.ldap`.
     #[serde(default)]
     pub users: BTreeMap<String, UserAuthSpec>,
     /// Directory sign-in through an OpenID Connect provider; default off.
     #[serde(default)]
     pub oidc: Option<OidcConfig>,
+    /// Password sign-in against an LDAP directory or Active Directory; default off.
+    #[serde(default)]
+    pub ldap: Option<LdapConfig>,
 }
 
 /// Sign-in settings of one user store account.
