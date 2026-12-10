@@ -2,6 +2,7 @@ use scadar_core::CoreError;
 use scadar_store::StoreError;
 use thiserror::Error;
 
+use super::ha_tls::PairTlsError;
 use crate::config::ServerError;
 use crate::driver::DriverError;
 use crate::engine::EngineError;
@@ -85,6 +86,10 @@ pub enum HostError {
         /// Permission bits found.
         mode: u32,
     },
+
+    /// The pair link certificates or keys could not be loaded or generated.
+    #[error("ha.tls: {0}")]
+    PairTls(#[from] PairTlsError),
 
     /// The OPC UA server could not bind, build, or start.
     #[error("opcua server: {0}")]

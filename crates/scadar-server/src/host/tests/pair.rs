@@ -24,12 +24,12 @@ use crate::host::{Host, PeerOverride, PeerState, add_user};
 use crate::http::{ClientResponse, HA_LEASE_PATH, get};
 
 const SECRET: &str = "pair-secret-0123456789abcdef";
-const LEASE_MS: u64 = 1_500;
-const SKEW_MS: u64 = 300;
-const POLL_MS: u64 = 200;
+pub(super) const LEASE_MS: u64 = 1_500;
+pub(super) const SKEW_MS: u64 = 300;
+pub(super) const POLL_MS: u64 = 200;
 const NONCE: &str = "00112233445566778899aabbccddeeff";
 
-const CATALOG: &str = "\
+pub(super) const CATALOG: &str = "\
 schema_version: 1
 tags:
   - { id: 1, name: LEVEL, data_type: float }
@@ -139,7 +139,7 @@ auth: {{ store_path: users }}
     Ok(loaded)
 }
 
-fn start(
+pub(super) fn start(
     dir: &TempDir,
     loaded: &LoadedConfig,
     peer: &PeerOverride,
@@ -171,7 +171,7 @@ fn start(
     Ok((host, addr))
 }
 
-fn login(addr: SocketAddr) -> Result<String, Box<dyn Error>> {
+pub(super) fn login(addr: SocketAddr) -> Result<String, Box<dyn Error>> {
     let body = serde_json::json!({ "user": "op", "password": "op-pass-1" }).to_string();
     let reply = request(addr, "POST", "/api/login", None, Some(&body))?;
     let json: serde_json::Value = serde_json::from_str(&reply.body)?;
@@ -182,7 +182,12 @@ fn login(addr: SocketAddr) -> Result<String, Box<dyn Error>> {
         .to_owned())
 }
 
-fn control(addr: SocketAddr, token: &str, action: &str, id: &str) -> Result<Reply, Box<dyn Error>> {
+pub(super) fn control(
+    addr: SocketAddr,
+    token: &str,
+    action: &str,
+    id: &str,
+) -> Result<Reply, Box<dyn Error>> {
     let body = serde_json::json!({
         "action": action, "tag": "LEVEL", "command_id": id, "value": 9, "reason": "TEST"
     })

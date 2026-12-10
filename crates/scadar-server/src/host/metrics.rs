@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use scadar_core::HaRole;
 
-use super::ha_state::PeerState;
+use super::ha_state::{LinkState, PeerState};
 use super::health::{CommState, HealthReport};
 
 /// Extra counts the health report does not carry.
@@ -17,6 +17,8 @@ pub(super) struct ApiCounts {
     pub(super) subscribers_dropped: u64,
     /// Failed-login audit inputs dropped because the login queue was full.
     pub(super) auth_events_dropped: u64,
+    /// Pair port connections dropped for a disallowed source.
+    pub(super) pair_rejected: u64,
 }
 
 /// Escape a label value: backslash, double quote, and line feed.
@@ -198,6 +200,17 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
     );
     single(
         &mut out,
+        "scadar_ha_peer_auth_failed",
+        "gauge",
+        "1 while the HA peer fails authentication (certificate, name, or lease MAC).",
+        u8::from(
+            ha.peer
+                .as_ref()
+                .is_some_and(|p| p.link == LinkState::AuthFailed),
+        ),
+    );
+    single(
+        &mut out,
         "scadar_opcua_server_up",
         "gauge",
         "1 while the OPC UA server accepts connections.",
@@ -264,6 +277,13 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
         "counter",
         "Failed-login audit events dropped during a login flood.",
         api.auth_events_dropped,
+    );
+    single(
+        &mut out,
+        "scadar_ha_pair_rejected_total",
+        "counter",
+        "Pair port connections dropped for a disallowed source address.",
+        api.pair_rejected,
     );
     out
 }

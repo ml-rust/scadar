@@ -51,7 +51,7 @@ fn driver_with(points: &str, extra: &str) -> String {
     format!("{BASE}{DRIVER}{extra}    points:\n{points}")
 }
 
-fn temp_dir(name: &str) -> Result<PathBuf, std::io::Error> {
+pub(super) fn temp_dir(name: &str) -> Result<PathBuf, std::io::Error> {
     let dir = std::env::temp_dir().join(format!("scadar-server-{}-{name}", std::process::id()));
     fs::create_dir_all(&dir)?;
     Ok(dir)

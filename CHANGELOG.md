@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `failover`: the two nodes of a pair can talk over their own encrypted port where each node proves who it is with a certificate, so a stranger on the network cannot pose as the peer, and health shows when the peer fails that check. Set `ha.transport: mtls` with `scadar pair-certs` or your own certificates, as shown in the operations guide; existing pairs keep working unchanged. Rust users: `HaSection` and `PeerHealth` gain fields and `EngineInput` gains `PeerAuthFailure`.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

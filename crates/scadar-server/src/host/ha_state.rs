@@ -21,6 +21,20 @@ pub enum PeerState {
     Down,
 }
 
+/// Pair link state in the health report: `up`, `down`, or `auth_failed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkState {
+    /// The last poll returned a verified lease.
+    Up,
+    /// No poll finished yet, or the last one could not reach the peer or was refused for
+    /// another reason than authentication.
+    Down,
+    /// The peer failed authentication: a certificate from another CA, a wrong peer name,
+    /// a refused client certificate, or a bad lease MAC.
+    AuthFailed,
+}
+
 /// Peer side of [`HaHealth`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PeerHealth {
@@ -28,6 +42,8 @@ pub struct PeerHealth {
     pub id: String,
     /// Link state.
     pub state: PeerState,
+    /// Pair link state, telling authentication failures apart from an unreachable peer.
+    pub link: LinkState,
     /// Peer role in its last verified lease.
     pub role: Option<HaRole>,
     /// Peer term in its last verified lease.
@@ -85,6 +101,7 @@ impl HaCell {
             peer: peer_id.map(|id| PeerHealth {
                 id: id.to_owned(),
                 state: PeerState::Unknown,
+                link: LinkState::Down,
                 role: None,
                 term: None,
                 polls: 0,
@@ -118,12 +135,18 @@ impl HaCell {
             match outcome {
                 Ok(view) => {
                     peer.state = PeerState::Up;
+                    peer.link = LinkState::Up;
                     peer.role = Some(view.role);
                     peer.term = Some(view.term);
                     peer.last_error = None;
                 }
                 Err(fault) => {
                     peer.state = PeerState::Down;
+                    peer.link = if fault.is_auth_failure() {
+                        LinkState::AuthFailed
+                    } else {
+                        LinkState::Down
+                    };
                     if fault.is_rejection() {
                         peer.rejected = peer.rejected.saturating_add(1);
                     }

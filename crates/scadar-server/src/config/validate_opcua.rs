@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::driver::DriverSpec;
-use super::model::{HaMode, ServerConfig};
+use super::ha::HaMode;
+use super::model::ServerConfig;
 use super::opcua::{
     OpcUaAuth, OpcUaSecurityMode, OpcUaSecurityPolicy, OpcUaSpec, node_id_is_valid,
 };

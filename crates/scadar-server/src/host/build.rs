@@ -17,7 +17,8 @@ use super::api::{API_QUEUE_DEPTH, AUTH_QUEUE_DEPTH};
 use super::bridge::Fanout;
 use super::engine_loop::{CvtSnapshot, EngineWorker};
 use super::error::HostError;
-use super::ha_poll::{PEER_QUEUE_DEPTH, PeerPoller, pair_setup};
+use super::ha_listen::PairListener;
+use super::ha_poll::{PEER_QUEUE_DEPTH, PairParts, pair_setup, start_pair};
 use super::ha_state::HaCell;
 use super::health::{HealthProbe, HealthState};
 use super::options::{EngineSummary, HostOptions, StorageSummary};
@@ -55,6 +56,7 @@ pub struct Host {
     pub(super) http: Option<HttpHandle>,
     pub(super) http_stop: Arc<AtomicBool>,
     pub(super) ha_poll: Option<JoinHandle<()>>,
+    pub(super) ha_listen: Option<PairListener>,
     pub(super) ha_stop: Arc<AtomicBool>,
     #[cfg(feature = "opcua")]
     pub(super) opcua: Option<super::opcua::OpcUaServer>,
@@ -189,7 +191,7 @@ impl Host {
         };
         let engine = Engine::with_options(loaded, setup, options.engine.clone())?;
         let siem = SiemWriter::open(&cfg.siem.sink)?;
-        let pair = pair_setup(cfg)?;
+        let pair = pair_setup(cfg, options.base_dir.as_deref())?;
         let state = Arc::new(HealthState::new(
             cfg.drivers.iter().map(|d| d.id.as_str()),
             engine.audit_head().next_sequence(),
@@ -220,6 +222,7 @@ impl Host {
             http: None,
             http_stop: Arc::new(AtomicBool::new(false)),
             ha_poll: None,
+            ha_listen: None,
             ha_stop: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "opcua")]
             opcua: None,
@@ -259,7 +262,7 @@ impl Host {
                     db_path,
                     tick_ms,
                     stop: Arc::clone(&host.http_stop),
-                    ha_secret: pair.as_ref().map(|p| Arc::clone(&p.secret)),
+                    ha_secret: pair.as_ref().and_then(|p| p.hmac_secret()),
                     users,
                     reload,
                 },
@@ -344,15 +347,18 @@ impl Host {
         };
         host.engine = Some(spawn("scadar-engine", move || worker.run())?);
         if let Some(setup) = pair {
-            let poller = PeerPoller {
+            let (poller, listener) = start_pair(
                 setup,
-                clock: Arc::clone(&options.clock),
-                inputs: peer_tx,
-                state: Arc::clone(&host.probe.state),
-                stop: Arc::clone(&host.ha_stop),
-                authority_override: options.ha_peer_override.clone(),
-            };
-            host.ha_poll = Some(spawn("scadar-ha", move || poller.run())?);
+                PairParts {
+                    clock: Arc::clone(&options.clock),
+                    inputs: peer_tx,
+                    state: Arc::clone(&host.probe.state),
+                    stop: Arc::clone(&host.ha_stop),
+                    peer_override: options.ha_peer_override.clone(),
+                },
+            )?;
+            host.ha_poll = Some(poller);
+            host.ha_listen = listener;
         }
         Ok(host)
     }

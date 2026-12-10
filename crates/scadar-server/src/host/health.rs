@@ -181,6 +181,7 @@ pub(super) struct HealthState {
     pub(super) opcua_enabled: AtomicBool,
     pub(super) opcua_up: AtomicBool,
     pub(super) opcua_sessions: AtomicU64,
+    pub(super) pair_rejected: AtomicU64,
     pub(super) config: Mutex<ConfigHealth>,
 }
 

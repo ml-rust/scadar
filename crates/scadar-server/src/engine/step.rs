@@ -60,6 +60,9 @@ impl Engine {
             EngineInput::AuthFailure { actor, peer } => {
                 self.on_auth_failure(now, &actor, peer.as_deref(), out)
             }
+            EngineInput::PeerAuthFailure { peer, reason } => {
+                self.on_peer_auth_failure(now, &peer, &reason, out)
+            }
             EngineInput::AuthSuccess { actor } => self.on_auth_success(now, &actor, out),
             EngineInput::AuditExport {
                 actor,

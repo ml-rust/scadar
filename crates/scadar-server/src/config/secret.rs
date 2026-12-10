@@ -73,7 +73,11 @@ impl TryFrom<String> for SecretSource {
     }
 }
 
-fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing<String>> {
+/// Largest secret file read, in bytes.
+pub(crate) const MAX_SECRET_BYTES: usize = 64 * 1024;
+
+/// Read a secret file whose mode must be 0600 or tighter on unix; nothing is trimmed.
+pub(crate) fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing<String>> {
     let io_err = |source| ServerError::Io {
         path: path.display().to_string(),
         source,
@@ -85,9 +89,21 @@ fn read_secret_file(path: &std::path::Path) -> ServerResult<Zeroizing<String>> {
             mode,
         });
     }
-    let mut out = Zeroizing::new(String::new());
-    file.read_to_string(&mut out).map_err(io_err)?;
-    Ok(out)
+    let mut bytes = Zeroizing::new(Vec::new());
+    let cap = u64::try_from(MAX_SECRET_BYTES).unwrap_or(u64::MAX);
+    (&mut file)
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(io_err)?;
+    if bytes.len() > MAX_SECRET_BYTES {
+        return Err(ServerError::SecretFileTooLarge {
+            path: path.display().to_string(),
+            limit: MAX_SECRET_BYTES,
+        });
+    }
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
+    Ok(Zeroizing::new(text.to_owned()))
 }
 
 /// Permission bits (`& 0o7777`) of `file` when any bit of `forbidden` is set; `None` when

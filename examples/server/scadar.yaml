@@ -73,13 +73,19 @@ audit:
 
 ha:
   mode: standalone # or pair: an active-standby pair of two nodes
-  # Pair setup. On node-b swap the ids and URL and give it a different priority.
-  # Each node serves its lease at GET /api/ha/lease, signed with the shared secret, and
-  # polls its peer's. Without a witness, a network split can leave both nodes leading;
-  # the PLC fence register (fence_register on every driver) then refuses the older term.
+  # Pair setup. On node-b swap the ids and addresses and give it a different priority.
+  # Recommended: transport mtls, a dedicated TLS 1.3 pair port with mutual certificates
+  # (scadar pair-certs --out pki --nodes node-a,node-b, or your own PKI). Without a
+  # witness, a network split can leave both nodes leading; the PLC fence register
+  # (fence_register on every driver) then refuses the older term.
   # mode: pair
+  # transport: mtls
+  # pair_bind: 0.0.0.0:7400 # this node's pair port; firewall it to the peer only
+  # peer_addr: node-b:7400 # the peer's pair_bind address
+  # peer_id: node-b # the peer's node.id; also the name its certificate must carry
+  # tls: { cert: pki/node-a.pem, key: pki/node-a.key, peer_ca: pki/ca.pem } # key mode 0600
+  # transport: hmac (the default) polls GET /api/ha/lease on the peer's web API instead:
   # peer_url: http://node-b:8080 # the peer's http.bind address
-  # peer_id: node-b # the peer's node.id
   # peer_secret: env:SCADAR_PAIR_SECRET # same value on both nodes, at least 16 bytes
   # poll_ms: 1000 # lease_duration_ms must be at least 3 x poll_ms
   # priority: 10 # when both are standby, the higher priority leads

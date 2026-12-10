@@ -87,6 +87,27 @@ impl Engine {
         Ok(())
     }
 
+    pub(super) fn on_peer_auth_failure(
+        &mut self,
+        now: i64,
+        peer: &str,
+        reason: &str,
+        out: &mut Outputs,
+    ) -> Result<(), EngineError> {
+        let event = self
+            .security_event(
+                SecurityEventKind::Auth,
+                SecuritySeverity::Warning,
+                now,
+                "ha-peer",
+                format!("HA pair link refused peer {peer}"),
+            )
+            .with_detail("peer", peer)
+            .with_detail("reason", reason)
+            .with_detail("outcome", "failure");
+        self.emit_security(now, event, out)
+    }
+
     pub(super) fn on_auth_success(
         &mut self,
         now: i64,

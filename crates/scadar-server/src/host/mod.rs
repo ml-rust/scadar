@@ -5,8 +5,15 @@ mod build;
 mod coerce;
 mod engine_loop;
 mod error;
+mod ha_allow;
+mod ha_certs;
+mod ha_frame;
+mod ha_link;
+mod ha_listen;
+mod ha_mtls;
 mod ha_poll;
 mod ha_state;
+mod ha_tls;
 mod ha_wire;
 mod health;
 mod history;
@@ -36,7 +43,9 @@ mod users;
 pub use build::Host;
 pub use engine_loop::CvtSnapshot;
 pub use error::HostError;
-pub use ha_state::{HaHealth, PeerHealth, PeerState};
+pub use ha_certs::{PairCertFiles, generate_pair_certs};
+pub use ha_state::{HaHealth, LinkState, PeerHealth, PeerState};
+pub use ha_tls::PairTlsError;
 pub use health::{
     CommState, ConfigHealth, DriverHealth, HealthProbe, HealthReport, OpcUaServerHealth,
     StorageHealth,

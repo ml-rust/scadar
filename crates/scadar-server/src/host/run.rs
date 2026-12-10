@@ -44,6 +44,12 @@ impl Host {
             .map(super::opcua::OpcUaServer::local_addr)
     }
 
+    /// Bound HA pair port of the `mtls` transport; `None` for other nodes.
+    #[must_use]
+    pub fn pair_addr(&self) -> Option<SocketAddr> {
+        self.ha_listen.as_ref().map(|l| l.addr)
+    }
+
     /// Bound HTTP listen address; `None` when HTTP is not served.
     #[must_use]
     pub fn http_addr(&self) -> Option<SocketAddr> {
@@ -98,6 +104,11 @@ impl Host {
         if let Some(poller) = self.ha_poll.take() {
             // The poller checks the flag between polls; one poll is bounded by its timeout.
             let _ = join_bounded(poller, timeout);
+        }
+        if let Some(listener) = self.ha_listen.take() {
+            // The accept loop checks the flag every few milliseconds; each connection
+            // thread closes its link within one read slice.
+            let _ = join_bounded(listener.handle, timeout);
         }
         let runners = mem::take(&mut *lock_runners(&self.runners));
         for runner in &runners {

@@ -108,6 +108,15 @@ pub enum ServerError {
         mode: u32,
     },
 
+    /// The secret file is larger than the 64 KiB limit.
+    #[error("secret file '{path}' is larger than {limit} bytes")]
+    SecretFileTooLarge {
+        /// File path.
+        path: String,
+        /// Largest accepted size in bytes.
+        limit: usize,
+    },
+
     /// The secret resolved to an empty value.
     #[error("secret '{source_label}' is empty")]
     SecretEmpty {

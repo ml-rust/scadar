@@ -2,11 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::Path;
 
+use rustls_pki_types::ServerName;
 use scadar_core::{FailureBurstDetector, TagCatalogConfig};
 use scadar_store::SdtConfig;
 
 use super::error::ConfigIssue;
-use super::model::{AlarmSpec, EpochSource, HaMode, RunMode, ServerConfig, StorageConfig};
+use super::ha::{HaMode, HaSection, HaTransport};
+use super::model::{AlarmSpec, EpochSource, RunMode, ServerConfig, StorageConfig};
 use super::opcua_server::validate_opcua_server;
 use super::validate_driver::validate_drivers;
 
@@ -159,21 +161,15 @@ fn validate_ha(cfg: &ServerConfig, out: &mut Issues) {
 /// Pair rules; a standalone node ignores every peer field.
 fn validate_pair(cfg: &ServerConfig, out: &mut Issues) {
     let ha = &cfg.ha;
-    match ha.peer_url.as_deref() {
-        None => out.add("ha.peer_url", "required when mode is pair"),
-        Some(url) if peer_authority(url).is_none() => {
-            out.add("ha.peer_url", "must be http://HOST:PORT");
-        }
-        Some(_) => {}
+    match ha.transport {
+        HaTransport::Hmac => validate_hmac(ha, out),
+        HaTransport::Mtls => validate_mtls(ha, out),
     }
     match ha.peer_id.as_deref() {
         None => out.add("ha.peer_id", "required when mode is pair"),
         Some(id) if id.trim().is_empty() => out.add("ha.peer_id", "must not be empty"),
         Some(id) if id == cfg.node.id => out.add("ha.peer_id", "must differ from node.id"),
         Some(_) => {}
-    }
-    if ha.peer_secret.is_none() {
-        out.add("ha.peer_secret", "required when mode is pair");
     }
     if ha.poll_ms == 0 {
         out.add("ha.poll_ms", "must be greater than zero");
@@ -195,6 +191,58 @@ fn validate_pair(cfg: &ServerConfig, out: &mut Issues) {
             "must be false in pair mode: no witness is polled",
         );
     }
+}
+
+fn validate_hmac(ha: &HaSection, out: &mut Issues) {
+    match ha.peer_url.as_deref() {
+        None => out.add("ha.peer_url", "required when mode is pair"),
+        Some(url) if peer_authority(url).is_none() => {
+            out.add("ha.peer_url", "must be http://HOST:PORT");
+        }
+        Some(_) => {}
+    }
+    if ha.peer_secret.is_none() {
+        out.add("ha.peer_secret", "required when mode is pair");
+    }
+}
+
+fn validate_mtls(ha: &HaSection, out: &mut Issues) {
+    match ha.pair_bind.as_deref() {
+        None => out.add("ha.pair_bind", "required when transport is mtls"),
+        Some(bind) if !host_port(bind, true) => out.add("ha.pair_bind", "must be HOST:PORT"),
+        Some(_) => {}
+    }
+    match ha.peer_addr.as_deref() {
+        None => out.add("ha.peer_addr", "required when transport is mtls"),
+        Some(addr) if !host_port(addr, false) => out.add("ha.peer_addr", "must be HOST:PORT"),
+        Some(_) => {}
+    }
+    if ha.tls.is_none() {
+        out.add(
+            "ha.tls",
+            "cert, key, and peer_ca are required when transport is mtls",
+        );
+    }
+    if let Some(name) = ha.expected_peer_name()
+        && !matches!(ServerName::try_from(name), Ok(ServerName::DnsName(_)))
+    {
+        out.add(
+            "ha.peer_name",
+            "must be a DNS name; set peer_name when peer_id is not one",
+        );
+    }
+}
+
+/// True for `HOST:PORT` with a non-empty host and a port; port 0 only when `allow_zero`.
+#[must_use]
+pub(crate) fn host_port(value: &str, allow_zero: bool) -> bool {
+    let Some((host, port)) = value.rsplit_once(':') else {
+        return false;
+    };
+    !host.is_empty()
+        && !value.contains(['/', '?', '#', '@'])
+        && !value.chars().any(char::is_whitespace)
+        && port.parse::<u16>().is_ok_and(|p| allow_zero || p > 0)
 }
 
 /// `HOST:PORT` of an `http://HOST:PORT` URL with an optional trailing slash.

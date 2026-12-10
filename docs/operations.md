@@ -21,6 +21,7 @@ Rust 1.95 or newer is needed to build. Check the install with `scadar` (no argum
 | `scadar print-default-catalog` | Print the example tag catalog the example configuration refers to. |
 | `scadar add-user --config <path> --user <name> --role <role>` | Create or replace a login. The password is the first line of stdin. |
 | `scadar run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]` | Run a node until a stop is requested. |
+| `scadar pair-certs --out <dir> --nodes <id>,<id>` | Write a private CA and one certificate and key per pair node for `ha.transport: mtls`. See [Active-Standby Pair](#active-standby-pair). |
 | `scadar incident-export --config <path> --from <time> --to <time> --out <path> [--actor <name>]` | Write a signed incident bundle from the store of a stopped node. See [Incident Bundle](#incident-bundle). |
 
 Roles: `viewer`, `operator`, `engineer`, `admin`, `auditor`.
@@ -288,16 +289,18 @@ Useful alerts: `scadar_ready == 0`, `scadar_ha_peer_up == 0` in a pair, no node 
 
 ## Active-Standby Pair
 
-Two nodes can run as a pair. One leads and writes to the PLCs. The other stands by. Each node polls its peer's lease over HTTP.
+Two nodes can run as a pair. One leads and writes to the PLCs. The other stands by. Each node polls its peer's lease every `poll_ms`. The pair link has two transports:
+
+- `mtls` (recommended): a dedicated pair port with TLS 1.3 and a certificate on each side. Each node checks that the peer's certificate comes from the pair CA and names the peer. The lease is not served on the web API.
+- `hmac` (the default, kept for existing configurations): the lease is fetched over plain HTTP from `GET /api/ha/lease` on the peer's web API and signed with a shared secret.
 
 Set on both nodes (`ha` section):
 
 | Key | Meaning |
 | --- | --- |
 | `mode` | `pair`. Not allowed with `mode: shadow`. |
-| `peer_url` | Peer base URL, `http://HOST:PORT`. Use the peer's `http.bind` address. |
+| `transport` | `mtls` or `hmac`. Default `hmac`. |
 | `peer_id` | The peer's `node.id`. Must differ from this node's `node.id`. |
-| `peer_secret` | Shared secret as `env:VAR` or `file:PATH`. At least 16 bytes. The same value on both nodes. |
 | `poll_ms` | Peer poll period. Default 1000. |
 | `priority` | Election rank when both nodes are standby. The higher value leads. A tie goes to the lower node id. Give the two nodes different values. |
 | `config.lease_duration_ms` | Default 10000. Must be at least 3 times `poll_ms`. |
@@ -305,9 +308,54 @@ Set on both nodes (`ha` section):
 | `config.node_id` | If set, must equal `node.id`. |
 | `config.require_witness` | Must be `false`. No witness is polled. |
 
+With `transport: mtls`:
+
+| Key | Meaning |
+| --- | --- |
+| `pair_bind` | `HOST:PORT` this node listens on for its peer, such as `0.0.0.0:7400`. |
+| `peer_addr` | The peer's `pair_bind` address, `HOST:PORT`. |
+| `peer_allow_ips` | Optional list of source IPs allowed to connect to `pair_bind`. Default: the addresses `peer_addr` resolves to, re-resolved at most once a minute after a miss. Set it when the peer connects through NAT. Other sources are dropped before any TLS work and counted in `scadar_ha_pair_rejected_total`. |
+| `tls.cert` | This node's certificate chain (PEM, leaf first). |
+| `tls.key` | This node's private key (PEM). Mode `0600` or tighter. |
+| `tls.peer_ca` | CA certificates (PEM) that sign the peer's certificate. |
+| `peer_name` | DNS name the peer's certificate must carry. Default `peer_id`. |
+
+Relative `tls` paths resolve against the config directory.
+
+With `transport: hmac`:
+
+| Key | Meaning |
+| --- | --- |
+| `peer_url` | Peer base URL, `http://HOST:PORT`. Use the peer's `http.bind` address. |
+| `peer_secret` | Shared secret as `env:VAR` or `file:PATH`. At least 16 bytes. The same value on both nodes. |
+
+### Pair Certificates
+
+`scadar pair-certs` makes a small private CA for one pair. You can use your own PKI instead: any CA works if each node certificate has the node id (or `peer_name`) as a DNS subject alternative name and allows TLS client and server use.
+
+1. On a trusted machine, run `scadar pair-certs --out pki --nodes node-a,node-b`. It writes `ca.pem`, `ca.key`, and `<node>.pem` / `<node>.key` per node. Keys are ECDSA P-256 with mode `0600`. Existing files are never overwritten.
+2. Copy `ca.pem`, `node-a.pem`, and `node-a.key` to node A. Do the same for node B. Keep `ca.key` offline. It signs new node certificates.
+3. On node A set:
+
+   ```yaml
+   ha:
+     mode: pair
+     transport: mtls
+     pair_bind: 0.0.0.0:7400
+     peer_addr: node-b:7400
+     peer_id: node-b
+     tls: { cert: pki/node-a.pem, key: pki/node-a.key, peer_ca: pki/ca.pem }
+     priority: 10
+   ```
+
+4. Allow the pair port through the firewall between the two nodes only.
+5. CA certificates are valid for 10 years and node certificates for 5 years. Renew node certificates before they expire.
+
+To move an `hmac` pair to `mtls`, stop both nodes, change both configurations, and start them again. A node on `mtls` cannot reach a peer on `hmac`.
+
 Rules:
 
-- Use the same pair secret on both nodes. Keep the file mode `0600`.
+- With `hmac`, use the same pair secret on both nodes. Keep the file mode `0600`.
 - Set `fence_register` on every driver. The PLC register is what stops a stale leader. A driver without it has no such protection.
 - Keep node clocks in sync (NTP). Peer replies off by more than the skew margin are rejected.
 - Each node keeps its own database, spill file, user store, and audit chain. Create the same users on both nodes.
@@ -319,11 +367,13 @@ Behaviour:
 - When the leader stops or becomes unreachable, the standby promotes after the leader's lease runs out. Expect failover in about one lease plus one poll (about 11 s with defaults).
 - A node at a lower term that sees a higher term fences itself. It returns to standby after one lease plus the skew margin.
 - Operator sessions, alarm acknowledgements, and shelving are per node. After a failover, operators log in to the new leader and check alarm state.
+- With `mtls`, each node keeps one connection open to its peer and reconnects with backoff (at most 5 s) after a failure.
+- A refused peer (certificate from another CA, wrong name, refused client certificate, or a bad lease MAC with `hmac`) raises an `AUTH` security event from actor `ha-peer`, at most one every 10 s.
 
 Check the role:
 
-- `GET /healthz` detail has an `ha` object with `role`, `term`, `lease_expires_at_ms`, and a `peer` object (`state`, `role`, `term`, `polls`, `rejected`, `last_error`).
-- Metrics: `scadar_ha_leader`, `scadar_ha_term`, `scadar_ha_peer_up`.
+- `GET /healthz` detail has an `ha` object with `role`, `term`, `lease_expires_at_ms`, and a `peer` object (`state`, `link`, `role`, `term`, `polls`, `rejected`, `last_error`). `link` is `up`, `down`, or `auth_failed`.
+- Metrics: `scadar_ha_leader`, `scadar_ha_term`, `scadar_ha_peer_up`, `scadar_ha_peer_auth_failed`.
 
 ## Web API
 
@@ -336,7 +386,7 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/healthz` | none | Liveness. |
 | GET | `/readyz` | none | Readiness. |
 | GET | `/metrics` | none | Prometheus metrics. |
-| GET | `/api/ha/lease?nonce=<hex>` | none, signed with the pair secret | Peer lease for an HA pair. Nonce is 32 to 64 lowercase hex characters. The reply carries an `X-Scadar-Ha-Mac` header. Answers 404 on a node that is not in a pair. |
+| GET | `/api/ha/lease?nonce=<hex>` | none, signed with the pair secret | Peer lease for an HA pair. Nonce is 32 to 64 lowercase hex characters. The reply carries an `X-Scadar-Ha-Mac` header. Answers 404 on a node that is not in a pair or uses `ha.transport: mtls`. |
 | POST | `/api/login` | none | Body `{"user","password"}`. Returns `{"token"}` and sets the session cookie. User is 1 to 64 bytes, no control characters. |
 | GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
 | POST | `/api/control` | session; role checked per action | Operator action. |

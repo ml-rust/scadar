@@ -1,5 +1,5 @@
 //! `scadar` server command line: run a node, check a configuration, add a user, export an
-//! incident bundle, and print the example configuration.
+//! incident bundle, generate HA pair certificates, and print the example configuration.
 
 use std::env;
 use std::io::{BufRead, Read};
@@ -11,7 +11,7 @@ use std::time::Duration;
 use scadar_core::Role;
 use scadar_server::{
     Clock, ConfigDiff, Host, HostOptions, ShutdownHandle, SystemClock, add_user,
-    export_incident_offline, load, parse_time_ms,
+    export_incident_offline, generate_pair_certs, load, parse_time_ms,
 };
 use zeroize::Zeroize;
 
@@ -34,6 +34,10 @@ const USAGE: &str = "usage: scadar <command>
                             a stopped node and seal an incident.export audit record; times
                             are Unix milliseconds or RFC 3339; verify the bundle with
                             scadar-verify --trust-root <printed public key>
+  pair-certs --out <dir> --nodes <id>,<id>
+                            write a private CA (ca.pem, ca.key) and a certificate and
+                            key per node for ha.transport mtls; keys are mode 0600 and
+                            existing files are never overwritten
   run --config <path> [--stop-file <path>] [--stop-on-stdin-eof]
                             run a node until SIGINT, SIGTERM, or SIGHUP arrives, the
                             stop file appears, or stdin closes; relative storage paths
@@ -271,6 +275,36 @@ fn config_diff(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+fn pair_certs_cmd(args: &[&str]) -> Result<(), String> {
+    let (mut out, mut nodes) = (None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match *arg {
+            "--out" => out = it.next().copied(),
+            "--nodes" => nodes = it.next().copied(),
+            other => {
+                return Err(format!(
+                    "pair-certs: unexpected argument '{other}'\n{USAGE}"
+                ));
+            }
+        }
+    }
+    let (Some(out), Some(nodes)) = (out, nodes) else {
+        return Err(format!("pair-certs needs --out and --nodes\n{USAGE}"));
+    };
+    let nodes: Vec<String> = nodes.split(',').map(|n| n.trim().to_owned()).collect();
+    let files = generate_pair_certs(Path::new(out), &nodes).map_err(|e| e.to_string())?;
+    println!(
+        "ca certificate {} (ha.tls.peer_ca on every node)",
+        files.ca_cert.display()
+    );
+    println!("ca key         {} (keep offline)", files.ca_key.display());
+    for (node, cert, key) in &files.nodes {
+        println!("{node}: cert {} key {}", cert.display(), key.display());
+    }
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     match args
         .iter()
@@ -291,6 +325,7 @@ fn run(args: &[String]) -> Result<(), String> {
         ["run", rest @ ..] => run_node(rest),
         ["add-user", rest @ ..] => add_user_cmd(rest),
         ["incident-export", rest @ ..] => incident_export_cmd(rest),
+        ["pair-certs", rest @ ..] => pair_certs_cmd(rest),
         _ => Err(USAGE.to_owned()),
     }
 }

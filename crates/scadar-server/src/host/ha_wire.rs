@@ -47,6 +47,10 @@ pub(super) enum PeerFault {
     /// The MAC header is missing or does not match the body.
     #[error("peer lease failed authentication")]
     BadMac,
+    /// The pair TLS handshake failed: a certificate from another CA, a wrong peer name,
+    /// or a refused client certificate.
+    #[error("pair link authentication failed: {0}")]
+    AuthFailed(String),
     /// The body is not a lease message.
     #[error("peer lease malformed: {0}")]
     Malformed(String),
@@ -78,6 +82,11 @@ impl PeerFault {
     /// True when the peer answered but the answer failed verification.
     pub(super) const fn is_rejection(&self) -> bool {
         !matches!(self, Self::Unreachable(_) | Self::Status(_))
+    }
+
+    /// True when the peer could not prove who it is.
+    pub(super) const fn is_auth_failure(&self) -> bool {
+        matches!(self, Self::BadMac | Self::AuthFailed(_))
     }
 }
 
@@ -131,6 +140,14 @@ pub(super) fn check(expect: &Expect<'_>, response: &ClientResponse) -> Result<Pe
     }
     let message: LeaseMessage =
         serde_json::from_slice(&response.body).map_err(|e| PeerFault::Malformed(e.to_string()))?;
+    check_lease(message, expect)
+}
+
+/// Check an authenticated lease message against `expect`; `expect.secret` is not used.
+pub(super) fn check_lease(
+    message: LeaseMessage,
+    expect: &Expect<'_>,
+) -> Result<PeerView, PeerFault> {
     if message.version != LEASE_WIRE_VERSION {
         return Err(PeerFault::Version(message.version));
     }

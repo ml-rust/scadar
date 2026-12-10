@@ -23,7 +23,6 @@ fn pair_engine(id: &str, peer: &str, priority: u32) -> Result<Engine, Box<dyn Er
         mode: HaMode::Pair,
         peer_url: Some("http://127.0.0.1:1".to_owned()),
         peer_id: Some(peer.to_owned()),
-        peer_secret: None,
         poll_ms: 100,
         priority,
         config: Some(HaConfig {
@@ -33,6 +32,7 @@ fn pair_engine(id: &str, peer: &str, priority: u32) -> Result<Engine, Box<dyn Er
             min_plc_reachability_pct: 50,
             require_witness: false,
         }),
+        ..HaSection::default()
     };
     Ok(Engine::new(&l, setup())?)
 }

@@ -263,6 +263,7 @@ impl ApiBackend for HostApi {
             subscribers: self.fanout.len(),
             subscribers_dropped: self.fanout.dropped(),
             auth_events_dropped: self.auth_dropped.load(Ordering::Acquire),
+            pair_rejected: self.probe.state.pair_rejected.load(Ordering::Acquire),
         };
         render(&self.probe.report(), &counts)
     }
