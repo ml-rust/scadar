@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::bypass::{BypassBanner, BypassLimits, RemoveFromServiceRequest};
+use super::bypass::{BypassBanner, BypassEntry, BypassLimits, RemoveFromServiceRequest};
 use super::flood::{FloodChange, FloodConfig, FloodDetector, FloodReport};
 use super::machine::AlarmMachine;
 use super::outcome::AlarmOutcome;
@@ -298,6 +298,27 @@ impl AlarmManager {
         let mut out = vec![AlarmOutcome::Transition(t)];
         self.release_suppression(tag, now_ms, &mut out);
         Ok(out)
+    }
+
+    /// Take the operator state another node holds for `tag` without raising or clearing the
+    /// process condition; see [`AlarmMachine::adopt_operator_state`]. An alarm held back by
+    /// suppression keeps its state unless a bypass arrives, which ends the suppression
+    /// without an outcome. Returns `true` when the state or bypass changed.
+    pub fn adopt_operator_state(
+        &mut self,
+        tag: TagId,
+        acked: bool,
+        bypass: Option<BypassEntry>,
+    ) -> CoreResult<bool> {
+        self.machine_ref(tag)?;
+        if self.suppressed.contains_key(&tag) {
+            if bypass.is_none() {
+                return Ok(false);
+            }
+            self.suppressed.remove(&tag);
+        }
+        self.machine_mut(tag)
+            .map(|m| m.adopt_operator_state(acked, bypass))
     }
 
     /// Return `tag` to service. Re-entry is not counted as an annunciation.

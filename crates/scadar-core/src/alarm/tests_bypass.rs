@@ -121,3 +121,41 @@ fn policy_limits_apply_to_inserted_machines() -> CoreResult<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn adopted_operator_state_keeps_the_measured_condition() -> CoreResult<()> {
+    let mut mgr = manager(&[1])?;
+    mgr.evaluate(TagId(1), true, Quality::Good, 1_000)?;
+    let shelve = BypassEntry {
+        tag_id: TagId(9),
+        kind: BypassCategory::Shelved,
+        expires_at_ms: 5_000,
+        reason: "r".to_owned(),
+        by: "eng".to_owned(),
+        work_order: None,
+    };
+    assert!(mgr.adopt_operator_state(TagId(1), true, Some(shelve))?);
+    let m = mgr
+        .machine(TagId(1))
+        .ok_or(CoreError::AlarmTagNotFound { tag_id: 1 })?;
+    assert_eq!(m.state(), AlarmState::Shelved);
+    assert_eq!(m.bypass_entry().map(|b| b.tag_id), Some(TagId(1)));
+    assert!(m.is_condition_active());
+    assert!(mgr.adopt_operator_state(TagId(1), true, None)?);
+    assert_eq!(
+        mgr.machine(TagId(1)).map(AlarmMachine::state),
+        Some(AlarmState::AckActive)
+    );
+    assert!(!mgr.adopt_operator_state(TagId(1), true, None)?);
+    mgr.evaluate(TagId(1), false, Quality::Good, 2_000)?;
+    assert!(mgr.adopt_operator_state(TagId(1), false, None)?);
+    assert_eq!(
+        mgr.machine(TagId(1)).map(AlarmMachine::state),
+        Some(AlarmState::UnackCleared)
+    );
+    assert!(matches!(
+        mgr.adopt_operator_state(TagId(7), true, None),
+        Err(CoreError::AlarmTagNotFound { tag_id: 7 })
+    ));
+    Ok(())
+}

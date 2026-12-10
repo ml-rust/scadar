@@ -285,6 +285,33 @@ impl AlarmMachine {
         self.apply(AlarmEvent::ReturnToService, now_ms)
     }
 
+    /// Take the operator state another node holds for this alarm: whether no
+    /// acknowledgement is pending and the active shelve or out-of-service record.
+    ///
+    /// The process condition stays as this machine measured it; only the lifecycle state is
+    /// rebuilt from it: a bypass gives `Shelved` or `OutOfService`, otherwise an active
+    /// condition gives `AckActive` or `UnackActive` and an inactive one `Normal` or
+    /// `UnackCleared`. No transition is produced and the transition clock is untouched.
+    /// Returns `true` when the state or bypass changed.
+    pub fn adopt_operator_state(&mut self, acked: bool, bypass: Option<BypassEntry>) -> bool {
+        let state = match (&bypass, self.condition_active, acked) {
+            (Some(b), _, _) if b.kind == BypassCategory::Shelved => AlarmState::Shelved,
+            (Some(_), _, _) => AlarmState::OutOfService,
+            (None, true, true) => AlarmState::AckActive,
+            (None, true, false) => AlarmState::UnackActive,
+            (None, false, true) => AlarmState::Normal,
+            (None, false, false) => AlarmState::UnackCleared,
+        };
+        let bypass = bypass.map(|b| BypassEntry {
+            tag_id: self.tag_id,
+            ..b
+        });
+        let changed = state != self.state || bypass != self.bypass;
+        self.state = state;
+        self.bypass = bypass;
+        changed
+    }
+
     /// End an expired shelve or out-of-service window.
     ///
     /// Returns `Ok(None)` when no bypass is active or its deadline has not been reached;
