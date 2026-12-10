@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-10
+
 ### Added
 
 - `operator screens`: operators with only a browser can sign in to the node, see its alarms update live with unacknowledged and high-priority alarms first, and acknowledge or shelve them as their role allows. Open the node's address in a browser; see Operator Screens in the operations guide. Rust users: `ApiBackend` gains defaulted methods the screens use.
@@ -187,7 +189,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/ml-rust/scadar/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/ml-rust/scadar/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/ml-rust/scadar/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/ml-rust/scadar/compare/v0.13.0...v0.14.0
