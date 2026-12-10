@@ -532,14 +532,15 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/api/auth/methods` | none | Sign-in methods as `{"password":true,"oidc":bool}`. |
 | GET | `/api/session` | session | Signed-in `user`, `role`, `node`, and whether the role may acknowledge (`can_ack`) or shelve (`can_shelve`). |
 | POST | `/api/logout` | session | Ends the session and clears the cookie. Body `{}`. |
-| GET | `/api/alarms` | session with telemetry view | Alarms needing attention as `{"alarms":[...]}`: `tag`, `priority`, `state`, `since_ms`, `message`, and for a shelved or out-of-service alarm `bypass_until_ms`, `bypass_by`, `bypass_reason`. |
+| GET | `/api/alarms` | session with telemetry view | Alarms needing attention as `{"alarms":[...],"rev":N}`: `tag`, `priority`, `state`, `since_ms`, `message`, and for a shelved or out-of-service alarm `bypass_until_ms`, `bypass_by`, `bypass_reason`. `rev` grows by one with each change to the list. |
+| GET | `/api/tags` | session with telemetry view | Catalog tags as `{"tags":[...]}`: `id`, `name`, `data_type`, and `unit` when the catalog sets one. |
 | GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
 | POST | `/api/control` | session; role checked per action | Operator action. |
 | GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
 | GET | `/api/history/raw` | session with telemetry view | Stored samples of one tag. See History Queries. |
 | GET | `/api/history/agg` | session with telemetry view | Interval aggregates of one tag. See History Queries. |
 | POST | `/api/incident/export` | session with audit export | Signed incident bundle. Body `{"from","to"}`, each Unix milliseconds or an RFC 3339 string. See [Incident Bundle](#incident-bundle). |
-| GET | `/ws` | session (header, cookie, or `token` query) | WebSocket live feed. |
+| GET | `/ws` | session (header, cookie, or `token` query) | WebSocket live feed. Add `alarms=1` to the query for alarm change notices. |
 | POST | `/api/config/stage` | session with config edit | Body is the new configuration YAML (`application/yaml`). See Config Reload. |
 | POST | `/api/config/approve/<id>` | session with config edit | Second-engineer approval of a staged configuration. |
 | POST | `/api/config/apply/<id>` | session with config edit | Make a staged configuration live. |
@@ -587,9 +588,10 @@ Sessions end after 12 hours. After the idle timeout (default 15 minutes) a sessi
 Open `http://<node>:<port>/` (or `https://` with `http.tls` set) in a browser. The node serves the screens itself: no install, no internet access, no external fonts or scripts.
 
 - **Sign-in**: username and password. An account with a second factor is then asked for its six-digit code. With `auth.oidc` set, a "Sign in with directory" link appears.
-- **Alarms**: every alarm that is active, unacknowledged, shelved, out of service, or has bad quality, refreshed every 2 seconds. Unacknowledged and higher-priority alarms come first. State is written out in words as well as shown in colour.
+- **Alarms**: every alarm that is active, unacknowledged, shelved, out of service, or has bad quality. The list refreshes as soon as an alarm changes, and every 15 seconds as a fallback. Unacknowledged and higher-priority alarms come first. State is written out in words as well as shown in colour.
+- **Values**: every catalog tag with its value and unit, quality, and last change time, updated live. Type in the filter box to match tag names or units. Large catalogs show 500 rows per page. Quality other than good is written out, and bad or stale rows are also marked. For a value from the live feed, the last change time is when the browser received the change.
 - **Actions**: Acknowledge needs a role with `ack_alarm`; Shelve and Unshelve need `manage_bypass`. Buttons appear only for roles that hold the permission. Shelve asks for a duration and a reason. Each action is audited like the same call to `POST /api/control`.
-- **Header**: node id, user and role, connection state (`Live` or `Reconnecting…`), and Sign out.
+- **Header**: node id, user and role, live feed state, and Sign out. `Live` means the screens get changes as they happen. `Reconnecting` means the feed is lost: the screens retry after 1 second, then wait twice as long each time, up to 30 seconds.
 
 The screens work with a keyboard alone and fit a 1280×800 control-room display or a tablet. They send a strict Content-Security-Policy, so a browser runs no inline script or style. A session idle past the idle timeout drops to viewer, and the node then refuses its actions with a message on screen.
 
@@ -669,6 +671,7 @@ Connect to `GET /ws` with a standard RFC 6455 handshake (version 13).
 - If an `Origin` header is sent, it must match the `Host` header. Otherwise the server answers 403.
 - Authenticate with the bearer header, the session cookie, or the `token` query parameter. The query form is for clients that cannot set headers. URLs are often logged by proxies and servers, so the token can leak into logs. Prefer the cookie or header.
 - The first binary message is a snapshot of all tags. Later binary messages are deltas, sent about every `http.tick_ms`.
+- With `alarms=1` in the query, text messages `{"type":"alarms","rev":N}` also arrive: one after connecting, then one when the alarm list changes. Fetch `GET /api/alarms` to get the list. Without `alarms=1`, the feed sends only binary messages.
 - Each entry is 13 bytes: tag id (u32), value (f64), quality (u8). Messages carry one or more entries. Non-finite values are skipped.
 - The server pings every 15 s. A client silent for 30 s is closed with 1001. Client frames must be masked and at most 4096 bytes.
 - A client that falls behind is dropped with close code 1008. Reconnect to get a new snapshot.

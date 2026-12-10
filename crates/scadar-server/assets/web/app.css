@@ -93,3 +93,20 @@ dialog .actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
   th, td { padding: 0.4rem; }
   td.msg { min-width: 12rem; }
 }
+
+/* Screen tabs. */
+.tabs { display: flex; gap: 0.25rem; margin-bottom: 0.75rem; border-bottom: 2px solid var(--line); }
+.tabs [role="tab"] { border-bottom: none; border-radius: 0.25rem 0.25rem 0 0; background: #c4c4c4; }
+.tabs [aria-selected="true"] { background: var(--panel); font-weight: 700; border-color: var(--text); }
+
+/* Live values: quality is written out; bad and stale rows are also marked. */
+.filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.filter input { min-width: 16rem; }
+td.value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.q-uncertain td.quality { font-style: italic; }
+.q-bad td.quality, .q-stale td.quality { font-weight: 700; }
+.q-bad td.quality::before { content: "\2716 "; }
+.q-stale td.quality::before { content: "\25F7 "; }
+.q-bad td.value, .q-stale td.value { color: var(--muted); font-style: italic; }
+.q-bad th, .q-stale th { border-left: 0.4rem solid var(--muted); }
+.pager { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }

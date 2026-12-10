@@ -17,6 +17,7 @@ mod stream;
 #[cfg(test)]
 mod tests;
 mod ws;
+mod ws_alarms;
 mod ws_client;
 
 pub use auth::SESSION_COOKIE;
@@ -29,6 +30,7 @@ pub use server::{HttpHandle, HttpLimits, HttpServer};
 pub use state::{
     ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, HealthView, MAX_TOKEN_LEN, OidcCallback,
     OidcRedirect, OperatorRequest, OperatorResponse, SessionInfo, SessionToken, SignedLease,
+    TagMeta,
 };
 pub use ws::MAX_CLIENT_PAYLOAD;
 pub use ws_client::{

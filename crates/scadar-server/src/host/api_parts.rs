@@ -22,6 +22,7 @@ use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
 use crate::engine::EngineInput;
+use crate::http::TagMeta;
 
 /// Most sessions held at once.
 const MAX_SESSIONS: usize = 1_024;
@@ -39,6 +40,8 @@ pub(super) struct ApiParts {
     pub(super) auth_dropped: Arc<AtomicU64>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
+    /// Catalog metadata listed by `GET /api/tags`.
+    pub(super) catalog: Arc<[TagMeta]>,
     pub(super) users: Arc<UserBook>,
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
@@ -62,6 +65,7 @@ impl HostApi {
             auth_dropped: parts.auth_dropped,
             clock: parts.clock,
             tags: parts.tags,
+            catalog: parts.catalog,
             users: parts.users,
             sessions: SessionTable::new(MAX_SESSIONS)?,
             db_path: parts.db_path,

@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `operator screens`: operators can watch every tag's value, unit, quality, and last change time update live on a new Values tab, alarm changes reach the Alarms tab at once, and the header shows whether the live feed is connected. Open the Values tab after sign-in; see Operator Screens in the operations guide.
+
+### Changed
+
+- `web API`: `GET /api/alarms` now answers `{"alarms": [...], "rev": N}` instead of a bare list, so clients can tell when the list changed. Read the rows from the `alarms` field.
+
 ## [0.17.0] - 2026-12-10
 
 ### Added

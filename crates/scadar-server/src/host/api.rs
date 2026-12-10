@@ -28,7 +28,7 @@ use super::user_book::UserBook;
 use crate::engine::{AlarmView, EngineInput};
 use crate::http::{
     ApiBackend, ApiError, HealthView, OidcCallback, OidcRedirect, OperatorRequest,
-    OperatorResponse, SessionInfo, SessionToken, SignedLease,
+    OperatorResponse, SessionInfo, SessionToken, SignedLease, TagMeta,
 };
 use scadar_drivers::Clock;
 
@@ -48,6 +48,8 @@ pub(super) struct HostApi {
     pub(super) auth_dropped: Arc<AtomicU64>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
+    /// Catalog metadata listed by `GET /api/tags`.
+    pub(super) catalog: Arc<[TagMeta]>,
     pub(super) users: Arc<UserBook>,
     pub(super) sessions: SessionTable,
     pub(super) db_path: PathBuf,
@@ -340,6 +342,14 @@ impl ApiBackend for HostApi {
 
     fn alarms(&self) -> Vec<AlarmView> {
         self.probe.state.alarms.rows()
+    }
+
+    fn alarm_rev(&self) -> u64 {
+        self.probe.state.alarms.rev()
+    }
+
+    fn tags(&self) -> Vec<TagMeta> {
+        self.catalog.to_vec()
     }
 
     fn oidc_enabled(&self) -> bool {

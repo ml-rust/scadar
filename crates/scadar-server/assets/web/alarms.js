@@ -1,10 +1,11 @@
-// Alarm list: polled from /api/alarms, sorted unacknowledged and high priority first.
+// Alarm list from /api/alarms, sorted unacknowledged and high priority first. It is fetched
+// again on each change notice from the live feed, and polled slowly as a fallback.
 
 import { ApiError, getJson, postJson } from './api.js';
 import { button, byId, el, setText, show } from './dom.js';
 import { openShelve } from './shelve.js';
 
-const POLL_MS = 2000;
+const POLL_MS = 15000;
 const RETRY_MIN_MS = 5000;
 const RETRY_MAX_MS = 30000;
 
@@ -20,7 +21,6 @@ const STATE_RANK = { unack_active: 0, unack_cleared: 1, ack_active: 2, normal: 3
 const PRIORITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, advisory: 4 };
 
 let session = null;
-let setConn = () => {};
 let onSignedOut = () => {};
 let timer = 0;
 let shown = '';
@@ -28,6 +28,8 @@ let shown = '';
 let pollSeq = 0;
 // Delay before the next retry after a failed poll; reset by a success.
 let retryMs = RETRY_MIN_MS;
+// Revision of the list last shown, from /api/alarms; -1 before the first reply.
+let shownRev = -1;
 
 const unacked = (a) => a.state === 'unack_active' || a.state === 'unack_cleared';
 
@@ -110,8 +112,8 @@ async function poll() {
   try {
     const reply = await getJson('/api/alarms');
     if (seq !== pollSeq) return;
-    setConn(true);
     retryMs = RETRY_MIN_MS;
+    if (Number.isFinite(reply.rev)) shownRev = reply.rev;
     render(Array.isArray(reply.alarms) ? reply.alarms : []);
   } catch (err) {
     if (seq !== pollSeq) return;
@@ -119,7 +121,6 @@ async function poll() {
       onSignedOut();
       return;
     }
-    setConn(false);
     wait = retryMs;
     retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
   }
@@ -134,13 +135,18 @@ export function refreshNow() {
   poll();
 }
 
-/** Start the list for `who`; `conn(live)` reports polling health, `out()` a lost session. */
-export function startAlarms(who, conn, out) {
+/** Fetch the list now when the live feed announces a revision not yet shown. */
+export function alarmNotice(rev) {
+  if (rev !== shownRev) refreshNow();
+}
+
+/** Start the list for `who`; `out()` runs when the session is gone. */
+export function startAlarms(who, out) {
   session = who;
-  setConn = conn;
   onSignedOut = out;
   pollSeq += 1;
   shown = '';
+  shownRev = -1;
   retryMs = RETRY_MIN_MS;
   refreshNow();
 }

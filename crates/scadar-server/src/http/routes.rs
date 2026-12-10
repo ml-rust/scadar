@@ -10,7 +10,9 @@ use super::request::Request;
 use super::response::{JSON, NDJSON, PROMETHEUS, Response};
 use super::routes_config;
 use super::routes_oidc::{self, OIDC_PREFIX};
-use super::routes_ui::{self, ALARMS_PATH, LOGOUT_PATH, METHODS_PATH, SESSION_PATH, UI_PREFIX};
+use super::routes_ui::{
+    self, ALARMS_PATH, LOGOUT_PATH, METHODS_PATH, SESSION_PATH, TAGS_PATH, UI_PREFIX,
+};
 use super::state::{ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, OperatorRequest};
 
 /// Default `limit` of `GET /api/audit`.
@@ -30,12 +32,13 @@ const INCIDENT_PATH: &str = "/api/incident/export";
 /// Prefix of the configuration reload routes.
 const CONFIG_PREFIX: &str = "/api/config/";
 
-const KNOWN_PATHS: [&str; 17] = [
+const KNOWN_PATHS: [&str; 18] = [
     "/",
     METHODS_PATH,
     SESSION_PATH,
     LOGOUT_PATH,
     ALARMS_PATH,
+    TAGS_PATH,
     "/healthz",
     "/readyz",
     "/metrics",
@@ -67,6 +70,7 @@ pub(super) fn handle(backend: &dyn ApiBackend, req: &mut Request, peer: &str) ->
         ("GET", SESSION_PATH) => routes_ui::session(backend, req),
         ("POST", LOGOUT_PATH) => routes_ui::logout(backend, req),
         ("GET", ALARMS_PATH) => routes_ui::alarms(backend, req),
+        ("GET", TAGS_PATH) => routes_ui::tags(backend, req),
         ("GET", "/healthz") => Ok(health(backend, true)),
         ("GET", "/readyz") => Ok(health(backend, false)),
         ("GET", "/metrics") => Ok(Response::ok(PROMETHEUS, backend.metrics().into_bytes())),

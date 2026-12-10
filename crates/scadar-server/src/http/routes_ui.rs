@@ -8,7 +8,7 @@ use super::auth::{self, TokenSource};
 use super::error::ApiError;
 use super::request::Request;
 use super::response::Response;
-use super::state::ApiBackend;
+use super::state::{ApiBackend, TagMeta};
 use crate::engine::AlarmView;
 use scadar_core::Permission;
 
@@ -22,6 +22,8 @@ pub(super) const SESSION_PATH: &str = "/api/session";
 pub(super) const LOGOUT_PATH: &str = "/api/logout";
 /// Alarms needing attention.
 pub(super) const ALARMS_PATH: &str = "/api/alarms";
+/// Catalog metadata of every tag.
+pub(super) const TAGS_PATH: &str = "/api/tags";
 
 /// Serve an embedded file with `Cache-Control: no-cache` and a strong `ETag`; a matching
 /// `If-None-Match` answers `304`.
@@ -103,10 +105,36 @@ pub(super) fn logout(backend: &dyn ApiBackend, req: &Request) -> Result<Response
 #[derive(Serialize)]
 struct AlarmsReply {
     alarms: Vec<AlarmView>,
+    rev: u64,
 }
 
-/// Alarms needing attention; needs `view_telemetry`.
+/// Alarms needing attention and the list's revision; needs `view_telemetry`.
+///
+/// The revision is read first, so the rows are at least as new as it.
 pub(super) fn alarms(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> {
+    auth::require(
+        backend,
+        req,
+        TokenSource::HeaderOrCookie,
+        Permission::ViewTelemetry,
+    )?;
+    let rev = backend.alarm_rev();
+    Ok(Response::json(
+        (200, "OK"),
+        &AlarmsReply {
+            alarms: backend.alarms(),
+            rev,
+        },
+    ))
+}
+
+#[derive(Serialize)]
+struct TagsReply {
+    tags: Vec<TagMeta>,
+}
+
+/// Catalog metadata of every tag (id, name, unit, data type); needs `view_telemetry`.
+pub(super) fn tags(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> {
     auth::require(
         backend,
         req,
@@ -115,8 +143,8 @@ pub(super) fn alarms(backend: &dyn ApiBackend, req: &Request) -> Result<Response
     )?;
     Ok(Response::json(
         (200, "OK"),
-        &AlarmsReply {
-            alarms: backend.alarms(),
+        &TagsReply {
+            tags: backend.tags(),
         },
     ))
 }

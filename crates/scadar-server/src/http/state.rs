@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::mpsc::Receiver;
 
-use scadar_core::{Role, TagValue, VtqSample};
+use scadar_core::{Role, TagDataType, TagValue, VtqSample};
 use scadar_store::{AggregateSpec, HistorianSample, IntervalAggregate};
 use serde::{Deserialize, Serialize};
 
@@ -156,6 +156,15 @@ pub trait ApiBackend: Send + Sync {
     fn alarms(&self) -> Vec<AlarmView> {
         Vec::new()
     }
+    /// Revision of [`ApiBackend::alarms`], bumped whenever the list changes; WebSocket
+    /// clients that ask for alarm notices get it on each change. The default is 0.
+    fn alarm_rev(&self) -> u64 {
+        0
+    }
+    /// Catalog metadata of every tag, for the operator screens. The default lists none.
+    fn tags(&self) -> Vec<TagMeta> {
+        Vec::new()
+    }
     /// True when directory sign-in (`auth.oidc`) is configured. The default is false.
     fn oidc_enabled(&self) -> bool {
         false
@@ -171,6 +180,20 @@ pub trait ApiBackend: Send + Sync {
         let _ = nonce;
         Err(ApiError::NotFound)
     }
+}
+
+/// Catalog metadata of one tag, as listed by `GET /api/tags`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagMeta {
+    /// Numeric tag id, as carried by the WebSocket deltas and `GET /api/cvt`.
+    pub id: u32,
+    /// Catalog tag name.
+    pub name: String,
+    /// Engineering units, when the catalog declares them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// Engineering data type.
+    pub data_type: TagDataType,
 }
 
 /// Authorization redirect of a directory sign-in.

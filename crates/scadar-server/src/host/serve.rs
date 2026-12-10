@@ -23,7 +23,7 @@ use super::user_book::UserBook;
 use super::web_tls::{self, ExpiryWatch};
 use crate::config::LoadedConfig;
 use crate::engine::EngineInput;
-use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer};
+use crate::http::{ApiBackend, HttpHandle, HttpLimits, HttpServer, TagMeta};
 
 /// Host state the HTTP backend reads and drives.
 pub(super) struct ServeParts {
@@ -137,6 +137,17 @@ pub(super) fn start_http(
         .iter()
         .map(|t| (t.name.clone(), (t.id, t.data_type)))
         .collect();
+    let catalog = loaded
+        .catalog
+        .tags
+        .iter()
+        .map(|t| TagMeta {
+            id: t.id,
+            name: t.name.clone(),
+            unit: t.unit.clone(),
+            data_type: t.data_type,
+        })
+        .collect();
     let incident = IncidentParts {
         signer: secrets::signer(&cfg.audit)?,
     };
@@ -149,6 +160,7 @@ pub(super) fn start_http(
         auth_dropped: parts.auth_dropped,
         clock: Arc::clone(&options.clock),
         tags,
+        catalog,
         users: parts.users,
         db_path: parts.db_path,
         tick_ms: parts.tick_ms,

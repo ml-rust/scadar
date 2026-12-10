@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
-use scadar_core::{Quality, Role, TagId, TagValue, VtqSample};
+use scadar_core::{Quality, Role, TagDataType, TagId, TagValue, VtqSample};
 
 use crate::http::error::ApiError;
 use crate::http::request::{Request, read_request};
@@ -9,7 +9,7 @@ use crate::http::response::Response;
 use crate::http::server::HttpLimits;
 use crate::http::state::{
     ApiBackend, HealthView, OperatorRequest, OperatorResponse, SessionInfo, SessionToken,
-    SignedLease,
+    SignedLease, TagMeta,
 };
 
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -162,6 +162,23 @@ impl ApiBackend for MockBackend {
 
     fn node_id(&self) -> String {
         "node-a".to_owned()
+    }
+
+    fn tags(&self) -> Vec<TagMeta> {
+        vec![
+            TagMeta {
+                id: 1,
+                name: "FLOW".to_owned(),
+                unit: Some("m3/h".to_owned()),
+                data_type: TagDataType::Float,
+            },
+            TagMeta {
+                id: 2,
+                name: "PUMP.RUN".to_owned(),
+                unit: None,
+                data_type: TagDataType::Bool,
+            },
+        ]
     }
 
     fn ha_lease(&self, nonce: &str) -> Result<SignedLease, ApiError> {

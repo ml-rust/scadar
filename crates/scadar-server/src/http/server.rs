@@ -13,6 +13,7 @@ use super::routes;
 use super::state::ApiBackend;
 use super::stream::HttpStream;
 use super::ws;
+use super::ws_alarms::{self, AlarmWatch};
 
 const ACCEPT_IDLE: Duration = Duration::from_millis(20);
 const REJECT_TIMEOUT_MS: u64 = 1_000;
@@ -292,7 +293,8 @@ fn serve_connection(stream: TcpStream, peer: SocketAddr, shared: &Shared) {
                     .is_ok()
                 {
                     let ping = Duration::from_millis(limits.ws_ping_ms);
-                    ws::serve(&mut reader, backend, &feed, ping, &shared.stop);
+                    let alarms = ws_alarms::wanted(&req).then(AlarmWatch::default);
+                    ws::serve(&mut reader, backend, &feed, ping, &shared.stop, alarms);
                     let _closed = reader.get_mut().close_write();
                 }
             }

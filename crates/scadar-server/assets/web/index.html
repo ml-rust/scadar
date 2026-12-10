@@ -35,7 +35,11 @@
     </form>
     <p id="oidc-row" hidden><a href="/auth/oidc/login">Sign in with directory</a></p>
   </section>
-  <section id="alarms" hidden aria-labelledby="alarms-title">
+  <div id="tabs" class="tabs" role="tablist" aria-label="Screens" hidden>
+    <button type="button" id="tab-alarms" role="tab" aria-controls="alarms" aria-selected="true">Alarms</button>
+    <button type="button" id="tab-values" role="tab" aria-controls="values" aria-selected="false" tabindex="-1">Values</button>
+  </div>
+  <section id="alarms" role="tabpanel" hidden aria-labelledby="alarms-title">
     <h1 id="alarms-title">Alarms <span id="alarm-count" class="count"></span></h1>
     <p id="alarm-error" class="error" role="alert"></p>
     <div class="table-wrap">
@@ -54,6 +58,33 @@
       </table>
     </div>
     <p id="alarm-empty" hidden>No alarms need attention.</p>
+  </section>
+  <section id="values" role="tabpanel" hidden aria-labelledby="values-title">
+    <h1 id="values-title">Values <span id="value-count" class="count"></span></h1>
+    <p id="value-error" class="error" role="alert"></p>
+    <div class="filter">
+      <label for="value-filter">Filter by tag or unit</label>
+      <input id="value-filter" type="search" maxlength="128" autocomplete="off">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Tag</th>
+            <th scope="col">Value</th>
+            <th scope="col">Quality</th>
+            <th scope="col">Last change</th>
+          </tr>
+        </thead>
+        <tbody id="value-rows"></tbody>
+      </table>
+    </div>
+    <p id="value-empty" hidden>No tags match.</p>
+    <div id="value-pager" class="pager" hidden>
+      <button type="button" id="value-prev">Previous page</button>
+      <span id="value-page" aria-live="polite"></span>
+      <button type="button" id="value-next">Next page</button>
+    </div>
   </section>
 </main>
 <dialog id="shelve-dialog" aria-labelledby="shelve-title">

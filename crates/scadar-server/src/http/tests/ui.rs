@@ -26,6 +26,8 @@ fn shell_and_assets_carry_csp_and_types() -> TestResult {
         ("/ui/app.css", "text/css; charset=utf-8"),
         ("/ui/app.js", "text/javascript; charset=utf-8"),
         ("/ui/alarms.js", "text/javascript; charset=utf-8"),
+        ("/ui/values.js", "text/javascript; charset=utf-8"),
+        ("/ui/live.js", "text/javascript; charset=utf-8"),
     ];
     for (path, content_type) in cases {
         let resp = call(&backend, &get(path, ""))?;
@@ -163,7 +165,27 @@ fn alarms_need_a_session() -> TestResult {
     let ok = call(&backend, &get("/api/alarms", &cookie(OPERATOR_TOKEN)))?;
     assert_eq!(ok.status(), 200);
     let body: serde_json::Value = serde_json::from_slice(ok.body())?;
-    assert_eq!(body, serde_json::json!({ "alarms": [] }));
+    assert_eq!(body, serde_json::json!({ "alarms": [], "rev": 0 }));
+    Ok(())
+}
+
+#[test]
+fn tags_list_catalog_metadata_for_telemetry_viewers() -> TestResult {
+    let backend = MockBackend::new();
+    assert_eq!(call(&backend, &get("/api/tags", ""))?.status(), 401);
+    let ok = call(&backend, &get("/api/tags", &cookie(AUDITOR_TOKEN)))?;
+    assert_eq!(ok.status(), 200);
+    assert!(render(&ok)?.contains("Cache-Control: no-store\r\n"));
+    let body: serde_json::Value = serde_json::from_slice(ok.body())?;
+    assert_eq!(
+        body,
+        serde_json::json!({ "tags": [
+            { "id": 1, "name": "FLOW", "unit": "m3/h", "data_type": "float" },
+            { "id": 2, "name": "PUMP.RUN", "data_type": "bool" },
+        ] })
+    );
+    let post = "POST /api/tags HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+    assert_eq!(call(&backend, post)?.status(), 405);
     Ok(())
 }
 

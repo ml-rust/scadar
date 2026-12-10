@@ -49,7 +49,7 @@ pub use http::{
     DEFAULT_AUDIT_LIMIT, HA_LEASE_PATH, HA_MAC_HEADER, HealthView, HttpHandle, HttpLimits,
     HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD, MAX_SERVER_PAYLOAD, MAX_TOKEN_LEN,
     OidcCallback, OidcRedirect, OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo,
-    SessionToken, SignedLease, WsClient, WsMessage, decode_deltas, encode_masked_frame,
+    SessionToken, SignedLease, TagMeta, WsClient, WsMessage, decode_deltas, encode_masked_frame,
     parse_server_frame, send_request,
 };
 pub use incident::{

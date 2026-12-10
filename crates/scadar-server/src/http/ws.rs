@@ -15,6 +15,7 @@ use super::request::Request;
 use super::response::{HSTS, push_security_headers};
 use super::state::ApiBackend;
 use super::stream::HttpStream;
+use super::ws_alarms::AlarmWatch;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// Largest client frame payload accepted, in bytes.
@@ -340,6 +341,7 @@ fn keepalive<W: Write>(
 ///
 /// Sends the current snapshot first, then one binary frame per feed batch, and a ping
 /// every `ping`; closes with 1001 when no client frame arrives within two intervals.
+/// With `alarms` set, also sends a text notice on each alarm list change.
 ///
 /// Frames go out through `reader.get_mut()`, so one stream serves both directions.
 pub(super) fn serve(
@@ -348,6 +350,7 @@ pub(super) fn serve(
     feed: &Receiver<Vec<VtqSample>>,
     ping: Duration,
     stop: &AtomicBool,
+    mut alarms: Option<AlarmWatch>,
 ) {
     if reader.get_ref().set_read_timeout(POLL).is_err() {
         return;
@@ -367,7 +370,9 @@ pub(super) fn serve(
             send(reader.get_mut(), &close_frame(CLOSE_GOING_AWAY));
             return;
         }
+        let notice = alarms.as_mut().and_then(|w| w.due(backend));
         if pump_feed(reader.get_mut(), feed) == Next::Done
+            || notice.is_some_and(|f| send(reader.get_mut(), &f) == Next::Done)
             || keepalive(reader.get_mut(), ping, last_rx, &mut next_ping) == Next::Done
         {
             return;

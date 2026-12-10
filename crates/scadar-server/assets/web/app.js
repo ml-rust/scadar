@@ -1,25 +1,62 @@
-// Entry point: pick the sign-in or alarm screen and run the header.
+// Entry point: pick the sign-in or operator screens, switch tabs, and run the header.
 
 import { ApiError, postJson, getJson } from './api.js';
-import { refreshNow, startAlarms, stopAlarms } from './alarms.js';
+import { alarmNotice, refreshNow, startAlarms, stopAlarms } from './alarms.js';
 import { byId, setText, show } from './dom.js';
+import { startLive, stopLive } from './live.js';
 import { closeShelve, initShelve } from './shelve.js';
 import { initSignIn, showSignIn } from './signin.js';
+import { applyDeltas, initValues, startValues, stopValues } from './values.js';
 
-function setConn(live) {
+const TABS = [
+  ['tab-alarms', 'alarms'],
+  ['tab-values', 'values'],
+];
+let current = 'tab-alarms';
+
+/** Header state of the live feed: live, or reconnecting with the next retry delay. */
+function setConn(live, retryMs) {
   const conn = byId('conn');
-  setText(conn, live ? 'Live' : 'Reconnecting…');
+  const secs = Math.round(retryMs / 1000);
+  setText(conn, live ? 'Live' : `Reconnecting (retry in ${secs} s)`);
   conn.className = live ? 'conn conn-live' : 'conn conn-down';
 }
 
+function selectTab(id, focus) {
+  current = id;
+  for (const [tab, panel] of TABS) {
+    const on = tab === id;
+    const button = byId(tab);
+    button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
+    show(byId(panel), on);
+  }
+  if (focus) byId(id).focus();
+}
+
+function onTabKey(event) {
+  const at = TABS.findIndex(([tab]) => tab === current);
+  let next = -1;
+  if (event.key === 'ArrowRight') next = (at + 1) % TABS.length;
+  else if (event.key === 'ArrowLeft') next = (at + TABS.length - 1) % TABS.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = TABS.length - 1;
+  if (next < 0) return;
+  event.preventDefault();
+  selectTab(TABS[next][0], true);
+}
+
 function signedOut() {
+  stopLive();
   stopAlarms();
+  stopValues();
   closeShelve();
   setText(byId('node'), '');
   setText(byId('who'), '');
   setText(byId('conn'), '');
   show(byId('bar'), false);
-  show(byId('alarms'), false);
+  show(byId('tabs'), false);
+  for (const [, panel] of TABS) show(byId(panel), false);
   showSignIn();
 }
 
@@ -52,9 +89,14 @@ async function enter() {
   show(byId('signin'), false);
   setText(byId('node'), session.node || '-');
   setText(byId('who'), `${session.user} (${session.role})`);
+  setText(byId('conn'), 'Connecting…');
+  byId('conn').className = 'conn conn-down';
   show(byId('bar'), true);
-  show(byId('alarms'), true);
-  startAlarms(session, setConn, signedOut);
+  show(byId('tabs'), true);
+  selectTab(current, false);
+  startAlarms(session, signedOut);
+  startValues(signedOut);
+  startLive({ values: applyDeltas, alarms: alarmNotice, state: setConn });
 }
 
 async function signOut() {
@@ -68,5 +110,10 @@ async function signOut() {
 
 initSignIn(enter);
 initShelve(refreshNow);
+initValues();
+for (const [tab] of TABS) {
+  byId(tab).addEventListener('click', () => selectTab(tab, false));
+  byId(tab).addEventListener('keydown', onTabKey);
+}
 byId('signout').addEventListener('click', signOut);
 enter();
