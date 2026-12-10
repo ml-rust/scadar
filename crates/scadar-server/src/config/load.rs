@@ -6,6 +6,7 @@ pub use scadar_worm::sha256_hex;
 use serde::Deserialize;
 
 use super::error::{ServerError, ServerResult};
+use super::hmi::{LoadedMimic, load_mimics};
 use super::model::{SERVER_SCHEMA_VERSION, ServerConfig};
 use super::validate::validate;
 
@@ -31,6 +32,8 @@ pub struct LoadedConfig {
     pub catalog_path: PathBuf,
     /// Origin and digests of the configuration and catalog bytes.
     pub source: ConfigSource,
+    /// Sanitised process graphics of `hmi.mimics`, in configuration order.
+    pub mimics: Vec<LoadedMimic>,
 }
 
 #[derive(Deserialize)]
@@ -82,12 +85,12 @@ pub fn load_text_scoped(text: &str, dir: &Path) -> ServerResult<LoadedConfig> {
     load_parsed(text, dir, true)
 }
 
-/// True when `catalog` joined onto `dir` cannot leave `dir`.
-fn stays_inside(catalog: &Path, dir: &Path) -> bool {
-    let plain = catalog
+/// True when `path` joined onto `dir` cannot leave `dir`.
+pub(super) fn stays_inside(path: &Path, dir: &Path) -> bool {
+    let plain = path
         .components()
         .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    plain && !catalog.has_root() && dir.join(catalog).starts_with(dir)
+    plain && !path.has_root() && dir.join(path).starts_with(dir)
 }
 
 fn load_parsed(text: &str, dir: &Path, scoped: bool) -> ServerResult<LoadedConfig> {
@@ -106,6 +109,8 @@ fn load_parsed(text: &str, dir: &Path, scoped: bool) -> ServerResult<LoadedConfi
     if !issues.is_empty() {
         return Err(ServerError::Validation { issues });
     }
+    let mimics = load_mimics(&config, &catalog, dir, scoped)
+        .map_err(|issues| ServerError::Validation { issues })?;
     Ok(LoadedConfig {
         config,
         catalog,
@@ -115,5 +120,6 @@ fn load_parsed(text: &str, dir: &Path, scoped: bool) -> ServerResult<LoadedConfi
             config_sha: sha256_hex(text.as_bytes()),
             catalog_sha: sha256_hex(catalog_text.as_bytes()),
         },
+        mimics,
     })
 }

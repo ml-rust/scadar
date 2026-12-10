@@ -7,7 +7,7 @@ use super::assets;
 use super::auth::{self, TokenSource};
 use super::error::ApiError;
 use super::request::Request;
-use super::response::Response;
+use super::response::{Response, SVG};
 use super::state::{ApiBackend, TagMeta};
 use crate::engine::AlarmView;
 use scadar_core::Permission;
@@ -24,6 +24,13 @@ pub(super) const LOGOUT_PATH: &str = "/api/logout";
 pub(super) const ALARMS_PATH: &str = "/api/alarms";
 /// Catalog metadata of every tag.
 pub(super) const TAGS_PATH: &str = "/api/tags";
+/// Process graphics: id and title of each.
+pub(super) const MIMICS_PATH: &str = "/api/mimics";
+/// One process graphic's sanitised SVG, by id.
+pub(super) const MIMICS_PREFIX: &str = "/api/mimics/";
+/// Content Security Policy of a served mimic SVG: nothing runs or loads, should the file
+/// be opened directly; same-origin stylesheets only.
+pub(super) const MIMIC_CSP: &str = "default-src 'none'; style-src 'self'";
 
 /// Serve an embedded file with `Cache-Control: no-cache` and a strong `ETag`; a matching
 /// `If-None-Match` answers `304`.
@@ -147,4 +154,55 @@ pub(super) fn tags(backend: &dyn ApiBackend, req: &Request) -> Result<Response, 
             tags: backend.tags(),
         },
     ))
+}
+
+#[derive(Serialize)]
+struct MimicEntry<'a> {
+    id: &'a str,
+    title: &'a str,
+}
+
+#[derive(Serialize)]
+struct MimicsReply<'a> {
+    mimics: Vec<MimicEntry<'a>>,
+}
+
+/// Id and title of every process graphic, in configuration order; needs `view_telemetry`.
+pub(super) fn mimics(backend: &dyn ApiBackend, req: &Request) -> Result<Response, ApiError> {
+    auth::require(
+        backend,
+        req,
+        TokenSource::HeaderOrCookie,
+        Permission::ViewTelemetry,
+    )?;
+    let mimics = backend
+        .mimics()
+        .iter()
+        .map(|m| MimicEntry {
+            id: &m.id,
+            title: &m.title,
+        })
+        .collect();
+    Ok(Response::json((200, "OK"), &MimicsReply { mimics }))
+}
+
+/// Sanitised SVG of process graphic `id` under a locked-down policy; needs
+/// `view_telemetry`.
+pub(super) fn mimic(
+    backend: &dyn ApiBackend,
+    req: &Request,
+    id: &str,
+) -> Result<Response, ApiError> {
+    auth::require(
+        backend,
+        req,
+        TokenSource::HeaderOrCookie,
+        Permission::ViewTelemetry,
+    )?;
+    let mimic = backend
+        .mimics()
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or(ApiError::NotFound)?;
+    Ok(Response::ok(SVG, mimic.svg.clone().into_bytes()).with_csp(MIMIC_CSP))
 }

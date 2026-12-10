@@ -1,0 +1,13 @@
+/* Styles inside the shadow root of the Graphics view; page CSS does not reach it. */
+:host { display: block; }
+svg.mimic { display: block; width: 100%; height: auto; max-height: 80vh; }
+.mimic-faceplate { cursor: pointer; }
+.mimic-faceplate:focus-visible { outline: 3px solid var(--focus, #0047ab); }
+.mimic-bad { fill: #bdbdbd; stroke: #000; stroke-dasharray: 2 2; opacity: 0.7; }
+text.mimic-bad { fill: #000; font-style: italic; text-decoration: line-through; }
+.mimic-uncertain { stroke-dasharray: 4 2; }
+text.mimic-uncertain { font-style: italic; }
+.mimic-state-0 { fill: #ffffff; }
+.mimic-state-1 { fill: #3a3a3a; }
+.mimic-state-2 { fill: var(--medium); }
+.mimic-state-3 { fill: var(--critical); }

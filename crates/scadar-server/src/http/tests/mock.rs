@@ -3,6 +3,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use scadar_core::{Quality, Role, TagDataType, TagId, TagValue, VtqSample};
 
+use crate::config::LoadedMimic;
 use crate::http::error::ApiError;
 use crate::http::request::{Request, read_request};
 use crate::http::response::Response;
@@ -16,6 +17,8 @@ pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) const OPERATOR_TOKEN: &str = "tok-operator";
 pub(super) const AUDITOR_TOKEN: &str = "tok-auditor";
+/// Sanitised SVG of the mock's one mimic, `plant`.
+pub(super) const MIMIC_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg"><text data-tag="FLOW" data-bind="text">0</text></svg>"#;
 
 /// Backend double with two users and a bounded feed per subscriber.
 pub(super) struct MockBackend {
@@ -26,6 +29,7 @@ pub(super) struct MockBackend {
     pub last_request: Mutex<Option<OperatorRequest>>,
     pub oidc: bool,
     pub revoked: Mutex<Vec<String>>,
+    pub mimics: Vec<LoadedMimic>,
 }
 
 impl MockBackend {
@@ -38,6 +42,11 @@ impl MockBackend {
             last_request: Mutex::new(None),
             oidc: false,
             revoked: Mutex::new(Vec::new()),
+            mimics: vec![LoadedMimic {
+                id: "plant".to_owned(),
+                title: "Plant".to_owned(),
+                svg: MIMIC_SVG.to_owned(),
+            }],
         }
     }
 
@@ -158,6 +167,10 @@ impl ApiBackend for MockBackend {
 
     fn oidc_enabled(&self) -> bool {
         self.oidc
+    }
+
+    fn mimics(&self) -> &[LoadedMimic] {
+        &self.mimics
     }
 
     fn node_id(&self) -> String {

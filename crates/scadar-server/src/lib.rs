@@ -28,7 +28,8 @@ pub use config::{
     UserAuthSpec, WordOrder, load, load_text, parse, sha256_hex, validate,
 };
 pub use config::{
-    GroupMatch, LDAP_USERNAME_PLACEHOLDER, LdapConfig, MfaClaim, OIDC_CALLBACK_PATH, OidcConfig,
+    GroupMatch, HmiSection, LDAP_USERNAME_PLACEHOLDER, LdapConfig, LoadedMimic, MAX_MIMIC_ID_LEN,
+    MfaClaim, MimicSpec, OIDC_CALLBACK_PATH, OidcConfig,
 };
 pub use engine::{
     AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, AlarmView, Annunciation,

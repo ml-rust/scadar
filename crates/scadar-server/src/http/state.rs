@@ -6,6 +6,7 @@ use scadar_store::{AggregateSpec, HistorianSample, IntervalAggregate};
 use serde::{Deserialize, Serialize};
 
 use super::error::ApiError;
+use crate::config::LoadedMimic;
 use crate::engine::{AlarmView, OperatorAction};
 
 /// Longest accepted session token.
@@ -164,6 +165,11 @@ pub trait ApiBackend: Send + Sync {
     /// Catalog metadata of every tag, for the operator screens. The default lists none.
     fn tags(&self) -> Vec<TagMeta> {
         Vec::new()
+    }
+    /// Sanitised process graphics of `hmi.mimics`, for the operator screens. The default
+    /// has none.
+    fn mimics(&self) -> &[LoadedMimic] {
+        &[]
     }
     /// True when directory sign-in (`auth.oidc`) is configured. The default is false.
     fn oidc_enabled(&self) -> bool {

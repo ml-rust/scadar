@@ -1,9 +1,11 @@
 // Entry point: pick the sign-in or operator screens, switch tabs, and run the header.
 
 import { ApiError, postJson, getJson } from './api.js';
-import { alarmNotice, refreshNow, startAlarms, stopAlarms } from './alarms.js';
+import { alarmNotice, onAlarmChange, refreshNow, startAlarms, stopAlarms } from './alarms.js';
 import { byId, setText, show } from './dom.js';
+import { initFaceplate, refreshFaceplate, setFaceplateSession } from './faceplate.js';
 import { startLive, stopLive } from './live.js';
+import { applyGraphics, startGraphics, stopGraphics } from './mimic.js';
 import { closeShelve, initShelve } from './shelve.js';
 import { initSignIn, showSignIn } from './signin.js';
 import { applyDeltas, initValues, startValues, stopValues } from './values.js';
@@ -11,6 +13,7 @@ import { applyDeltas, initValues, startValues, stopValues } from './values.js';
 const TABS = [
   ['tab-alarms', 'alarms'],
   ['tab-values', 'values'],
+  ['tab-graphics', 'graphics'],
 ];
 let current = 'tab-alarms';
 
@@ -50,6 +53,8 @@ function signedOut() {
   stopLive();
   stopAlarms();
   stopValues();
+  stopGraphics();
+  setFaceplateSession(null);
   closeShelve();
   setText(byId('node'), '');
   setText(byId('who'), '');
@@ -96,7 +101,15 @@ async function enter() {
   selectTab(current, false);
   startAlarms(session, signedOut);
   startValues(signedOut);
-  startLive({ values: applyDeltas, alarms: alarmNotice, state: setConn });
+  setFaceplateSession(session);
+  startGraphics(signedOut);
+  startLive({ values: onValues, alarms: alarmNotice, state: setConn });
+}
+
+/** One live feed batch: the Values table first, then the graphic bound to it. */
+function onValues(entries, receivedMs) {
+  applyDeltas(entries, receivedMs);
+  applyGraphics(entries);
 }
 
 async function signOut() {
@@ -111,6 +124,8 @@ async function signOut() {
 initSignIn(enter);
 initShelve(refreshNow);
 initValues();
+initFaceplate();
+onAlarmChange(refreshFaceplate);
 for (const [tab] of TABS) {
   byId(tab).addEventListener('click', () => selectTab(tab, false));
   byId(tab).addEventListener('keydown', onTabKey);

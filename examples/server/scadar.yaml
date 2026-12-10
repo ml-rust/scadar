@@ -161,3 +161,10 @@ security:
 
 siem:
   sink: stderr # or udp:127.0.0.1:514
+
+# Operator screens. Each process graphic is an SVG file, relative to this file's
+# directory; it is sanitised and its data-tag bindings are checked against the catalog
+# at start and by check-config. Authoring rules: Graphics in docs/operations.md.
+hmi:
+  mimics:
+    - { id: tank-01, title: Tank 01 transfer, file: plant.svg }

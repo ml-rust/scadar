@@ -42,9 +42,10 @@ macro_rules! asset {
 }
 
 /// Every embedded file.
-pub(super) const ASSETS: [Asset; 10] = [
+pub(super) const ASSETS: [Asset; 13] = [
     asset!("index.html", super::response::HTML),
     asset!("app.css", CSS),
+    asset!("mimic.css", CSS),
     asset!("app.js", JS),
     asset!("api.js", JS),
     asset!("dom.js", JS),
@@ -53,6 +54,8 @@ pub(super) const ASSETS: [Asset; 10] = [
     asset!("shelve.js", JS),
     asset!("live.js", JS),
     asset!("values.js", JS),
+    asset!("mimic.js", JS),
+    asset!("faceplate.js", JS),
 ];
 
 /// The embedded file called `name`.

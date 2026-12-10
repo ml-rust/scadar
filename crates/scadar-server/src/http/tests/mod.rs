@@ -2,6 +2,7 @@ mod client;
 mod codec;
 mod e2e;
 mod liveness;
+mod mimics;
 mod mock;
 mod request;
 mod routes;

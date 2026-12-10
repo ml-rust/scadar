@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `operator screens`: operators can watch process graphics of tanks, pumps, and valves move with live values on a new Graphics tab, see bad-quality readings marked, and open a faceplate to check a tag and acknowledge its alarm. List SVG files under `hmi.mimics` and follow Graphics in the operations guide; the node refuses to start on unsafe content or unknown tags.
+
 ## [0.19.0] - 2026-12-10
 
 ### Added

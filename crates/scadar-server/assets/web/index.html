@@ -38,6 +38,7 @@
   <div id="tabs" class="tabs" role="tablist" aria-label="Screens" hidden>
     <button type="button" id="tab-alarms" role="tab" aria-controls="alarms" aria-selected="true">Alarms</button>
     <button type="button" id="tab-values" role="tab" aria-controls="values" aria-selected="false" tabindex="-1">Values</button>
+    <button type="button" id="tab-graphics" role="tab" aria-controls="graphics" aria-selected="false" tabindex="-1">Graphics</button>
   </div>
   <section id="alarms" role="tabpanel" hidden aria-labelledby="alarms-title">
     <h1 id="alarms-title">Alarms <span id="alarm-count" class="count"></span></h1>
@@ -86,7 +87,28 @@
       <button type="button" id="value-next">Next page</button>
     </div>
   </section>
+  <section id="graphics" role="tabpanel" hidden aria-labelledby="graphics-title">
+    <h1 id="graphics-title">Graphics</h1>
+    <p id="mimic-error" class="error" role="alert"></p>
+    <nav aria-label="Process graphics"><ul id="mimic-list" class="mimic-list"></ul></nav>
+    <p id="mimic-empty" hidden>No process graphics are configured on this node.</p>
+    <div id="mimic-view" class="mimic-view"></div>
+  </section>
 </main>
+<dialog id="faceplate" class="faceplate" aria-labelledby="fp-title">
+  <h2 id="fp-title">Faceplate <span id="fp-tag"></span></h2>
+  <dl>
+    <dt>Value</dt><dd id="fp-value"></dd>
+    <dt>Quality</dt><dd id="fp-quality"></dd>
+    <dt>Last change</dt><dd id="fp-time"></dd>
+    <dt>Alarm</dt><dd id="fp-alarm"></dd>
+  </dl>
+  <p id="fp-error" class="error" role="alert"></p>
+  <div class="actions">
+    <button type="button" id="fp-ack" class="ack" hidden>Acknowledge</button>
+    <button type="button" id="fp-close">Close</button>
+  </div>
+</dialog>
 <dialog id="shelve-dialog" aria-labelledby="shelve-title">
   <form id="shelve-form" novalidate>
     <h2 id="shelve-title">Shelve <span id="shelve-tag"></span></h2>

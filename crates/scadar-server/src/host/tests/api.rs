@@ -10,13 +10,21 @@ use scadar_hmi::decode_batch;
 
 use super::client::{Reply, open_ws, read_frame, request};
 use super::support::{LEVEL, TempDir, TestResult, loaded, options, stored_chain, wait_for};
+use crate::config::LoadedConfig;
 use crate::host::{CommState, Host, HostError, add_user};
 
 const OP_BINARY: u8 = 0x2;
 const OP_CLOSE: u8 = 0x8;
 
 pub(super) fn start(dir: &TempDir) -> Result<(Host, SocketAddr), Box<dyn Error>> {
-    let loaded = loaded(dir, 1_000)?;
+    start_loaded(dir, loaded(dir, 1_000)?)
+}
+
+/// [`start`] with a configuration already loaded from `dir`.
+pub(super) fn start_loaded(
+    dir: &TempDir,
+    loaded: LoadedConfig,
+) -> Result<(Host, SocketAddr), Box<dyn Error>> {
     add_user(
         &loaded,
         Some(dir.0.as_path()),

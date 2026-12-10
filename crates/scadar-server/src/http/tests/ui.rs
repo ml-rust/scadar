@@ -24,6 +24,7 @@ fn shell_and_assets_carry_csp_and_types() -> TestResult {
     let cases = [
         ("/", "text/html; charset=utf-8"),
         ("/ui/app.css", "text/css; charset=utf-8"),
+        ("/ui/mimic.css", "text/css; charset=utf-8"),
         ("/ui/app.js", "text/javascript; charset=utf-8"),
         ("/ui/alarms.js", "text/javascript; charset=utf-8"),
         ("/ui/values.js", "text/javascript; charset=utf-8"),

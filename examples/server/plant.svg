@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Example process graphic for scadar.yaml: tank, pump, and valve on one line.
+     Allowed elements, bind modes, and faceplates: see Graphics in docs/operations.md. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 260" width="480" height="260">
+  <title>Tank 01 transfer</title>
+  <!-- Process line: tank outlet, pump, valve, out. -->
+  <polyline points="120,190 198,190" fill="none" stroke="#5a5a5a" stroke-width="6"/>
+  <polyline points="242,190 318,190" fill="none" stroke="#5a5a5a" stroke-width="6"/>
+  <polyline points="362,190 460,190" fill="none" stroke="#5a5a5a" stroke-width="6"/>
+
+  <!-- Tank: the level bar rises from the bottom between data-min and data-max (metres). -->
+  <rect x="40" y="30" width="80" height="180" rx="6" fill="#f2f2f2" stroke="#333" stroke-width="2"/>
+  <rect x="43" y="33" width="74" height="174" fill="#8c8c8c"
+        data-tag="TANK_01.LEVEL" data-bind="bar-height" data-min="0" data-max="5"/>
+  <text x="80" y="24" font-size="13" text-anchor="middle">TANK 01</text>
+  <text x="80" y="232" font-size="13" text-anchor="middle"
+        data-tag="TANK_01.LEVEL" data-bind="text" data-faceplate="tank">0</text>
+
+  <!-- Pump: dark while running; the flow reading opens the pump faceplate. -->
+  <circle cx="220" cy="190" r="22" fill="#ffffff" stroke="#333" stroke-width="2"
+          data-tag="PUMP_01.RUN" data-bind="fill" data-faceplate="pump-run"/>
+  <polygon points="212,178 234,190 212,202" fill="none" stroke="#333" stroke-width="2"/>
+  <text x="220" y="150" font-size="13" text-anchor="middle">PUMP 01</text>
+  <text x="220" y="236" font-size="13" text-anchor="middle"
+        data-tag="PUMP_01.FLOW" data-bind="text" data-faceplate="pump">0</text>
+
+  <!-- Valve: dark while commanded open; position in percent below it. -->
+  <polygon points="318,172 362,208 362,172 318,208" fill="#ffffff" stroke="#333" stroke-width="2"
+           data-tag="VALVE_01.COMMAND" data-bind="fill" data-faceplate="valve"/>
+  <text x="340" y="150" font-size="13" text-anchor="middle">VALVE 01</text>
+  <text x="340" y="236" font-size="13" text-anchor="middle"
+        data-tag="VALVE_01.POSITION" data-bind="text">0</text>
+
+  <!-- Feeder breaker: state class 0 open (white), 1 closed (dark). -->
+  <rect x="400" y="40" width="40" height="40" fill="#ffffff" stroke="#333" stroke-width="2"
+        data-tag="BREAKER_01.CLOSED" data-bind="state-class" data-faceplate="breaker"/>
+  <text x="420" y="100" font-size="13" text-anchor="middle">BRK 01</text>
+</svg>

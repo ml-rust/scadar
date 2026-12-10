@@ -5,9 +5,10 @@ use std::error::Error;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use super::api::{eventually, login, start, token_of};
+use super::api::{eventually, login, start, start_loaded, token_of};
 use super::client::request;
-use super::support::{TempDir, TestResult, stored_chain};
+use super::support::{TempDir, TestResult, loaded, stored_chain};
+use crate::config::LoadedMimic;
 use crate::http::{WsClient, WsMessage};
 
 #[test]
@@ -159,6 +160,34 @@ fn ws_pushes_alarm_changes_and_tags_carry_units() -> TestResult {
     }
     ws.close();
     plain.close();
+    assert!(host.shutdown().clean());
+    Ok(())
+}
+
+#[test]
+fn host_serves_configured_mimics() -> TestResult {
+    let dir = TempDir::new("screens-mimic")?;
+    let mut config = loaded(&dir, 1_000)?;
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><text data-tag="FLOW" data-bind="text">0</text></svg>"#;
+    config.mimics.push(LoadedMimic {
+        id: "plant".to_owned(),
+        title: "Plant".to_owned(),
+        svg: svg.to_owned(),
+    });
+    let (host, addr) = start_loaded(&dir, config)?;
+    assert_eq!(request(addr, "GET", "/api/mimics", None, None)?.status, 401);
+    let token = token_of(&login(addr, "op", "op-pass-1")?)?;
+    let list = request(addr, "GET", "/api/mimics", Some(&token), None)?;
+    assert_eq!(list.body, r#"{"mimics":[{"id":"plant","title":"Plant"}]}"#);
+    let one = request(addr, "GET", "/api/mimics/plant", Some(&token), None)?;
+    assert_eq!(one.status, 200);
+    assert_eq!(one.body, svg);
+    assert!(
+        one.head
+            .contains("Content-Security-Policy: default-src 'none'; style-src 'self'\r\n")
+    );
+    let missing = request(addr, "GET", "/api/mimics/other", Some(&token), None)?;
+    assert_eq!(missing.status, 404);
     assert!(host.shutdown().clean());
     Ok(())
 }

@@ -617,6 +617,8 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | POST | `/api/logout` | session | Ends the session and clears the cookie. Body `{}`. |
 | GET | `/api/alarms` | session with telemetry view | Alarms needing attention as `{"alarms":[...],"rev":N}`: `tag`, `priority`, `state`, `since_ms`, `message`, and for a shelved or out-of-service alarm `bypass_until_ms`, `bypass_by`, `bypass_reason`. `rev` grows by one with each change to the list. |
 | GET | `/api/tags` | session with telemetry view | Catalog tags as `{"tags":[...]}`: `id`, `name`, `data_type`, and `unit` when the catalog sets one. |
+| GET | `/api/mimics` | session with telemetry view | Process graphics as `{"mimics":[...]}`: `id` and `title`, in `hmi.mimics` order. |
+| GET | `/api/mimics/<id>` | session with telemetry view | Sanitised SVG of one process graphic, `image/svg+xml`, with `Content-Security-Policy: default-src 'none'; style-src 'self'`. Unknown id answers 404. See [Graphics](#graphics). |
 | GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
 | POST | `/api/control` | session; role checked per action | Operator action. |
 | GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
@@ -673,10 +675,57 @@ Open `http://<node>:<port>/` (or `https://` with `http.tls` set) in a browser. T
 - **Sign-in**: username and password. An account with a second factor is then asked for its six-digit code. With `auth.oidc` set, a "Sign in with directory" link appears.
 - **Alarms**: every alarm that is active, unacknowledged, shelved, out of service, or has bad quality. The list refreshes as soon as an alarm changes, and every 15 seconds as a fallback. Unacknowledged and higher-priority alarms come first. State is written out in words as well as shown in colour.
 - **Values**: every catalog tag with its value and unit, quality, and last change time, updated live. Type in the filter box to match tag names or units. Large catalogs show 500 rows per page. Quality other than good is written out, and bad or stale rows are also marked. For a value from the live feed, the last change time is when the browser received the change.
+- **Graphics**: the process graphics of `hmi.mimics`, bound to live values. Elements with a faceplate open a small panel on click or Enter: tag, value and unit, quality, last change, and the alarm needing attention, with Acknowledge when the role allows. See [Graphics](#graphics).
 - **Actions**: Acknowledge needs a role with `ack_alarm`; Shelve and Unshelve need `manage_bypass`. Buttons appear only for roles that hold the permission. Shelve asks for a duration and a reason. Each action is audited like the same call to `POST /api/control`.
 - **Header**: node id, user and role, live feed state, and Sign out. `Live` means the screens get changes as they happen. `Reconnecting` means the feed is lost: the screens retry after 1 second, then wait twice as long each time, up to 30 seconds.
 
 The screens work with a keyboard alone and fit a 1280×800 control-room display or a tablet. They send a strict Content-Security-Policy, so a browser runs no inline script or style. A session idle past the idle timeout drops to viewer, and the node then refuses its actions with a message on screen.
+
+## Graphics
+
+A process graphic (mimic) is an SVG file listed under `hmi.mimics`. Paths resolve against the configuration file's directory; a configuration staged over the API must keep them inside it.
+
+```yaml
+hmi:
+  mimics:
+    - { id: tank-01, title: Tank 01 transfer, file: plant.svg }
+```
+
+`id` is 1 to 64 ASCII letters, digits, `-`, or `_`, unique per node. `title` is shown in the Graphics tab. The node reads each file at start, sanitises it, and checks its bindings against the tag catalog. `scadar check-config` runs the same checks. An unknown tag, a bind mode not listed below, a `data-faceplate` that differs from the tag's catalog `faceplate`, or refused content stops the node from starting. Changing `hmi` or an SVG file needs a node restart. `examples/server/plant.svg` is a working example.
+
+**Allowed elements**: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title`, `desc`, `defs`, `use`, `symbol`, `linearGradient`, `radialGradient`, `stop`, `clipPath`, `mask`, `marker`, `image`. Any other element is dropped with everything inside it, for example `<style>`, `<a>`, `<metadata>`, and editor-specific elements.
+
+**Allowed attributes**: geometry (`x`, `y`, `width`, `height`, `d`, `points`, `cx`, `r`, `viewBox`, and the like), presentation attributes (`fill`, `stroke`, `stroke-width`, `opacity`, `font-size`, `text-anchor`, and the like), `id`, `class`, `transform`, `data-tag`, `data-bind`, `data-faceplate`, and numeric `data-min` and `data-max`. Other attributes are dropped.
+
+**Styles**: the screens forbid inline styles. A `style` attribute is converted into the presentation attributes it sets, and other declarations are dropped. Style a graphic with presentation attributes. The screens' stylesheet supplies the classes `mimic-state-0` to `mimic-state-3` (white, dark grey, yellow, red fill).
+
+**Refused**: a document holding any of these stops the node from starting.
+
+- `<!DOCTYPE>`, entity declarations, or named entities other than `&lt;`, `&gt;`, `&amp;`, `&quot;`, and `&apos;`
+- `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`
+- event-handler attributes (`onload`, `onclick`, and every other `on*`)
+- `javascript:` or `vbscript:` in any value
+- `href` or `xlink:href` that is not a `#fragment` in the same file; an `<image>` may also embed a base64 PNG, JPEG, GIF, or WebP `data:image` URI
+- `url(...)` that is not `url(#id)`
+
+The file must be at most 2 MiB, nest at most 64 elements deep, and hold at most 50,000 elements. The browser checks the served SVG again before showing it and inserts it as parsed SVG nodes, never as HTML.
+
+**Bindings**: put `data-tag="<catalog tag name>"` on an element and pick a `data-bind` mode:
+
+| Mode | Effect |
+| --- | --- |
+| `text` | Element text is the value with its unit. |
+| `fill` | Fill is dark grey while the value is non-zero (running, open, on), white while zero. |
+| `stroke` | Stroke, the same way. |
+| `visibility` | Shown while the value is non-zero, hidden while zero. |
+| `rotate` | Turned by the value in degrees about the element's centre. |
+| `bar-height` | Height scaled to the value between `data-min` and `data-max` (default 0 to 100), rising from the bottom edge drawn in the file. |
+| `bar-width` | Width scaled the same way, growing from the left edge. |
+| `state-class` | Class `mimic-state-N`, N the rounded value from 0 to 15. |
+
+Every bound element is also marked by quality: bad or stale quality hatches it grey with a dashed outline (struck-through text), and uncertain or substituted quality dashes it (italic text). `data-tag` without `data-bind` only marks quality.
+
+**Faceplates**: add `data-faceplate="<name>"` to a bound element to make it open the faceplate panel. When the catalog sets `faceplate` on the tag, the name must match it.
 
 ## History Queries
 

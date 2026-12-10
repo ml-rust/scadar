@@ -26,6 +26,7 @@ use super::oidc::OidcService;
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
+use crate::config::LoadedMimic;
 use crate::engine::{AlarmView, EngineInput};
 use crate::http::{
     ApiBackend, ApiError, HealthView, OidcCallback, OidcRedirect, OperatorRequest,
@@ -51,6 +52,8 @@ pub(super) struct HostApi {
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
     /// Catalog metadata listed by `GET /api/tags`.
     pub(super) catalog: Arc<[TagMeta]>,
+    /// Sanitised process graphics served by `GET /api/mimics`.
+    pub(super) mimics: Arc<[LoadedMimic]>,
     pub(super) users: Arc<UserBook>,
     pub(super) sessions: SessionTable,
     pub(super) db_path: PathBuf,
@@ -358,6 +361,10 @@ impl ApiBackend for HostApi {
 
     fn tags(&self) -> Vec<TagMeta> {
         self.catalog.to_vec()
+    }
+
+    fn mimics(&self) -> &[LoadedMimic] {
+        &self.mimics
     }
 
     fn oidc_enabled(&self) -> bool {

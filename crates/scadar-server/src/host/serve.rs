@@ -192,6 +192,7 @@ pub(super) fn start_http(
         clock: Arc::clone(&options.clock),
         tags,
         catalog,
+        mimics: loaded.mimics.clone().into(),
         users: parts.users,
         db_path: parts.db_path,
         tick_ms: parts.tick_ms,

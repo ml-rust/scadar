@@ -30,6 +30,9 @@ let pollSeq = 0;
 let retryMs = RETRY_MIN_MS;
 // Revision of the list last shown, from /api/alarms; -1 before the first reply.
 let shownRev = -1;
+// Rows last shown, and who to tell when they change.
+let latest = [];
+let listener = () => {};
 
 const unacked = (a) => a.state === 'unack_active' || a.state === 'unack_cleared';
 
@@ -92,6 +95,7 @@ function render(alarms) {
   const key = JSON.stringify(alarms);
   if (key === shown) return;
   shown = key;
+  latest = alarms;
   const focused = document.activeElement?.dataset?.key;
   const body = byId('alarm-rows');
   body.replaceChildren(...alarms.sort(compare).map(row));
@@ -102,6 +106,21 @@ function render(alarms) {
     const again = [...body.querySelectorAll('button')].find((b) => b.dataset.key === focused);
     again?.focus();
   }
+  listener();
+}
+
+/** Alarm row of `tag` needing attention, if any. */
+export const alarmFor = (tag) => latest.find((a) => a.tag === tag);
+
+/** Words for an alarm state. */
+export const alarmStateText = (state) => STATE_TEXT[state] ?? state;
+
+/** True when the alarm still awaits acknowledgement. */
+export const isUnacked = unacked;
+
+/** Run `fn()` after every change of the alarm list. */
+export function onAlarmChange(fn) {
+  listener = fn;
 }
 
 async function poll() {
@@ -158,6 +177,7 @@ export function stopAlarms() {
   clearTimeout(timer);
   timer = 0;
   shown = '';
+  latest = [];
   byId('alarm-rows').replaceChildren();
   setText(byId('alarm-count'), '');
   setText(byId('alarm-error'), '');

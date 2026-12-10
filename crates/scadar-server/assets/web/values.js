@@ -33,6 +33,8 @@ const QUALITY_CODE = {
 
 // id -> { id, name, unit, type, value, quality, changedMs, live, cells }
 const rows = new Map();
+// Catalog tag name -> id, from /api/tags.
+const ids = new Map();
 let order = [];
 let shown = [];
 let page = 0;
@@ -57,7 +59,8 @@ function rowFor(id) {
   return row;
 }
 
-function valueText(row) {
+/** Value with unit as shown on screen; '' before the first value. */
+export function valueText(row) {
   const v = row.value;
   if (v === null) return '';
   let text;
@@ -68,7 +71,8 @@ function valueText(row) {
   return row.unit ? `${text} ${row.unit}` : text;
 }
 
-function qualityOf(row) {
+/** `[text, class]` of a row's quality. */
+export function qualityOf(row) {
   return QUALITY[row.quality] ?? [row.quality === null ? '' : `Code ${row.quality}`, 'q-bad'];
 }
 
@@ -147,6 +151,7 @@ async function load() {
     for (const t of Array.isArray(meta.tags) ? meta.tags : []) {
       const row = rowFor(t.id);
       row.name = t.name;
+      ids.set(t.name, t.id);
       row.unit = t.unit ?? '';
       row.type = t.data_type ?? 'float';
     }
@@ -169,6 +174,12 @@ async function load() {
     setText(byId('value-error'), 'Could not load the tag list. Retrying.');
     loadTimer = setTimeout(load, RETRY_MS);
   }
+}
+
+/** Live state of catalog tag `name` (see `rows`), or undefined before the tag list loads. */
+export function tagByName(name) {
+  const id = ids.get(name);
+  return id === undefined ? undefined : rows.get(id);
 }
 
 /** Apply decoded live entries received at `receivedMs`; only changed cells are touched. */
@@ -225,6 +236,7 @@ export function stopValues() {
   filterTimer = 0;
   layoutTimer = 0;
   rows.clear();
+  ids.clear();
   order = [];
   shown = [];
   page = 0;

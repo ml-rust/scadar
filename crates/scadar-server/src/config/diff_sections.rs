@@ -219,6 +219,7 @@ pub(super) fn other(c: &mut Collector, o: &ServerConfig, n: &ServerConfig) {
     c.section(sensitive, "auth", &o.auth, &n.auth);
     c.section(sensitive, "security", &o.security, &n.security);
     c.section(safe, "siem", &o.siem, &n.siem);
+    c.section(safe, "hmi", &o.hmi, &n.hmi);
     c.section(sensitive, "opcua_server", &o.opcua_server, &n.opcua_server);
     let sbo = Rule::new(WritePolicy, Sensitive, NodeRestart);
     c.section(sbo, "sbo", &o.sbo, &n.sbo);

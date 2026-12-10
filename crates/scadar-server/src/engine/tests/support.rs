@@ -71,6 +71,7 @@ pub(super) fn loaded(mode: &str) -> Result<LoadedConfig, Box<dyn Error>> {
         catalog: TagCatalogConfig::from_yaml_str(CATALOG)?,
         catalog_path: PathBuf::from("catalog.yaml"),
         source: crate::config::ConfigSource::default(),
+        mimics: Vec::new(),
     })
 }
 

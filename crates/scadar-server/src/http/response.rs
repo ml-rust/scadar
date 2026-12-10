@@ -18,12 +18,14 @@ pub(super) const NDJSON: &str = "application/x-ndjson";
 /// Sent on every response over TLS: browsers then refuse clear text for a year.
 pub(super) const HSTS: (&str, &str) = ("Strict-Transport-Security", "max-age=31536000");
 
-/// Headers sent on every response.
-const SECURITY_HEADERS: [(&str, &str); 3] = [
-    (
-        "Content-Security-Policy",
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-    ),
+/// SVG content type.
+pub(super) const SVG: &str = "image/svg+xml";
+
+/// Content Security Policy of every response unless replaced with [`Response::with_csp`].
+const DEFAULT_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+/// Headers sent on every response besides the Content Security Policy.
+const SECURITY_HEADERS: [(&str, &str); 2] = [
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
 ];
@@ -37,6 +39,7 @@ pub(super) struct Response {
     headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
     no_store: bool,
+    csp: &'static str,
 }
 
 #[derive(Serialize)]
@@ -58,6 +61,7 @@ impl Response {
             headers: Vec::new(),
             body,
             no_store: false,
+            csp: DEFAULT_CSP,
         }
     }
 
@@ -92,6 +96,12 @@ impl Response {
     /// Add a header.
     pub(super) fn with_header(mut self, name: &'static str, value: String) -> Self {
         self.headers.push((name, value));
+        self
+    }
+
+    /// Send `policy` as the Content Security Policy instead of the default.
+    pub(super) const fn with_csp(mut self, policy: &'static str) -> Self {
+        self.csp = policy;
         self
     }
 
@@ -134,7 +144,7 @@ impl Response {
             head.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
         }
         head.push_str("Connection: close\r\n");
-        push_security_headers(&mut head);
+        push_headers(&mut head, self.csp);
         if self.no_store {
             head.push_str("Cache-Control: no-store\r\n");
         }
@@ -153,6 +163,13 @@ impl Response {
 
 /// Write the security headers into a raw head, such as a `101` upgrade.
 pub(super) fn push_security_headers(head: &mut String) {
+    push_headers(head, DEFAULT_CSP);
+}
+
+fn push_headers(head: &mut String, csp: &str) {
+    head.push_str("Content-Security-Policy: ");
+    head.push_str(csp);
+    head.push_str("\r\n");
     for (name, value) in SECURITY_HEADERS {
         head.push_str(name);
         head.push_str(": ");

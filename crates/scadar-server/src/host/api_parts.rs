@@ -22,6 +22,7 @@ use super::oidc::OidcService;
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
+use crate::config::LoadedMimic;
 use crate::engine::EngineInput;
 use crate::http::TagMeta;
 
@@ -43,6 +44,8 @@ pub(super) struct ApiParts {
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
     /// Catalog metadata listed by `GET /api/tags`.
     pub(super) catalog: Arc<[TagMeta]>,
+    /// Sanitised process graphics served by `GET /api/mimics`.
+    pub(super) mimics: Arc<[LoadedMimic]>,
     pub(super) users: Arc<UserBook>,
     pub(super) db_path: PathBuf,
     pub(super) tick_ms: u64,
@@ -69,6 +72,7 @@ impl HostApi {
             clock: parts.clock,
             tags: parts.tags,
             catalog: parts.catalog,
+            mimics: parts.mimics,
             users: parts.users,
             sessions: SessionTable::new(MAX_SESSIONS)?,
             db_path: parts.db_path,

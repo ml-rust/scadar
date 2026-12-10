@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use super::error::ServerError;
 use super::ha::{HaMode, HaSection};
+use super::hmi::HmiSection;
 use super::ldap::LdapConfig;
 use super::oidc::OidcConfig;
 use super::opcua_server::OpcUaServerConfig;
@@ -380,6 +381,9 @@ pub struct ServerConfig {
     /// Incident bundle export limits.
     #[serde(default)]
     pub incident: IncidentConfig,
+    /// Operator screen process graphics; default none.
+    #[serde(default)]
+    pub hmi: HmiSection,
 }
 
 /// Default most audit records one incident bundle may hold.

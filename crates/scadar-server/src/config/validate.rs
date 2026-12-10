@@ -8,6 +8,7 @@ use scadar_store::SdtConfig;
 
 use super::error::ConfigIssue;
 use super::ha::{HaMode, HaSection, HaTransport};
+use super::hmi::validate_hmi;
 use super::ldap::validate_ldap;
 use super::model::{AlarmSpec, EpochSource, RunMode, ServerConfig, StorageConfig};
 use super::oidc::validate_oidc;
@@ -58,6 +59,7 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     validate_opcua_server(cfg, &mut out);
     validate_oidc(cfg, &mut out);
     validate_ldap(cfg, &mut out);
+    validate_hmi(cfg, &mut out);
     if let Err(e) = cfg.sbo.validate() {
         out.add("sbo", e.to_string());
     }

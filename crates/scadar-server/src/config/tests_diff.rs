@@ -52,6 +52,7 @@ fn loaded(config: &str, catalog: &str) -> Result<LoadedConfig, Box<dyn Error>> {
         catalog: TagCatalogConfig::from_yaml_str(catalog)?,
         catalog_path: PathBuf::from("catalog.yaml"),
         source: ConfigSource::default(),
+        mimics: Vec::new(),
     })
 }
 
