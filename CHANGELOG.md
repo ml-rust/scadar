@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
 ### Changed
 
 - `drivers`: device drivers now ship as their own crate, `scadar-drivers`, so other scadar programs can reuse them. Nothing changes for operators. Rust users: import driver types from `scadar_drivers`; the old `scadar_server` paths still work, and `SecretSource` now reports `SecretError`, which converts into `ServerError`.
@@ -163,7 +165,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/ml-rust/scadar/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/ml-rust/scadar/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/ml-rust/scadar/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/ml-rust/scadar/compare/v0.9.0...v0.10.0
