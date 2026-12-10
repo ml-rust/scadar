@@ -83,7 +83,7 @@ The demo simulator and the screen above model a wastewater plant. The tag, alarm
 
 ## Features
 
-- **Runtime:** one `scadar run` server polls field devices, evaluates alarms, records history and seals the audit chain. It serves a web API, a live WebSocket feed and Prometheus metrics.
+- **Runtime:** one `scadar run` server polls field devices, evaluates alarms, records history and seals the audit chain. It serves built-in operator screens for sign-in and alarm handling, a web API, a live WebSocket feed and Prometheus metrics.
 - **Connectivity:** Modbus TCP drivers. With `--features opcua`, an OPC UA client driver and an OPC UA server that publishes every tag to other systems.
 - **Alarms:** ISA-18.2 lifecycle with shelving, out-of-service, flood detection and visible suppression. Bad or stale input holds the alarm and raises a quality alarm.
 - **Control:** select-before-operate, per-tag write policy (single, SBO, four-eyes), readback, and fencing against a stale HA node.
@@ -149,7 +149,7 @@ target/debug/scadar-fat run --workdir fat-work --report fat-report.json --markdo
 
 ## Roadmap
 
-Next: LDAP sign-in, equipment templates, built-in operator screens, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
+Next: LDAP sign-in, live values and mimic screens, equipment templates, DNP3, IEC 60870-5-104 and MQTT Sparkplug.
 
 Interlocks stay in the PLC.
 
