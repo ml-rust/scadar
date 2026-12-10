@@ -1,4 +1,5 @@
 mod api;
+mod api_oidc;
 mod api_operator;
 mod audit_read;
 mod bridge;
@@ -21,11 +22,13 @@ mod ha_state;
 mod ha_tls;
 mod ha_wire;
 mod health;
+mod health_auth;
 mod history;
 mod incident;
 mod incident_offline;
 mod metrics;
 mod mfa;
+mod oidc;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod options;
@@ -61,6 +64,7 @@ pub use health::{
     CommState, ConfigHealth, DriverHealth, HealthProbe, HealthReport, HttpHealth,
     OpcUaServerHealth, StorageHealth,
 };
+pub use health_auth::{AuthHealth, OidcHealth};
 pub use incident_offline::export_incident_offline;
 pub use mfa::check_mfa_enrolment;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};

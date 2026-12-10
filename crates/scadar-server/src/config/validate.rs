@@ -3,12 +3,13 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 use rustls_pki_types::ServerName;
-use scadar_core::{FailureBurstDetector, TagCatalogConfig};
+use scadar_core::{DIRECTORY_USER_PREFIX, FailureBurstDetector, TagCatalogConfig};
 use scadar_store::SdtConfig;
 
 use super::error::ConfigIssue;
 use super::ha::{HaMode, HaSection, HaTransport};
 use super::model::{AlarmSpec, EpochSource, RunMode, ServerConfig, StorageConfig};
+use super::oidc::validate_oidc;
 use super::opcua_server::validate_opcua_server;
 use super::validate_driver::validate_drivers;
 
@@ -54,6 +55,7 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     validate_ha(cfg, &mut out);
     validate_security(cfg, &mut out);
     validate_opcua_server(cfg, &mut out);
+    validate_oidc(cfg, &mut out);
     if let Err(e) = cfg.sbo.validate() {
         out.add("sbo", e.to_string());
     }
@@ -63,6 +65,17 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     out.blank_path("auth.store_path", &cfg.auth.store_path);
     if cfg.auth.users.keys().any(String::is_empty) {
         out.add("auth.users", "a username must not be empty");
+    }
+    if cfg
+        .auth
+        .users
+        .keys()
+        .any(|u| u.starts_with(DIRECTORY_USER_PREFIX))
+    {
+        out.add(
+            "auth.users",
+            format!("the prefix '{DIRECTORY_USER_PREFIX}' is reserved for directory sign-in"),
+        );
     }
     out.blank_path("catalog", &cfg.catalog);
     if cfg.incident.max_records == 0 {

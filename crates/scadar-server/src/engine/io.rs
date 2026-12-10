@@ -201,6 +201,24 @@ pub enum EngineInput {
         /// Username.
         actor: String,
     },
+    /// Successful directory sign-in through an OpenID Connect provider: seals the usual
+    /// login record with the provider's issuer.
+    DirectoryLogin {
+        /// `oidc:<username>`.
+        actor: String,
+        /// Issuer that vouched for the user.
+        issuer: String,
+    },
+    /// A local password login succeeded while the configured directory was unreachable.
+    /// Seals and forwards one `AUTH` warning for every use, never rate-limited.
+    LoginFallback {
+        /// Local username.
+        actor: String,
+        /// Remote peer address, if any.
+        peer: Option<String>,
+        /// Issuer that could not be reached.
+        issuer: String,
+    },
     /// Sealed audit records were exported: seals one `audit.export` record.
     AuditExport {
         /// Exporting user.

@@ -129,6 +129,13 @@ pub enum HostError {
     #[error("opcua server: {0}")]
     OpcUaServer(String),
 
+    /// Directory sign-in (`auth.oidc`) could not be set up.
+    #[error("auth.oidc: {reason}")]
+    Oidc {
+        /// Why directory sign-in could not be set up; never secret material.
+        reason: String,
+    },
+
     /// The operating system random source failed.
     #[error("random source: {0}")]
     Random(String),

@@ -4,6 +4,8 @@ mod error;
 mod ha;
 mod load;
 mod model;
+mod oidc;
+mod oidc_url;
 mod opcua_server;
 #[cfg(test)]
 mod tests;
@@ -30,6 +32,10 @@ pub use model::{
     SecuritySection, ServerConfig, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig,
     SyncSpec, UserAuthSpec,
 };
+pub(crate) use oidc::role_rank;
+pub use oidc::{MfaClaim, OidcConfig};
+pub use oidc_url::OIDC_CALLBACK_PATH;
+pub(crate) use oidc_url::{HttpsUrl, form_encode, pct_decode, pct_encode};
 pub use opcua_server::{OpcUaServerConfig, OpcUaServerSecurity};
 pub use scadar_drivers::spec::{
     DriverArea, DriverKind, DriverSpec, OpcUaAnonymous, OpcUaAuth, OpcUaPointSpec,

@@ -129,6 +129,54 @@ impl Engine {
         self.emit_security(now, event.with_detail("outcome", "success"), out)
     }
 
+    pub(super) fn on_directory_login(
+        &mut self,
+        now: i64,
+        actor: &str,
+        issuer: &str,
+        out: &mut Outputs,
+    ) -> Result<(), EngineError> {
+        self.burst.record_success(actor);
+        let event = self
+            .security_event(
+                SecurityEventKind::Auth,
+                SecurityEventKind::Auth.default_severity(),
+                now,
+                actor,
+                format!("authentication succeeded for {actor}"),
+            )
+            .with_detail("outcome", "success")
+            .with_detail("method", "oidc")
+            .with_detail("issuer", issuer);
+        self.emit_security(now, event, out)
+    }
+
+    /// Every fallback use is forwarded, past the rate limiter: a local login while the
+    /// directory is down must always reach the SIEM.
+    pub(super) fn on_login_fallback(
+        &mut self,
+        now: i64,
+        actor: &str,
+        peer: Option<&str>,
+        issuer: &str,
+        out: &mut Outputs,
+    ) -> Result<(), EngineError> {
+        let mut event = self
+            .security_event(
+                SecurityEventKind::Auth,
+                SecuritySeverity::Warning,
+                now,
+                actor,
+                format!("local sign-in fallback used by {actor}: directory unreachable"),
+            )
+            .with_detail("outcome", "fallback")
+            .with_detail("issuer", issuer);
+        if let Some(peer) = peer {
+            event = event.with_detail("peer", peer);
+        }
+        self.forward(now, event, out)
+    }
+
     pub(super) fn on_time_sample(
         &mut self,
         now: i64,

@@ -247,6 +247,74 @@ Login: send the password and the code together, `{"user","password","code"}`. Wi
 
 Each node checks codes against its own clock, so keep time sync healthy. A restart forgets which steps were used, so a code seen just before a restart can be used once more for up to 90 seconds.
 
+## Directory Sign-In
+
+Operators can sign in with their directory account through an OpenID Connect provider: Keycloak, Microsoft Entra ID, Okta, Authentik, or any provider with discovery. Their groups decide their role. Local accounts keep working beside it.
+
+```yaml
+http:
+  bind: 0.0.0.0:8443
+  max_clients: 64
+  tick_ms: 250
+  tls: { cert: tls/web.pem, key: tls/web.key }
+auth:
+  store_path: /var/lib/scadar/users.json
+  oidc:
+    issuer: https://idp.example.com/realms/plant
+    client_id: scadar
+    client_secret: file:/etc/scadar/oidc.secret
+    redirect_url: https://scada.example.com:8443/auth/oidc/callback
+    role_map:
+      plant-viewers: viewer
+      plant-operators: operator
+      plant-engineers: engineer
+    require_mfa_claim: { claim: amr, values: [mfa, otp] }
+```
+
+| Key | Notes |
+| --- | --- |
+| `issuer` | `https://` issuer URL. The node reads `<issuer>/.well-known/openid-configuration`; its `issuer` must match exactly. |
+| `client_id`, `client_secret` | Confidential client registered at the provider. The secret is a source: `env:VAR` or `file:PATH` (mode `0600`). |
+| `redirect_url` | This node's `https://` URL ending in `/auth/oidc/callback`, exactly as registered at the provider. |
+| `scopes` | Default `[openid, profile, email, groups]`. Must hold `openid`. |
+| `groups_claim` | ID token claim with the user's groups. Default `groups`. |
+| `username_claim` | ID token claim with the username. Default `preferred_username`. |
+| `role_map` | Group to role. A user in several mapped groups gets the most privileged role, in this order: `viewer`, `auditor`, `operator`, `engineer`, `admin`. A user in no mapped group cannot sign in. |
+| `ca` | Optional PEM file of CA certificates to trust for the provider, such as a private CA. When set, only these are trusted. When unset, the operating system's certificate store is used; if it holds no usable certificate the node refuses to start. |
+| `require_mfa_claim` | Optional claim that proves the provider checked a second factor. Default claim `amr`, default values `[mfa, otp]`; any one value is enough. The claim may be a string or a list. |
+
+`http.tls` is required: the node and `check-config` refuse `auth.oidc` without it, because the callback carries an authorization code.
+
+Sign-in flow:
+
+1. The browser opens `GET /auth/oidc/login`. The node redirects it to the provider with the Authorization Code flow, PKCE (S256), a random `state`, and a random `nonce`. The `state` is also set in a short-lived cookie, so the callback must come back to the same browser.
+2. After sign-in, the provider redirects to `/auth/oidc/callback`. Each `state` works once and for five minutes at most. At most 256 sign-ins are in progress at once; a new one past that drops the oldest. One client address may have at most 8 in progress: the next one answers 429 and raises a rate-limited `AUTH` failure event.
+3. The node trades the code for an ID token at the token endpoint (`client_secret_basic` or `client_secret_post`, as discovery offers). It checks the signature (RS256 or ES256, keys from the provider's JWKS), `iss`, `aud`, `azp`, `exp`, `iat`, `nbf` with 60 seconds of clock skew, and the `nonce`.
+4. The node opens a normal session with the mapped role and seals a login audit record for actor `oidc:<username>` with the issuer. The browser lands on `/`. The username must be 1 to 64 bytes without control characters, invisible format characters (such as zero-width spaces or bidirectional marks), or leading or trailing whitespace. Local usernames may not start with `oidc:`; `check-config` and `add-user` refuse them.
+
+Any failure shows a plain "Sign-in failed" page. The reason goes only to the audit chain and the SIEM sink as an `AUTH` failure event, such as `id token claim: aud`, `no mapped group`, or a reused `state`. Codes, tokens, and secrets are never logged.
+
+Second factor: roles in `security.mfa_required_roles` (by default `engineer` and `admin`) sign in through the provider only when `require_mfa_claim` is set and the ID token carries one of its values. Configure the provider to require a second factor for those users. Without `require_mfa_claim` those roles are refused directory sign-in with a security event; they can still use a local account with a TOTP code.
+
+Provider outages:
+
+- Start does not contact the provider. A background probe fetches discovery right after start and then once a minute. Health shows `auth.oidc`: `unknown` before the first probe completes, then `ok` or `unreachable`. Without `auth.oidc` the field is `null`.
+- `unreachable` covers any failed discovery, JWKS, or probe fetch: no answer, TLS or framing errors, any non-200 status, a malformed document, an issuer mismatch, or a non-`https` endpoint. A misconfigured provider is treated as down.
+- Discovery and keys are cached. After a failure they are fetched again at most once a minute, and an unknown key id fetches the JWKS again at most once a minute.
+- Each provider request has a 5-second connect limit, a 10-second total limit, and a 1 MiB response limit. Redirects are not followed. TLS 1.2 and 1.3 are accepted.
+- While the provider is `unreachable` or still `unknown`, local accounts still sign in and `GET /auth/oidc/login` answers 503 when discovery cannot be fetched. Every local sign-in in either state seals and sends one `AUTH` warning, `local sign-in fallback used by <user>`, which is never rate-limited. Keep at least one local admin account for that case.
+
+Keycloak example client:
+
+1. In the realm, create a client: Client type `OpenID Connect`, Client ID `scadar`, Client authentication on, Standard flow on, Direct access grants off.
+2. Set Valid redirect URIs to the node's callback, for example `https://scada.example.com:8443/auth/oidc/callback`. In Advanced, set Proof Key for Code Exchange method to `S256`.
+3. Copy the secret from the Credentials tab into `/etc/scadar/oidc.secret`, mode `0600`, owned by the service user.
+4. In Client scopes, add a mapper of type Group Membership with token claim name `groups` to the ID token. Turn Full group path off, or write `role_map` keys with the leading `/`, such as `/plant-operators`.
+5. To prove a second factor, require OTP in the browser flow for engineers and admins, and add the Authentication Method Reference (AMR) mapper to the client's dedicated scope so the ID token carries `amr`. Match the values in `require_mfa_claim`.
+6. Set `issuer` to `https://<keycloak host>/realms/<realm>`.
+
+Entra ID uses `https://login.microsoftonline.com/<tenant>/v2.0` as issuer and sends group object ids in `groups` unless the app is set to emit names. Map those ids in `role_map`.
+
 ## Run and Stop
 
 ```sh
@@ -287,7 +355,7 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `GET /healthz` | The engine thread is alive. | It is not. |
 | `GET /readyz` | The engine and storage threads are alive, at least one engine step has run, and the last store delivery succeeded. | Any of those is false. |
 
-`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, active system conditions, and an `http` object: `tls`, `tls_not_after_ms`, `tls_expiring`, and `cleartext_remote`. See [HTTPS](#https).
+`detail` carries driver state, storage and spill state, audit sequence, SIEM counters, active system conditions, an `http` object: `tls`, `tls_not_after_ms`, `tls_expiring`, and `cleartext_remote` (see [HTTPS](#https)), and an `auth` object whose `oidc` is `null`, `unknown`, `ok`, or `unreachable` (see [Directory Sign-In](#directory-sign-in)).
 
 ## Metrics
 

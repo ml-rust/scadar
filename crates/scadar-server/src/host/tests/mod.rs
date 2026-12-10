@@ -3,6 +3,10 @@ mod client;
 mod handoff;
 mod incident;
 mod mfa;
+mod oidc;
+mod oidc_client;
+mod oidc_fallback;
+pub(super) mod oidc_idp;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod pair;

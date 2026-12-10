@@ -27,6 +27,7 @@ pub use config::{
     ServerResult, SiemConfig, SiemSink, SignerConfig, SpillSection, StorageConfig, SyncSpec,
     UserAuthSpec, WordOrder, load, load_text, parse, sha256_hex, validate,
 };
+pub use config::{MfaClaim, OIDC_CALLBACK_PATH, OidcConfig};
 pub use engine::{
     AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, Annunciation, AuditHead,
     AuditSetup, ConditionChange, ConfigAction, ConfigEvent, ConfigSwap, DriverWrite, Engine,
@@ -36,19 +37,20 @@ pub use engine::{
     SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP, ShelveState,
 };
 pub use host::{
-    CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe,
-    HealthReport, Host, HostError, HostOptions, HostReport, HttpHealth, LinkState,
-    OpcUaServerHealth, PairCertFiles, PairTlsError, PeerHealth, PeerOverride, PeerState,
-    ReplicationHealth, ShutdownHandle, StorageHealth, StorageSummary, TOTP_ISSUER, TotpEnrolment,
-    TotpSecretError, WebTlsError, add_user, check_mfa_enrolment, export_incident_offline,
-    generate_pair_certs, totp_enrolment, write_totp_secret,
+    AuthHealth, CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth,
+    HealthProbe, HealthReport, Host, HostError, HostOptions, HostReport, HttpHealth, LinkState,
+    OidcHealth, OpcUaServerHealth, PairCertFiles, PairTlsError, PeerHealth, PeerOverride,
+    PeerState, ReplicationHealth, ShutdownHandle, StorageHealth, StorageSummary, TOTP_ISSUER,
+    TotpEnrolment, TotpSecretError, WebTlsError, add_user, check_mfa_enrolment,
+    export_incident_offline, generate_pair_certs, totp_enrolment, write_totp_secret,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,
     DEFAULT_AUDIT_LIMIT, HA_LEASE_PATH, HA_MAC_HEADER, HealthView, HttpHandle, HttpLimits,
     HttpServer, MAX_AUDIT_LIMIT, MAX_CLIENT_PAYLOAD, MAX_SERVER_PAYLOAD, MAX_TOKEN_LEN,
-    OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo, SessionToken, SignedLease,
-    WsClient, WsMessage, decode_deltas, encode_masked_frame, parse_server_frame, send_request,
+    OidcCallback, OidcRedirect, OperatorRequest, OperatorResponse, SESSION_COOKIE, SessionInfo,
+    SessionToken, SignedLease, WsClient, WsMessage, decode_deltas, encode_masked_frame,
+    parse_server_frame, send_request,
 };
 pub use incident::{
     AssetEntry, ExportRequest, ExportedBundle, IncidentContext, IncidentError, LiveView,

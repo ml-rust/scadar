@@ -67,6 +67,14 @@ impl Engine {
                 self.on_peer_auth_failure(now, &peer, &reason, out)
             }
             EngineInput::AuthSuccess { actor } => self.on_auth_success(now, &actor, out),
+            EngineInput::DirectoryLogin { actor, issuer } => {
+                self.on_directory_login(now, &actor, &issuer, out)
+            }
+            EngineInput::LoginFallback {
+                actor,
+                peer,
+                issuer,
+            } => self.on_login_fallback(now, &actor, peer.as_deref(), &issuer, out),
             EngineInput::AuditExport {
                 actor,
                 from_sequence,

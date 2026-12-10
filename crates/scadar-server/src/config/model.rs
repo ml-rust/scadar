@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use super::error::ServerError;
 use super::ha::{HaMode, HaSection};
+use super::oidc::OidcConfig;
 use super::opcua_server::OpcUaServerConfig;
 use scadar_drivers::spec::DriverSpec;
 use scadar_drivers::spec::SecretSource;
@@ -232,6 +233,9 @@ pub struct AuthSection {
     /// Per-user sign-in settings, keyed by user store username.
     #[serde(default)]
     pub users: BTreeMap<String, UserAuthSpec>,
+    /// Directory sign-in through an OpenID Connect provider; default off.
+    #[serde(default)]
+    pub oidc: Option<OidcConfig>,
 }
 
 /// Sign-in settings of one user store account.

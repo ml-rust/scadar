@@ -8,6 +8,8 @@ use super::error::ApiError;
 pub(super) const JSON: &str = "application/json";
 /// Plain text content type.
 pub(super) const TEXT: &str = "text/plain; charset=utf-8";
+/// HTML content type.
+pub(super) const HTML: &str = "text/html; charset=utf-8";
 /// Prometheus text exposition content type.
 pub(super) const PROMETHEUS: &str = "text/plain; version=0.0.4; charset=utf-8";
 /// JSON lines content type.

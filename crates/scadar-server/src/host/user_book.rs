@@ -58,6 +58,15 @@ impl UserBook {
         Ok(outcome)
     }
 
+    /// Inactivity window of sessions, from `auth.config.idle_timeout_ms`.
+    pub(super) fn idle_timeout_ms(&self) -> i64 {
+        self.store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .config()
+            .idle_timeout_ms
+    }
+
     /// Persist the store after a login rewrote a hash. The persist mutex orders whole
     /// snapshot-and-write cycles, so a later snapshot is never overwritten by an earlier
     /// one; the store lock is held only while serializing. A failed write keeps the old

@@ -9,6 +9,7 @@ use super::history::{self, HISTORY_AGG_PATH, HISTORY_RAW_PATH};
 use super::request::Request;
 use super::response::{JSON, NDJSON, PROMETHEUS, Response};
 use super::routes_config;
+use super::routes_oidc::{self, OIDC_PREFIX};
 use super::state::{ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, OperatorRequest};
 
 /// Default `limit` of `GET /api/audit`.
@@ -47,6 +48,9 @@ const KNOWN_PATHS: [&str; 12] = [
 pub(super) fn handle(backend: &dyn ApiBackend, req: &mut Request, peer: &str) -> Response {
     let method = req.method.clone();
     let path = req.path.clone();
+    if path.starts_with(OIDC_PREFIX) {
+        return routes_oidc::handle(backend, req, peer);
+    }
     let result = match (method.as_str(), path.as_str()) {
         ("GET", "/healthz") => Ok(health(backend, true)),
         ("GET", "/readyz") => Ok(health(backend, false)),

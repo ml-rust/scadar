@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `sign-in`: operators can sign in with their directory account through Keycloak, Entra ID, Okta, Authentik, or another OpenID Connect provider, their directory groups decide their role, and local accounts keep working when the provider is down, with a security event for each such sign-in. Set `auth.oidc` with `http.tls` as shown in the operations guide. Rust users: `HealthReport` gains an `auth` field, `ApiBackend` gains `oidc_begin` and `oidc_finish`, and `EngineInput` gains `DirectoryLogin` and `LoginFallback`.
+
 ## [0.15.0] - 2026-12-10
 
 ### Added

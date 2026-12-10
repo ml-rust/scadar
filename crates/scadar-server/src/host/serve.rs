@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, PoisonError};
+use std::thread::JoinHandle;
 
 use super::api::{ApiParts, HostApi};
 use super::bridge::{ApiCall, Fanout};
@@ -13,6 +14,7 @@ use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::health::HealthProbe;
 use super::incident::IncidentParts;
+use super::oidc::{OidcService, spawn_probe};
 use super::options::HostOptions;
 use super::reload::ReloadService;
 use super::secrets;
@@ -42,22 +44,67 @@ pub(super) struct ServeParts {
     pub(super) reload: Arc<ReloadService>,
 }
 
+/// What [`start_http`] leaves running.
+pub(super) struct Served {
+    /// HTTP server.
+    pub(super) http: HttpHandle,
+    /// Expiry watch of the HTTPS certificate.
+    pub(super) cert: Option<ExpiryWatch>,
+    /// Directory sign-in reachability probe.
+    pub(super) oidc_probe: Option<JoinHandle<()>>,
+}
+
+/// Directory sign-in service and its probe thread.
+type OidcStart = (Arc<OidcService>, JoinHandle<()>);
+
+/// Directory sign-in of `auth.oidc` and its reachability probe, stopped with `stop`.
+fn start_oidc(
+    loaded: &LoadedConfig,
+    options: &HostOptions,
+    parts: &ServeParts,
+) -> Result<Option<OidcStart>, HostError> {
+    let cfg = &loaded.config;
+    let Some(oidc) = &cfg.auth.oidc else {
+        return Ok(None);
+    };
+    if cfg.http.tls.is_none() {
+        return Err(HostError::Oidc {
+            reason: "needs http.tls: the sign-in callback carries an authorization code".to_owned(),
+        });
+    }
+    let service = Arc::new(OidcService::build(
+        oidc,
+        &cfg.security.mfa_required_roles,
+        options.base_dir.as_deref(),
+        Arc::clone(&parts.probe.state),
+    )?);
+    let probe = spawn_probe(
+        Arc::clone(&service),
+        Arc::clone(&options.clock),
+        Arc::clone(&parts.stop),
+    )?;
+    Ok(Some((service, probe)))
+}
+
 /// Bind the HTTP server on `http.bind` or the override, over HTTPS when `http.tls` is set.
 ///
-/// Returns the expiry watch of the HTTPS certificate, already checked once. Serving clear
+/// Returns the expiry watch of the HTTPS certificate, already checked once, and with
+/// `auth.oidc` the provider's reachability probe thread. Serving clear
 /// text on a non-loopback address logs a warning and sets `http.cleartext_remote`.
 ///
 /// # Errors
 ///
 /// [`HostError::Random`] without a random source, [`HostError::WebTls`] when the HTTPS
-/// certificate or key cannot be used, and [`HostError::Http`] when the address cannot be
+/// certificate or key cannot be used, [`HostError::Oidc`] when directory sign-in cannot be
+/// set up, and [`HostError::Http`] when the address cannot be
 /// bound.
 pub(super) fn start_http(
     loaded: &LoadedConfig,
     options: &HostOptions,
     parts: ServeParts,
-) -> Result<(HttpHandle, Option<ExpiryWatch>), HostError> {
+) -> Result<Served, HostError> {
     let cfg = &loaded.config;
+    let (oidc, oidc_probe) = start_oidc(loaded, options, &parts)?.unzip();
     let base = options.base_dir.as_deref();
     let tls = cfg
         .http
@@ -107,6 +154,7 @@ pub(super) fn start_http(
         ha_secret: parts.ha_secret,
         incident,
         reload: parts.reload,
+        oidc,
     })?);
     let limits = HttpLimits {
         max_clients: usize::try_from(cfg.http.max_clients).unwrap_or(usize::MAX),
@@ -116,5 +164,9 @@ pub(super) fn start_http(
         Some(tls) => HttpServer::spawn_tls(bind, limits, backend, parts.stop, tls.config)?,
         None => HttpServer::spawn(bind, limits, backend, parts.stop)?,
     };
-    Ok((handle, watch))
+    Ok(Served {
+        http: handle,
+        cert: watch,
+        oidc_probe,
+    })
 }

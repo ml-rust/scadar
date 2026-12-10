@@ -127,12 +127,59 @@ pub trait ApiBackend: Send + Sync {
         let _ = token;
         Err(ApiError::NotFound)
     }
+    /// Start a directory sign-in for the browser at `peer`: where to redirect it.
+    ///
+    /// The default, for a backend without `auth.oidc`, is [`ApiError::NotFound`].
+    fn oidc_begin(&self, peer: &str) -> Result<OidcRedirect, ApiError> {
+        let _ = peer;
+        Err(ApiError::NotFound)
+    }
+    /// Finish a directory sign-in from the provider's callback and open a session.
+    ///
+    /// Every refusal is [`ApiError::Unauthorized`] without detail; the detail goes to the
+    /// security event. The default is [`ApiError::NotFound`].
+    fn oidc_finish(
+        &self,
+        callback: &OidcCallback<'_>,
+        peer: &str,
+    ) -> Result<SessionToken, ApiError> {
+        let _ = (callback, peer);
+        Err(ApiError::NotFound)
+    }
     /// This node's HA lease view echoing `nonce`, signed with the pair secret.
     ///
     /// The default, for a node outside an HA pair, is [`ApiError::NotFound`].
     fn ha_lease(&self, nonce: &str) -> Result<SignedLease, ApiError> {
         let _ = nonce;
         Err(ApiError::NotFound)
+    }
+}
+
+/// Authorization redirect of a directory sign-in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OidcRedirect {
+    /// Provider authorization URL.
+    pub location: String,
+    /// `state` of the request, bound to the browser with a cookie.
+    pub state: String,
+}
+
+/// Query of `GET /auth/oidc/callback`, decoded, with the browser's state cookie.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OidcCallback<'a> {
+    /// Authorization code.
+    pub code: Option<&'a str>,
+    /// `state` echoed by the provider.
+    pub state: Option<&'a str>,
+    /// `error` returned by the provider instead of a code.
+    pub error: Option<&'a str>,
+    /// `state` from this browser's sign-in cookie.
+    pub browser_state: Option<&'a str>,
+}
+
+impl fmt::Debug for OidcCallback<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OidcCallback(<redacted>)")
     }
 }
 

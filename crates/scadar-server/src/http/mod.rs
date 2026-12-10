@@ -8,6 +8,7 @@ mod request;
 mod response;
 mod routes;
 mod routes_config;
+mod routes_oidc;
 mod server;
 mod state;
 mod stream;
@@ -17,14 +18,15 @@ mod ws;
 mod ws_client;
 
 pub use auth::SESSION_COOKIE;
-pub(crate) use client::get;
+pub(crate) use base64::{decode_url, encode, encode_url};
 pub use client::{ClientError, ClientRequest, ClientResponse, send_request};
+pub(crate) use client::{get, parse_head};
 pub use error::ApiError;
 pub use routes::{DEFAULT_AUDIT_LIMIT, MAX_AUDIT_LIMIT};
 pub use server::{HttpHandle, HttpLimits, HttpServer};
 pub use state::{
-    ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, HealthView, MAX_TOKEN_LEN,
-    OperatorRequest, OperatorResponse, SessionInfo, SessionToken, SignedLease,
+    ApiBackend, ControlVerb, HA_LEASE_PATH, HA_MAC_HEADER, HealthView, MAX_TOKEN_LEN, OidcCallback,
+    OidcRedirect, OperatorRequest, OperatorResponse, SessionInfo, SessionToken, SignedLease,
 };
 pub use ws::MAX_CLIENT_PAYLOAD;
 pub use ws_client::{

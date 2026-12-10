@@ -104,6 +104,25 @@ auth:
   # file:PATH (mode 0600); every account of a role in security.mfa_required_roles needs one.
   # users:
   #   alice: { totp: file:/etc/scadar/alice.totp }
+  # Directory sign-in through an OpenID Connect provider (Keycloak, Entra ID, Okta,
+  # Authentik). Needs http.tls. Local accounts keep working beside it; while the provider
+  # is unreachable each local sign-in raises a security event.
+  # oidc:
+  #   issuer: https://idp.example.com/realms/plant
+  #   client_id: scadar
+  #   client_secret: file:/etc/scadar/oidc.secret # or env:VAR
+  #   redirect_url: https://scada.example.com:8443/auth/oidc/callback
+  #   # scopes: [openid, profile, email, groups]
+  #   # groups_claim: groups
+  #   # username_claim: preferred_username
+  #   role_map: # the most privileged mapped role wins; no mapped group, no sign-in
+  #     plant-viewers: viewer
+  #     plant-operators: operator
+  #     plant-engineers: engineer
+  #   # ca: pki/idp-ca.pem # trust this CA for the provider instead of the OS store
+  #   # Lets roles in security.mfa_required_roles sign in when the provider proves a
+  #   # second factor; without it those roles are refused directory sign-in.
+  #   # require_mfa_claim: { claim: amr, values: [mfa, otp] }
 
 sbo:
   ttl_ms: 5000

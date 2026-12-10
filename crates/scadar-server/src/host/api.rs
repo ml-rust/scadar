@@ -22,13 +22,14 @@ use super::health::HealthProbe;
 use super::history::HistoryReader;
 use super::incident::{IncidentParts, export_live};
 use super::metrics::{ApiCounts, render};
+use super::oidc::OidcService;
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
 use crate::engine::EngineInput;
 use crate::http::{
-    ApiBackend, ApiError, HealthView, OperatorRequest, OperatorResponse, SessionInfo, SessionToken,
-    SignedLease,
+    ApiBackend, ApiError, HealthView, OidcCallback, OidcRedirect, OperatorRequest,
+    OperatorResponse, SessionInfo, SessionToken, SignedLease,
 };
 use scadar_drivers::Clock;
 
@@ -58,6 +59,8 @@ pub(super) struct ApiParts {
     pub(super) ha_secret: Option<PairSecret>,
     pub(super) incident: IncidentParts,
     pub(super) reload: Arc<ReloadService>,
+    /// Directory sign-in; `None` without `auth.oidc`.
+    pub(super) oidc: Option<Arc<OidcService>>,
 }
 
 /// HTTP backend bound to one host.
@@ -67,12 +70,12 @@ pub(super) struct HostApi {
     probe: HealthProbe,
     pub(super) calls: SyncSender<ApiCall>,
     /// Login audit inputs; full means a login flood, never a reason to stall operators.
-    auth: SyncSender<EngineInput>,
+    pub(super) auth: SyncSender<EngineInput>,
     auth_dropped: Arc<AtomicU64>,
     clock: Arc<dyn Clock>,
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
-    users: Arc<UserBook>,
-    sessions: SessionTable,
+    pub(super) users: Arc<UserBook>,
+    pub(super) sessions: SessionTable,
     db_path: PathBuf,
     pub(super) next_correlation: AtomicU64,
     pub(super) reply_wait: Duration,
@@ -82,6 +85,8 @@ pub(super) struct HostApi {
     incident: IncidentParts,
     /// Configuration stage, approve, apply, and rollback.
     reload: Arc<ReloadService>,
+    /// Directory sign-in; `None` without `auth.oidc`.
+    pub(super) oidc: Option<Arc<OidcService>>,
 }
 
 impl HostApi {
@@ -105,16 +110,17 @@ impl HostApi {
             ha_secret: parts.ha_secret,
             incident: parts.incident,
             reload: parts.reload,
+            oidc: parts.oidc,
         })
     }
 
-    fn now(&self) -> i64 {
+    pub(super) fn now(&self) -> i64 {
         i64::try_from(self.clock.now_ms()).unwrap_or(i64::MAX)
     }
 
     /// Queue a failed login's audit input without waiting; a full queue drops and counts it,
     /// as the engine already sees the flood that filled it.
-    fn record_auth_failure(&self, actor: &str, peer: &str, reason: Option<&str>) {
+    pub(super) fn record_auth_failure(&self, actor: &str, peer: &str, reason: Option<&str>) {
         let failure = EngineInput::AuthFailure {
             actor: actor.to_owned(),
             peer: Some(peer.to_owned()),
@@ -256,6 +262,7 @@ impl ApiBackend for HostApi {
             },
             self.reply_wait,
         )?;
+        self.note_fallback(user, peer)?;
         self.sessions.open(outcome.session, now)
     }
 
@@ -349,6 +356,18 @@ impl ApiBackend for HostApi {
     fn config_rollback(&self, token: &SessionToken) -> Result<Value, ApiError> {
         let actor = self.config_actor(token)?;
         Ok(self.reload.rollback(&actor)?)
+    }
+
+    fn oidc_begin(&self, peer: &str) -> Result<OidcRedirect, ApiError> {
+        self.begin_directory(peer)
+    }
+
+    fn oidc_finish(
+        &self,
+        callback: &OidcCallback<'_>,
+        peer: &str,
+    ) -> Result<SessionToken, ApiError> {
+        self.finish_directory(callback, peer)
     }
 
     /// Lease view of this node for its pair peer, signed with the pair secret.

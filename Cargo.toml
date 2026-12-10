@@ -20,7 +20,9 @@ ed25519-dalek = { version = "2.2", default-features = false, features = ["alloc"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+ring = { version = "0.17", default-features = false, features = ["alloc"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = { version = "0.8", default-features = false }
 rustls-pki-types = { version = "1.12", default-features = false, features = ["std"] }
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 rusqlite = { version = "0.43", features = ["bundled"] }

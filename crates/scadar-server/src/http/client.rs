@@ -219,7 +219,7 @@ pub fn send_request(
 }
 
 /// Split a response head into status and lowercase-named headers.
-pub(super) fn parse_head(head: &str) -> Result<(u16, Vec<(String, String)>), ClientError> {
+pub(crate) fn parse_head(head: &str) -> Result<(u16, Vec<(String, String)>), ClientError> {
     let mut lines = head.split("\r\n");
     let status_line = lines.next().unwrap_or_default();
     let mut parts = status_line.split(' ');

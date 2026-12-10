@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::ha_replica::ReplicaHub;
 use super::ha_state::{HaCell, HaHealth};
+use super::health_auth::{AuthHealth, OidcHealth};
 
 /// Driver communications state as seen by the engine thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -140,6 +141,8 @@ pub struct HealthReport {
     pub config: ConfigHealth,
     /// Web front end transport security.
     pub http: HttpHealth,
+    /// Sign-in front ends.
+    pub auth: AuthHealth,
 }
 
 #[derive(Debug, Default)]
@@ -201,6 +204,8 @@ pub(super) struct HealthState {
     pub(super) replica: ReplicaHub,
     pub(super) config: Mutex<ConfigHealth>,
     pub(super) http: Mutex<HttpHealth>,
+    /// [`OidcHealth`] as `u8`; 0 when directory sign-in is off.
+    pub(super) oidc: AtomicU8,
 }
 
 pub(super) fn add(counter: &AtomicU64, n: u64) {
@@ -346,6 +351,9 @@ impl HealthProbe {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            auth: AuthHealth {
+                oidc: OidcHealth::from_u8(s.oidc.load(Ordering::Acquire)),
+            },
         }
     }
 }
