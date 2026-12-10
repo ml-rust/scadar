@@ -37,17 +37,19 @@ pub use driver::{
     backoff_delay_ms, build_driver,
 };
 pub use engine::{
-    AUDIT_EXPORT, Annunciation, AuditHead, AuditSetup, ConditionChange, ConfigAction, ConfigEvent,
-    ConfigSwap, DriverWrite, Engine, EngineError, EngineInput, EngineOptions, HA_ROLE,
-    INCIDENT_EXPORT, IncidentExportRecord, OperatorAction, OperatorCommand, OperatorReply, Outputs,
-    PeerView, ReloadOutcome, ReloadSummary, RemovedAlarm, SCADA_COMM_LOSS, SCADA_READBACK_MISMATCH,
-    SERVER_START, SERVER_STOP,
+    AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, Annunciation, AuditHead,
+    AuditSetup, ConditionChange, ConfigAction, ConfigEvent, ConfigSwap, DriverWrite, Engine,
+    EngineError, EngineInput, EngineOptions, HA_ROLE, HA_STATE_ADOPTED, INCIDENT_EXPORT,
+    IncidentExportRecord, OperatorAction, OperatorCommand, OperatorReply, OutOfServiceState,
+    Outputs, PeerView, ReloadOutcome, ReloadSummary, RemovedAlarm, SCADA_COMM_LOSS,
+    SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP, ShelveState,
 };
 pub use host::{
     CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth, HealthProbe,
     HealthReport, Host, HostError, HostOptions, HostReport, LinkState, OpcUaServerHealth,
-    PairCertFiles, PairTlsError, PeerHealth, PeerOverride, PeerState, ShutdownHandle,
-    StorageHealth, StorageSummary, add_user, export_incident_offline, generate_pair_certs,
+    PairCertFiles, PairTlsError, PeerHealth, PeerOverride, PeerState, ReplicationHealth,
+    ShutdownHandle, StorageHealth, StorageSummary, add_user, export_incident_offline,
+    generate_pair_certs,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,

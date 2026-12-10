@@ -7,6 +7,7 @@ use scadar_store::IngestItem;
 use super::error::EngineError;
 use super::pair::PeerView;
 use super::reload::{ConfigEvent, ConfigSwap, ReloadOutcome};
+use super::replica_types::{AlarmStateDelta, AlarmStateSync};
 
 /// Condition code raised while a driver has lost communications.
 pub const SCADA_COMM_LOSS: &str = "SCADA_COMM_LOSS";
@@ -170,6 +171,8 @@ pub enum EngineInput {
         /// The peer's verified view; `None` when it could not be reached or verified.
         view: Option<PeerView>,
     },
+    /// Operator alarm state replicated from the pair leader; applied only on a standby.
+    AlarmState(AlarmStateSync),
     /// Witness reachability for pair mode.
     Witness {
         /// Whether the witness is reachable.
@@ -312,4 +315,7 @@ pub struct Outputs {
     pub faults: Vec<EngineError>,
     /// Replies to configuration swaps.
     pub reloads: Vec<ReloadOutcome>,
+    /// Operator alarm state changes of a pair node, in sequence order: published by the
+    /// leader for its standby, adopted by a standby from its leader.
+    pub alarm_state: Vec<AlarmStateDelta>,
 }

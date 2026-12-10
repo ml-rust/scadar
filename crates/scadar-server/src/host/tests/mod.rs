@@ -7,6 +7,7 @@ mod opcua;
 mod pair;
 mod pair_link;
 mod pair_mtls;
+mod pair_replica;
 mod pipeline;
 mod reload;
 mod restart;

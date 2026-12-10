@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use scadar_core::HaRole;
 use serde::Serialize;
 
+use super::ha_replica::ReplicationHealth;
 use super::ha_wire::PeerFault;
 use crate::engine::PeerView;
 
@@ -67,6 +68,8 @@ pub struct HaHealth {
     pub lease_expires_at_ms: Option<i64>,
     /// Peer link; `None` on a standalone node.
     pub peer: Option<PeerHealth>,
+    /// Alarm state replication; `None` on a standalone node.
+    pub replication: Option<ReplicationHealth>,
 }
 
 #[derive(Debug)]
@@ -156,13 +159,14 @@ impl HaCell {
         });
     }
 
-    /// HA section of the health report.
-    pub(super) fn health(&self) -> HaHealth {
+    /// HA section of the health report; `replication` is shown on a pair node only.
+    pub(super) fn health(&self, replication: ReplicationHealth) -> HaHealth {
         self.with(|s| HaHealth {
             role: s.view.role,
             term: s.view.term,
             lease_expires_at_ms: s.view.lease_expires_at_ms,
             peer: s.peer.clone(),
+            replication: s.peer.is_some().then_some(replication),
         })
     }
 }

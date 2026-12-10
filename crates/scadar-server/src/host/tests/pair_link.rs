@@ -28,15 +28,20 @@ use crate::host::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, PeerFault};
 use crate::host::health::HealthState;
 use crate::host::{LinkState, PairCertFiles, generate_pair_certs};
 
-type Res<T> = Result<T, Box<dyn Error>>;
+pub(super) type Res<T> = Result<T, Box<dyn Error>>;
 
-fn certs(dir: &TempDir, sub: &str, nodes: &[&str]) -> Res<PairCertFiles> {
+pub(super) fn certs(dir: &TempDir, sub: &str, nodes: &[&str]) -> Res<PairCertFiles> {
     let nodes: Vec<String> = nodes.iter().map(|n| (*n).to_owned()).collect();
     Ok(generate_pair_certs(&dir.0.join(sub), &nodes)?)
 }
 
 /// TLS of `node` from `own`, trusting the CA of `trust`, expecting a peer named `peer`.
-fn tls(own: &PairCertFiles, node: &str, trust: &PairCertFiles, peer: &str) -> Res<PairTls> {
+pub(super) fn tls(
+    own: &PairCertFiles,
+    node: &str,
+    trust: &PairCertFiles,
+    peer: &str,
+) -> Res<PairTls> {
     let (_, cert, key) = own
         .nodes
         .iter()
@@ -52,8 +57,8 @@ fn tls(own: &PairCertFiles, node: &str, trust: &PairCertFiles, peer: &str) -> Re
     )?)
 }
 
-struct Server {
-    state: Arc<HealthState>,
+pub(super) struct Server {
+    pub(super) state: Arc<HealthState>,
     listener: Option<PairListener>,
     stop: Arc<AtomicBool>,
     alarms: Receiver<EngineInput>,
@@ -69,7 +74,7 @@ impl Drop for Server {
 }
 
 impl Server {
-    fn addr(&self) -> Res<SocketAddr> {
+    pub(super) fn addr(&self) -> Res<SocketAddr> {
         Ok(self.listener.as_ref().ok_or("stopped")?.addr)
     }
 
@@ -82,7 +87,7 @@ impl Server {
 }
 
 /// Pair port of `node-b`, expecting `node-a`.
-fn serve(tls: &PairTls) -> Res<Server> {
+pub(super) fn serve(tls: &PairTls) -> Res<Server> {
     serve_allowing(tls, Ipv4Addr::LOCALHOST.into())
 }
 
@@ -128,12 +133,13 @@ fn link(tls: PairTls, server: &Server) -> Res<MtlsLink> {
         poll_ms: 100,
         max_skew_ms: 1_000,
         clock: Arc::new(SystemClock),
+        replica: None,
     }))
 }
 
-const TIMEOUT: Duration = Duration::from_secs(2);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(2);
 
-fn soon(span: Duration) -> Res<Instant> {
+pub(super) fn soon(span: Duration) -> Res<Instant> {
     Ok(Instant::now().checked_add(span).ok_or("instant overflow")?)
 }
 
@@ -192,7 +198,7 @@ fn peer_with_a_certificate_from_another_ca_is_refused() -> TestResult {
     let cell = HaCell::new("node-a", 0, Some("node-b"));
     let fault = fault.err().ok_or("expected a fault")?;
     cell.record_poll(Err(&fault));
-    let link = cell.health().peer.ok_or("no peer")?.link;
+    let link = cell.health(Default::default()).peer.ok_or("no peer")?.link;
     assert_eq!(link, LinkState::AuthFailed);
     Ok(())
 }
@@ -229,6 +235,7 @@ fn oversized_frame_closes_the_link() -> TestResult {
     let hello = PairMessage::Hello {
         node_id: "node-a".to_owned(),
         wire_version: PAIR_WIRE_VERSION,
+        caps: Vec::new(),
     };
     send(&mut stream, &hello)?;
     let mut reader = FrameReader::default();
@@ -272,6 +279,7 @@ fn frames_refuse_oversize_unknown_types_and_other_versions() -> TestResult {
     let huge = PairMessage::Hello {
         node_id: "n".repeat(MAX_FRAME),
         wire_version: 1,
+        caps: Vec::new(),
     };
     assert!(matches!(encode(&huge), Err(FrameError::TooLarge { .. })));
 

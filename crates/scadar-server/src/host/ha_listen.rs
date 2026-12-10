@@ -12,9 +12,12 @@ use rustls::{ServerConfig, ServerConnection};
 
 use super::error::HostError;
 use super::ha_allow::PeerFilter;
-use super::ha_frame::{FrameError, FrameReader, PAIR_WIRE_VERSION, PairMessage, send};
+use super::ha_frame::{
+    ALARM_STATE_CAP, FrameError, FrameReader, PAIR_WIRE_VERSION, PairMessage, send,
+};
 use super::ha_link::{AuthAlarm, now_ms};
 use super::ha_mtls::READ_SLICE;
+use super::ha_push::Pusher;
 use super::ha_tls::{TlsStream, tls_cause};
 use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage};
 use super::health::HealthState;
@@ -31,6 +34,8 @@ const MIN_IDLE: Duration = Duration::from_secs(2);
 const MAX_IDLE: Duration = Duration::from_secs(60);
 /// Accept loop sleep between stop checks.
 const ACCEPT_SLICE: Duration = Duration::from_millis(20);
+/// Longest wait for a request before queued alarm state changes are sent.
+const PUSH_SLICE: Duration = Duration::from_millis(50);
 /// Write timeout of one reply.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -168,14 +173,16 @@ fn serve(sock: TcpStream, peer: SocketAddr, parts: &ListenParts) {
         return;
     }
     let mut reader = FrameReader::default();
-    match reader.read(&mut tls, until, Some(&parts.stop)) {
+    let caps = match reader.read(&mut tls, until, Some(&parts.stop)) {
         Ok(PairMessage::Hello {
             node_id,
             wire_version,
-        }) if node_id == parts.peer_id && wire_version == PAIR_WIRE_VERSION => {}
+            caps,
+        }) if node_id == parts.peer_id && wire_version == PAIR_WIRE_VERSION => caps,
         Ok(PairMessage::Hello {
             node_id,
             wire_version,
+            ..
         }) if node_id == parts.peer_id => {
             parts.alarm.report(
                 &peer_label,
@@ -197,31 +204,70 @@ fn serve(sock: TcpStream, peer: SocketAddr, parts: &ListenParts) {
         }
         Ok(_) => return bye(&mut tls),
         Err(e) => return failed(&mut tls, &e, &peer_label, parts),
-    }
+    };
+    let replicate = caps.iter().any(|c| c == ALARM_STATE_CAP);
     let hello = PairMessage::Hello {
         node_id: parts.node_id.clone(),
         wire_version: PAIR_WIRE_VERSION,
+        caps: if replicate {
+            vec![ALARM_STATE_CAP.to_owned()]
+        } else {
+            Vec::new()
+        },
     };
     if send(&mut tls, &hello).is_err() {
         return;
     }
+    session(&mut tls, &mut reader, &peer_label, parts, replicate);
+}
+
+/// Answer lease requests until the peer leaves, stays silent too long, or the host stops;
+/// with `replicate`, also push alarm state between reads.
+fn session(
+    tls: &mut TlsStream,
+    reader: &mut FrameReader,
+    peer_label: &str,
+    parts: &ListenParts,
+    replicate: bool,
+) {
     let idle = idle(parts.poll_ms);
+    let mut pusher = replicate.then(|| Pusher::new(&parts.state.replica));
+    let mut silent_until = after(idle);
     loop {
-        match reader.read(&mut tls, after(idle), Some(&parts.stop)) {
+        let until = if pusher.is_some() {
+            after(PUSH_SLICE).min(silent_until)
+        } else {
+            silent_until
+        };
+        match reader.read(tls, until, Some(&parts.stop)) {
             Ok(PairMessage::LeaseRequest { nonce }) => {
+                silent_until = after(idle);
                 let lease = PairMessage::Lease(LeaseMessage {
                     version: LEASE_WIRE_VERSION,
                     nonce,
                     now_ms: now_ms(parts.clock.as_ref()),
                     view: parts.state.ha.view(),
                 });
-                if send(&mut tls, &lease).is_err() {
+                if send(tls, &lease).is_err() {
                     return;
                 }
             }
+            Ok(PairMessage::AlarmSyncRequest) if pusher.is_some() => {
+                silent_until = after(idle);
+                if let Some(p) = pusher.as_mut() {
+                    p.request();
+                }
+            }
             Ok(PairMessage::Bye) => return tls.close(),
-            Ok(_) => return bye(&mut tls),
-            Err(e) => return failed(&mut tls, &e, &peer_label, parts),
+            Ok(_) => return bye(tls),
+            Err(FrameError::Timeout) if Instant::now() < silent_until => {}
+            Err(e) => return failed(tls, &e, peer_label, parts),
+        }
+        if let Some(p) = pusher.as_mut() {
+            let view = parts.state.ha.view();
+            if p.pump(tls, &view, now_ms(parts.clock.as_ref())).is_err() {
+                return tls.close();
+            }
         }
     }
 }

@@ -8,6 +8,8 @@ mod lifecycle;
 mod pair;
 mod process;
 mod reload;
+mod replica;
+mod replica_types;
 mod runtime;
 mod security;
 mod state;
@@ -28,5 +30,9 @@ pub use lifecycle::{
 pub use pair::PeerView;
 pub use reload::{
     ConfigAction, ConfigEvent, ConfigSwap, ReloadOutcome, ReloadSummary, RemovedAlarm,
+};
+pub use replica_types::{
+    AlarmStateDelta, AlarmStateRecord, AlarmStateSync, HA_STATE_ADOPTED, OutOfServiceState,
+    ShelveState,
 };
 pub use state::{Engine, EngineOptions};

@@ -211,6 +211,13 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
     );
     single(
         &mut out,
+        "scadar_ha_replication_lag_ms",
+        "gauge",
+        "Delay of the last alarm state change received from the HA leader, in ms; 0 if none.",
+        ha.replication.map_or(0, |r| r.lag_ms),
+    );
+    single(
+        &mut out,
         "scadar_opcua_server_up",
         "gauge",
         "1 while the OPC UA server accepts connections.",

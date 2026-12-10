@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `failover`: after a failover, acknowledged alarms stay acknowledged and shelved or out-of-service alarms stay that way, because the leader keeps the standby's alarm state in step, and health shows how far behind the standby is. Use `ha.transport: mtls` on both nodes; the operations guide shows how to check it. Rust users: `EngineInput`, `Outputs`, and `HaHealth` gain alarm state replication fields.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added

@@ -13,10 +13,10 @@ use crate::engine::{
 };
 
 const TICK: u64 = 100;
-const LEASE: i64 = 1_000;
+pub(super) const LEASE: i64 = 1_000;
 const SKEW: i64 = 100;
 
-fn pair_engine(id: &str, peer: &str, priority: u32) -> Result<Engine, Box<dyn Error>> {
+pub(super) fn pair_engine(id: &str, peer: &str, priority: u32) -> Result<Engine, Box<dyn Error>> {
     let mut l = loaded("full")?;
     id.clone_into(&mut l.config.node.id);
     l.config.ha = HaSection {

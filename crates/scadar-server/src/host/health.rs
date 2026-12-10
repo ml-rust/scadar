@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use scadar_core::IngestStats;
 use serde::Serialize;
 
+use super::ha_replica::ReplicaHub;
 use super::ha_state::{HaCell, HaHealth};
 
 /// Driver communications state as seen by the engine thread.
@@ -182,6 +183,7 @@ pub(super) struct HealthState {
     pub(super) opcua_up: AtomicBool,
     pub(super) opcua_sessions: AtomicU64,
     pub(super) pair_rejected: AtomicU64,
+    pub(super) replica: ReplicaHub,
     pub(super) config: Mutex<ConfigHealth>,
 }
 
@@ -312,7 +314,7 @@ impl HealthProbe {
                 .iter()
                 .cloned()
                 .collect(),
-            ha: s.ha.health(),
+            ha: s.ha.health(s.replica.health()),
             opcua_server: OpcUaServerHealth {
                 enabled: s.opcua_enabled.load(Ordering::Acquire),
                 up: s.opcua_up.load(Ordering::Acquire),

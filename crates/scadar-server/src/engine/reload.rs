@@ -259,6 +259,8 @@ impl Engine {
         self.alarms = alarms;
         self.bindings = parts.bindings;
         self.names = parts.names;
+        self.replica
+            .track(self.bindings.keys().filter_map(|t| self.names.get(t)));
         self.max_age = parts.max_age;
         self.classes = parts.classes;
         self.data_types = parts.data_types;

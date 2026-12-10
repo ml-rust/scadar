@@ -52,6 +52,6 @@ This page lists what `scadar` protects, where trust changes, which controls exis
 | Peer link is not encrypted | The lease is signed, not secret. It shows role, term, and lease time to anyone on the path. The MAC gives integrity and freshness only. Put the link on a dedicated network or VLAN. `/api/ha/lease` needs no login, so restrict it at the network. |
 | Pair secret | Anyone holding it can forge a lease. Use a random value of at least 16 bytes in a `0600` file, and the same value on both nodes only. |
 | No witness | A partition can leave both nodes leading. Their terms differ. The PLC fence register is the hard guarantee: it refuses the lower term. A driver without `fence_register` has no such protection, so set it on every driver. |
-| No state replication | Each node has its own database, audit chain, user store, sessions, alarm acknowledgements, and shelving. These are not shared between the nodes. |
+| Partial state replication | With `mtls`, alarm acknowledgements, shelving, and out-of-service state follow the leader to the standby, accepted only from the authenticated peer at the current leader term. Each node still has its own database, audit chain, user store, sessions, and select-before-operate selections; a failover cancels pending selections. With `hmac` nothing is replicated. |
 | Seed on the same host | A host compromise exposes the signing seed. Verification still needs the pinned root key held elsewhere. |
 | Software is not a safety system | Interlocks and trips belong in PLC logic and hardwiring. |

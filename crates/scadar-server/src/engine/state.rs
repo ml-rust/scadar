@@ -10,6 +10,7 @@ use scadar_worm::ChainHead;
 use super::audit::{AuditSetup, Auditor};
 use super::error::EngineError;
 use super::pair::Pair;
+use super::replica::Replica;
 use super::runtime::RuntimeParts;
 use crate::config::{HaMode, LoadedConfig, RunMode};
 
@@ -109,6 +110,7 @@ pub struct Engine {
     pub(super) burst: FailureBurstDetector,
     pub(super) timesync: TimeSyncMonitor,
     pub(super) certs: CertWatcher,
+    pub(super) replica: Replica,
 }
 
 /// HA controller and pair state. A pair node mints terms in its own slot of two (the lower
@@ -168,6 +170,7 @@ impl Engine {
             .collect();
         let sec = &cfg.security;
         let (ha, pair) = ha_parts(loaded)?;
+        let replica = Replica::new(parts.bindings.keys().filter_map(|t| parts.names.get(t)));
         Ok(Self {
             node_id: cfg.node.id.clone(),
             shadow: cfg.mode == RunMode::Shadow,
@@ -202,6 +205,7 @@ impl Engine {
                 .with_origin(cfg.node.id.clone(), options.app_name.clone()),
             timesync: TimeSyncMonitor::new(sec.timesync)?,
             certs: CertWatcher::new(),
+            replica,
             options,
         })
     }

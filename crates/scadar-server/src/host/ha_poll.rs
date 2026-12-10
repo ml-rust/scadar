@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
@@ -18,6 +18,7 @@ use super::ha_allow::PeerFilter;
 use super::ha_link::{AuthAlarm, HmacLink, PeerLink};
 use super::ha_listen::{ListenParts, PairListener, listen};
 use super::ha_mtls::{MtlsLink, MtlsTarget};
+use super::ha_receive::ReplicaReceiver;
 use super::ha_tls::{PairTls, TlsPaths, load};
 use super::health::HealthState;
 use super::options::PeerOverride;
@@ -26,14 +27,13 @@ use crate::config::{HaMode, HaTransport, RunMode, ServerConfig, ServerError, pee
 use crate::driver::Clock;
 use crate::engine::EngineInput;
 
-/// Peer results buffered for the engine; the engine drains them every step.
-pub(super) const PEER_QUEUE_DEPTH: usize = 4;
+/// Peer results and replicated alarm state buffered for the engine; the engine drains
+/// them every step.
+pub(super) const PEER_QUEUE_DEPTH: usize = 16;
 /// Shortest socket timeout of one poll.
 const MIN_POLL_TIMEOUT: Duration = Duration::from_millis(50);
 /// Longest socket timeout of one poll.
 const MAX_POLL_TIMEOUT: Duration = Duration::from_secs(5);
-/// Longest sleep between stop checks.
-const STOP_SLICE: Duration = Duration::from_millis(20);
 /// Shortest accepted pair secret, in bytes.
 const MIN_SECRET_LEN: usize = 16;
 
@@ -236,6 +236,11 @@ pub(super) fn start_pair(
                 poll_ms: setup.poll_ms,
                 max_skew_ms: setup.max_skew_ms,
                 clock: Arc::clone(&parts.clock),
+                replica: Some(ReplicaReceiver::new(
+                    parts.inputs.clone(),
+                    Arc::clone(&parts.state),
+                    Arc::clone(&parts.clock),
+                )),
             });
             (Box::new(link), Some(listener))
         }
@@ -288,13 +293,8 @@ impl PeerPoller {
             if let Err(TrySendError::Disconnected(_)) = self.inputs.try_send(input) {
                 break;
             }
-            while !self.stopped() {
-                let left = period.saturating_sub(started.elapsed());
-                if left.is_zero() {
-                    break;
-                }
-                thread::sleep(left.min(STOP_SLICE));
-            }
+            let next = started.checked_add(period).unwrap_or(started);
+            self.link.pump(next, &self.stop);
         }
         self.link.close();
     }

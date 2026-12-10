@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use scadar_core::{
     AlarmEvent, AlarmMachine, AlarmOutcome, AlarmPriority, AuthSession, Permission, TagId,
     VtqSample,
@@ -84,7 +86,11 @@ impl Engine {
         let outcomes = match action {
             OperatorAction::Ack { .. } => {
                 session.authorize(Permission::AckAlarm, now)?;
-                self.alarms.acknowledge(tag, now)?
+                let outcomes = self.alarms.acknowledge(tag, now)?;
+                self.replica
+                    .acks
+                    .insert(tag, (session.username().to_owned(), now));
+                outcomes
             }
             OperatorAction::Shelve {
                 duration_ms,
@@ -115,6 +121,7 @@ impl Engine {
         actor: Option<&str>,
         out: &mut Outputs,
     ) -> Result<(), EngineError> {
+        let tags: BTreeSet<TagId> = outcomes.iter().filter_map(|o| outcome_info(o).1).collect();
         for outcome in outcomes {
             let (event_type, tag) = outcome_info(&outcome);
             let binding = tag.and_then(|t| self.bindings.get(&t));
@@ -134,6 +141,7 @@ impl Engine {
                 flood_group,
             });
         }
+        self.replicate_tags(now, &tags, out);
         Ok(())
     }
 }

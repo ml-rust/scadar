@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use scadar_core::{IngestTier, TagId, VtqSample};
+use scadar_core::{HaRole, IngestTier, TagId, VtqSample};
 use scadar_store::IngestItem;
 
 use super::bridge::{ApiCall, Fanout};
@@ -250,6 +250,7 @@ impl Loop {
             faults,
             replies,
             reloads,
+            alarm_state,
             ..
         } = out;
         // Grant before write: the step's sealed grant records enter the ingest queue (FIFO
@@ -264,7 +265,12 @@ impl Loop {
             driver_writes.len().saturating_add(abandoned_writes.len())
         };
         let state = &self.w.state;
-        state.ha.publish(self.w.engine.ha_view());
+        let view = self.w.engine.ha_view();
+        state
+            .replica
+            .publish(alarm_state, view.role == HaRole::Active);
+        state.replica.note_seq(self.w.engine.replication_seq());
+        state.ha.publish(view);
         for event in &siem {
             let counter = if self.w.siem.emit(event) {
                 &state.siem_sent

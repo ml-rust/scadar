@@ -1,8 +1,10 @@
 //! How the peer poller reaches its peer: the [`PeerLink`] trait, the `hmac` HTTP link, and
 //! the rate-limited report of pair authentication failures.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use scadar_worm::encode_hex;
@@ -19,6 +21,8 @@ use crate::http::{HA_LEASE_PATH, get};
 const MAX_LEASE_REPLY: usize = 8 * 1_024;
 /// Random bytes in one request nonce.
 const NONCE_BYTES: usize = 16;
+/// Longest sleep between stop checks.
+const STOP_SLICE: Duration = Duration::from_millis(20);
 /// Shortest gap between two reported pair authentication failures.
 const AUTH_REPORT_GAP: Duration = Duration::from_secs(10);
 
@@ -27,8 +31,24 @@ pub(super) trait PeerLink: Send {
     /// Fetch and verify the peer's view within `timeout`.
     fn fetch(&mut self, timeout: Duration) -> Result<PeerView, PeerFault>;
 
+    /// Wait until `until` or `stop`; a link that carries pushed messages reads them.
+    fn pump(&mut self, until: Instant, stop: &AtomicBool) {
+        sleep_until(until, stop);
+    }
+
     /// Tell the peer the link is closing; best effort.
     fn close(&mut self) {}
+}
+
+/// Sleep in short slices until `until` passes or `stop` is set.
+pub(super) fn sleep_until(until: Instant, stop: &AtomicBool) {
+    while !stop.load(Ordering::Acquire) {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        thread::sleep(left.min(STOP_SLICE));
+    }
 }
 
 /// Fresh random request nonce as lowercase hex.

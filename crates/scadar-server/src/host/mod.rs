@@ -12,6 +12,9 @@ mod ha_link;
 mod ha_listen;
 mod ha_mtls;
 mod ha_poll;
+mod ha_push;
+mod ha_receive;
+mod ha_replica;
 mod ha_state;
 mod ha_tls;
 mod ha_wire;
@@ -44,6 +47,7 @@ pub use build::Host;
 pub use engine_loop::CvtSnapshot;
 pub use error::HostError;
 pub use ha_certs::{PairCertFiles, generate_pair_certs};
+pub use ha_replica::ReplicationHealth;
 pub use ha_state::{HaHealth, LinkState, PeerHealth, PeerState};
 pub use ha_tls::PairTlsError;
 pub use health::{

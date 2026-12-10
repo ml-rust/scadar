@@ -63,10 +63,19 @@ impl Engine {
             }
             HaRole::Fenced => {}
         }
+        let promoted = transitions.iter().any(|t| {
+            matches!(
+                t.kind,
+                HaTransitionKind::Promote | HaTransitionKind::ForcePromote
+            )
+        });
         for t in transitions {
             if let Err(e) = self.seal_ha(now, &t, out) {
                 out.faults.push(e);
             }
+        }
+        if promoted && let Err(e) = self.on_promoted(now, out) {
+            out.faults.push(e);
         }
     }
 

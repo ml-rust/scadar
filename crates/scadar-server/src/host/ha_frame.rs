@@ -14,11 +14,14 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::ha_wire::LeaseMessage;
+use crate::engine::{AlarmStateDelta, AlarmStateRecord};
 
 /// Envelope version of every pair frame.
 pub(super) const PAIR_WIRE_VERSION: u32 = 1;
 /// Largest accepted frame payload, in bytes.
 pub(super) const MAX_FRAME: usize = 64 * 1_024;
+/// Capability of the alarm state replication messages.
+pub(super) const ALARM_STATE_CAP: &str = "alarm-state-v1";
 /// Bytes of the length prefix.
 const HEADER: usize = 4;
 /// Bytes read from the socket per call.
@@ -34,6 +37,34 @@ pub(super) enum PairMessage {
         node_id: String,
         /// Sender [`PAIR_WIRE_VERSION`].
         wire_version: u32,
+        /// Optional message sets the sender speaks; a responder lists only those the
+        /// requester listed too. Left out when empty, so peers without it still parse.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caps: Vec<String>,
+    },
+    /// Standby to leader: send the whole alarm state, then every change (`alarm-state-v1`).
+    AlarmSyncRequest,
+    /// One chunk of the leader's alarm state; chunks are numbered from 0 (`alarm-state-v1`).
+    AlarmSnapshot {
+        /// Leader term.
+        term: u64,
+        /// Replication sequence the snapshot reflects.
+        seq: u64,
+        /// Leader time the snapshot was taken, Unix milliseconds.
+        at_ms: i64,
+        /// Chunk number.
+        part: u32,
+        /// True on the final chunk.
+        last: bool,
+        /// Records of this chunk.
+        records: Vec<AlarmStateRecord>,
+    },
+    /// Alarm state changes in sequence order (`alarm-state-v1`).
+    AlarmDeltas {
+        /// Leader term.
+        term: u64,
+        /// The changes.
+        deltas: Vec<AlarmStateDelta>,
     },
     /// Ask for the responder's lease.
     LeaseRequest {

@@ -5,5 +5,6 @@ mod lifecycle;
 mod pair;
 mod process;
 mod reload;
+mod replica;
 mod security;
 mod support;

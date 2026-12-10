@@ -4,13 +4,17 @@
 use std::io;
 use std::net::TcpStream;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use rustls::ClientConnection;
 
 use super::ha_allow::resolve_within;
-use super::ha_frame::{FrameError, FrameReader, PAIR_WIRE_VERSION, PairMessage, send};
-use super::ha_link::{PeerLink, nonce, now_ms, peer_address};
+use super::ha_frame::{
+    ALARM_STATE_CAP, FrameError, FrameReader, PAIR_WIRE_VERSION, PairMessage, send,
+};
+use super::ha_link::{PeerLink, nonce, now_ms, peer_address, sleep_until};
+use super::ha_receive::ReplicaReceiver;
 use super::ha_tls::{PairTls, TlsStream, tls_cause};
 use super::ha_wire::{Expect, PeerFault, check_lease};
 use super::options::PeerOverride;
@@ -50,6 +54,8 @@ fn deadline(timeout: Duration) -> Instant {
 struct Conn {
     tls: TlsStream,
     reader: FrameReader,
+    /// Both sides speak `alarm-state-v1`.
+    replicating: bool,
 }
 
 /// Where and as whom the `mtls` link connects.
@@ -70,6 +76,8 @@ pub(super) struct MtlsTarget {
     pub(super) max_skew_ms: i64,
     /// Local clock.
     pub(super) clock: Arc<dyn Clock>,
+    /// Receiver of the leader's alarm state; `None` turns replication off.
+    pub(super) replica: Option<ReplicaReceiver>,
 }
 
 /// Persistent mutually authenticated link to the peer's pair port.
@@ -91,8 +99,24 @@ impl MtlsLink {
         }
     }
 
+    /// Open the link; a peer that refuses a `Hello` listing capabilities (an older
+    /// release) is greeted again without them.
     fn connect(&self, timeout: Duration) -> Result<Conn, PeerFault> {
         let until = deadline(timeout);
+        let caps = self.target.replica.is_some();
+        let mut conn = self.open(until, timeout)?;
+        if let Some(replicating) = self.hello(&mut conn, until, caps)? {
+            conn.replicating = replicating;
+            return Ok(conn);
+        }
+        let mut conn = self.open(until, timeout)?;
+        match self.hello(&mut conn, until, false)? {
+            Some(_) => Ok(conn),
+            None => Err(PeerFault::Unreachable("peer closed the link".to_owned())),
+        }
+    }
+
+    fn open(&self, until: Instant, timeout: Duration) -> Result<Conn, PeerFault> {
         let addr = peer_address(&self.target.addr, self.target.addr_override.as_ref());
         let target = resolve_within(&addr, until.saturating_duration_since(Instant::now()))
             .map_err(|e| PeerFault::Unreachable(e.to_string()))?
@@ -117,17 +141,35 @@ impl MtlsLink {
         let mut conn = Conn {
             tls: TlsStream::new(conn, sock),
             reader: FrameReader::default(),
+            replicating: false,
         };
         conn.tls.handshake(until, None).map_err(|e| io_fault(&e))?;
+        Ok(conn)
+    }
+
+    /// Exchange `Hello`s; `Some(replicating)` on success, `None` when the peer closed the
+    /// link at a `Hello` that listed capabilities.
+    fn hello(
+        &self,
+        conn: &mut Conn,
+        until: Instant,
+        caps: bool,
+    ) -> Result<Option<bool>, PeerFault> {
         let hello = PairMessage::Hello {
             node_id: self.target.node_id.clone(),
             wire_version: PAIR_WIRE_VERSION,
+            caps: if caps {
+                vec![ALARM_STATE_CAP.to_owned()]
+            } else {
+                Vec::new()
+            },
         };
         send(&mut conn.tls, &hello).map_err(frame_fault)?;
         match conn.reader.read(&mut conn.tls, until, None) {
             Ok(PairMessage::Hello {
                 node_id,
                 wire_version,
+                caps: peer_caps,
             }) => {
                 if wire_version != PAIR_WIRE_VERSION {
                     return Err(PeerFault::Version(wire_version));
@@ -138,34 +180,64 @@ impl MtlsLink {
                         found: node_id,
                     });
                 }
-                Ok(conn)
+                let replicating = caps && peer_caps.iter().any(|c| c == ALARM_STATE_CAP);
+                if replicating {
+                    send(&mut conn.tls, &PairMessage::AlarmSyncRequest).map_err(frame_fault)?;
+                }
+                Ok(Some(replicating))
             }
+            Ok(PairMessage::Bye) | Err(FrameError::Closed) if caps => Ok(None),
             Ok(other) => Err(unexpected(&other)),
             Err(e) => Err(frame_fault(e)),
         }
     }
 
-    fn exchange(&self, conn: &mut Conn, timeout: Duration) -> Result<PeerView, PeerFault> {
+    fn exchange(&mut self, conn: &mut Conn, timeout: Duration) -> Result<PeerView, PeerFault> {
         let until = deadline(timeout);
         let nonce = nonce()?;
         let request = PairMessage::LeaseRequest {
             nonce: nonce.clone(),
         };
         send(&mut conn.tls, &request).map_err(frame_fault)?;
-        match conn.reader.read(&mut conn.tls, until, None) {
-            Ok(PairMessage::Lease(lease)) => check_lease(
-                lease,
-                &Expect {
-                    secret: &[],
-                    peer_id: &self.target.peer_id,
-                    nonce: &nonce,
-                    local_now_ms: now_ms(self.target.clock.as_ref()),
-                    max_skew_ms: self.target.max_skew_ms,
-                },
-            ),
-            Ok(other) => Err(unexpected(&other)),
-            Err(e) => Err(frame_fault(e)),
+        loop {
+            match conn.reader.read(&mut conn.tls, until, None) {
+                Ok(PairMessage::Lease(lease)) => {
+                    return check_lease(
+                        lease,
+                        &Expect {
+                            secret: &[],
+                            peer_id: &self.target.peer_id,
+                            nonce: &nonce,
+                            local_now_ms: now_ms(self.target.clock.as_ref()),
+                            max_skew_ms: self.target.max_skew_ms,
+                        },
+                    );
+                }
+                Ok(other) => {
+                    if let Some(other) = self.replicated(conn, other)? {
+                        return Err(unexpected(&other));
+                    }
+                }
+                Err(e) => return Err(frame_fault(e)),
+            }
         }
+    }
+
+    /// Take a replication message on a replicating link; any other message is handed
+    /// back. Asks for a new snapshot when a change could not reach the engine.
+    fn replicated(
+        &mut self,
+        conn: &mut Conn,
+        msg: PairMessage,
+    ) -> Result<Option<PairMessage>, PeerFault> {
+        let Some(receiver) = self.target.replica.as_mut().filter(|_| conn.replicating) else {
+            return Ok(Some(msg));
+        };
+        let back = receiver.accept(msg);
+        if receiver.take_resync() {
+            send(&mut conn.tls, &PairMessage::AlarmSyncRequest).map_err(frame_fault)?;
+        }
+        Ok(back)
     }
 
     fn failed(&mut self, fault: PeerFault) -> PeerFault {
@@ -205,6 +277,9 @@ impl PeerLink for MtlsLink {
         {
             return Err(fault.clone());
         }
+        if let Some(receiver) = self.target.replica.as_mut() {
+            receiver.reset();
+        }
         let result = self
             .connect(timeout)
             .and_then(|mut conn| self.exchange(&mut conn, timeout).map(|v| (conn, v)));
@@ -217,6 +292,24 @@ impl PeerLink for MtlsLink {
             }
             Err(fault) => Err(self.failed(fault)),
         }
+    }
+
+    fn pump(&mut self, until: Instant, stop: &AtomicBool) {
+        let Some(mut conn) = self.conn.take().filter(|c| c.replicating) else {
+            return sleep_until(until, stop);
+        };
+        loop {
+            match conn.reader.read(&mut conn.tls, until, Some(stop)) {
+                Ok(msg) => match self.replicated(&mut conn, msg) {
+                    Ok(None) => {}
+                    // The next fetch reconnects.
+                    Ok(Some(_)) | Err(_) => return,
+                },
+                Err(FrameError::Timeout | FrameError::Stopped) => break,
+                Err(_) => return,
+            }
+        }
+        self.conn = Some(conn);
     }
 
     fn close(&mut self) {

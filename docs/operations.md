@@ -275,6 +275,7 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `scadar_ha_leader` | gauge | 1 while this node is the active leader. |
 | `scadar_ha_term` | gauge | Leadership term of this node. |
 | `scadar_ha_peer_up` | gauge | 1 while the last peer lease poll was verified. 0 otherwise or when standalone. |
+| `scadar_ha_replication_lag_ms` | gauge | Delay of the last alarm state change received from the leader, in ms. 0 when none was received. |
 | `scadar_opcua_server_up` | gauge | 1 while the OPC UA server accepts connections. |
 | `scadar_opcua_server_sessions` | gauge | Open OPC UA sessions. |
 | `scadar_config_info{sha,catalog_sha}` | gauge | Always 1; labels carry the SHA-256 of the running configuration and catalog. |
@@ -366,14 +367,17 @@ Behaviour:
 - The standby polls, refuses operator writes with 409, and reports ready.
 - When the leader stops or becomes unreachable, the standby promotes after the leader's lease runs out. Expect failover in about one lease plus one poll (about 11 s with defaults).
 - A node at a lower term that sees a higher term fences itself. It returns to standby after one lease plus the skew margin.
-- Operator sessions, alarm acknowledgements, and shelving are per node. After a failover, operators log in to the new leader and check alarm state.
+- With `mtls`, the leader sends its operator alarm state to the standby: for each alarm, whether it is acknowledged (with who and when), its shelve (until, who, reason), and its out-of-service window (who, reason). The standby asks for the whole state when the link comes up, then gets each change as it happens. It applies the state over the conditions it measures itself, so after a failover acknowledged alarms stay acknowledged and shelved alarms stay shelved. If the standby falls behind, the leader sends the whole state again and `resyncs` grows.
+- Replication needs `transport: mtls` on both nodes. With `hmac`, or a peer on an older release, nothing is replicated and alarm state is per node.
+- The standby does not add audit records for replicated changes; the leader already sealed them. A node that takes the lead seals one `ha.state_adopted` record with the replication sequence it holds.
+- Process values are not replicated; each node polls its own drivers. Operator sessions and select-before-operate selections are per node: a failover cancels pending selections, so operators log in to the new leader and select again.
 - With `mtls`, each node keeps one connection open to its peer and reconnects with backoff (at most 5 s) after a failure.
 - A refused peer (certificate from another CA, wrong name, refused client certificate, or a bad lease MAC with `hmac`) raises an `AUTH` security event from actor `ha-peer`, at most one every 10 s.
 
 Check the role:
 
-- `GET /healthz` detail has an `ha` object with `role`, `term`, `lease_expires_at_ms`, and a `peer` object (`state`, `link`, `role`, `term`, `polls`, `rejected`, `last_error`). `link` is `up`, `down`, or `auth_failed`.
-- Metrics: `scadar_ha_leader`, `scadar_ha_term`, `scadar_ha_peer_up`, `scadar_ha_peer_auth_failed`.
+- `GET /healthz` detail has an `ha` object with `role`, `term`, `lease_expires_at_ms`, a `peer` object (`state`, `link`, `role`, `term`, `polls`, `rejected`, `last_error`), and a `replication` object (`seq`, `lag_ms`, `resyncs`). `link` is `up`, `down`, or `auth_failed`. In sync, the standby's `seq` equals the leader's.
+- Metrics: `scadar_ha_leader`, `scadar_ha_term`, `scadar_ha_peer_up`, `scadar_ha_peer_auth_failed`, `scadar_ha_replication_lag_ms`.
 
 ## Web API
 
