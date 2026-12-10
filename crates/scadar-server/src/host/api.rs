@@ -15,7 +15,6 @@ use serde_json::Value;
 use super::audit_read::read_audit;
 use super::bridge::{ApiCall, Fanout, send_within};
 use super::engine_loop::CvtSnapshot;
-use super::error::HostError;
 use super::ha_poll::PairSecret;
 use super::ha_wire::{LEASE_WIRE_VERSION, LeaseMessage, sign};
 use super::health::HealthProbe;
@@ -26,7 +25,7 @@ use super::oidc::OidcService;
 use super::reload::ReloadService;
 use super::sessions::SessionTable;
 use super::user_book::UserBook;
-use crate::engine::EngineInput;
+use crate::engine::{AlarmView, EngineInput};
 use crate::http::{
     ApiBackend, ApiError, HealthView, OidcCallback, OidcRedirect, OperatorRequest,
     OperatorResponse, SessionInfo, SessionToken, SignedLease,
@@ -37,83 +36,34 @@ use scadar_drivers::Clock;
 pub(super) const API_QUEUE_DEPTH: usize = 256;
 /// Login audit inputs buffered for the engine, apart from operator traffic.
 pub(super) const AUTH_QUEUE_DEPTH: usize = 256;
-/// Most sessions held at once.
-const MAX_SESSIONS: usize = 1_024;
-/// Shortest wait for an engine reply.
-const MIN_REPLY_WAIT: Duration = Duration::from_secs(5);
 
-/// Everything [`HostApi::new`] takes from the host.
-pub(super) struct ApiParts {
+/// HTTP backend bound to one host.
+pub(super) struct HostApi {
     pub(super) cvt: CvtSnapshot,
     pub(super) fanout: Arc<Fanout>,
     pub(super) probe: HealthProbe,
     pub(super) calls: SyncSender<ApiCall>,
+    /// Login audit inputs; full means a login flood, never a reason to stall operators.
     pub(super) auth: SyncSender<EngineInput>,
-    /// Count of login audit inputs dropped on a full queue, shared with other front ends.
     pub(super) auth_dropped: Arc<AtomicU64>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
     pub(super) users: Arc<UserBook>,
+    pub(super) sessions: SessionTable,
     pub(super) db_path: PathBuf,
-    pub(super) tick_ms: u64,
+    pub(super) next_correlation: AtomicU64,
+    pub(super) reply_wait: Duration,
+    /// Pair secret signing lease replies; `None` outside a pair.
     pub(super) ha_secret: Option<PairSecret>,
+    /// Incident export context and the audit signing key.
     pub(super) incident: IncidentParts,
+    /// Configuration stage, approve, apply, and rollback.
     pub(super) reload: Arc<ReloadService>,
     /// Directory sign-in; `None` without `auth.oidc`.
     pub(super) oidc: Option<Arc<OidcService>>,
 }
 
-/// HTTP backend bound to one host.
-pub(super) struct HostApi {
-    cvt: CvtSnapshot,
-    fanout: Arc<Fanout>,
-    probe: HealthProbe,
-    pub(super) calls: SyncSender<ApiCall>,
-    /// Login audit inputs; full means a login flood, never a reason to stall operators.
-    pub(super) auth: SyncSender<EngineInput>,
-    auth_dropped: Arc<AtomicU64>,
-    clock: Arc<dyn Clock>,
-    pub(super) tags: BTreeMap<String, (u32, TagDataType)>,
-    pub(super) users: Arc<UserBook>,
-    pub(super) sessions: SessionTable,
-    db_path: PathBuf,
-    pub(super) next_correlation: AtomicU64,
-    pub(super) reply_wait: Duration,
-    /// Pair secret signing lease replies; `None` outside a pair.
-    ha_secret: Option<PairSecret>,
-    /// Incident export context and the audit signing key.
-    incident: IncidentParts,
-    /// Configuration stage, approve, apply, and rollback.
-    reload: Arc<ReloadService>,
-    /// Directory sign-in; `None` without `auth.oidc`.
-    pub(super) oidc: Option<Arc<OidcService>>,
-}
-
 impl HostApi {
-    /// Backend over `parts`.
-    pub(super) fn new(parts: ApiParts) -> Result<Self, HostError> {
-        let reply_wait = Duration::from_millis(parts.tick_ms.saturating_mul(8)).max(MIN_REPLY_WAIT);
-        Ok(Self {
-            cvt: parts.cvt,
-            fanout: parts.fanout,
-            probe: parts.probe,
-            calls: parts.calls,
-            auth: parts.auth,
-            auth_dropped: parts.auth_dropped,
-            clock: parts.clock,
-            tags: parts.tags,
-            users: parts.users,
-            sessions: SessionTable::new(MAX_SESSIONS)?,
-            db_path: parts.db_path,
-            next_correlation: AtomicU64::new(1),
-            reply_wait,
-            ha_secret: parts.ha_secret,
-            incident: parts.incident,
-            reload: parts.reload,
-            oidc: parts.oidc,
-        })
-    }
-
     pub(super) fn now(&self) -> i64 {
         i64::try_from(self.clock.now_ms()).unwrap_or(i64::MAX)
     }
@@ -121,13 +71,17 @@ impl HostApi {
     /// Queue a failed login's audit input without waiting; a full queue drops and counts it,
     /// as the engine already sees the flood that filled it.
     pub(super) fn record_auth_failure(&self, actor: &str, peer: &str, reason: Option<&str>) {
-        let failure = EngineInput::AuthFailure {
+        self.record_auth_event(EngineInput::AuthFailure {
             actor: actor.to_owned(),
             peer: Some(peer.to_owned()),
             reason: reason.map(str::to_owned),
-        };
-        // A stopped engine cannot record it either; the refusal stands regardless.
-        if let Err(TrySendError::Full(_)) = self.auth.try_send(failure) {
+        });
+    }
+
+    /// Queue an audit input without waiting; a full queue drops and counts it. A stopped
+    /// engine cannot record it either; the caller's outcome stands regardless.
+    fn record_auth_event(&self, input: EngineInput) {
+        if let Err(TrySendError::Full(_)) = self.auth.try_send(input) {
             self.auth_dropped.fetch_add(1, Ordering::AcqRel);
         }
     }
@@ -368,6 +322,32 @@ impl ApiBackend for HostApi {
         peer: &str,
     ) -> Result<SessionToken, ApiError> {
         self.finish_directory(callback, peer)
+    }
+
+    fn logout(&self, token: &SessionToken) -> Result<(), ApiError> {
+        // The name is read first: removing the session discards it.
+        let actor = self
+            .sessions
+            .get(token, self.now())
+            .map(|s| s.username().to_owned());
+        if self.sessions.remove(token)
+            && let Some(actor) = actor
+        {
+            self.record_auth_event(EngineInput::Logout { actor, peer: None });
+        }
+        Ok(())
+    }
+
+    fn alarms(&self) -> Vec<AlarmView> {
+        self.probe.state.alarms.rows()
+    }
+
+    fn oidc_enabled(&self) -> bool {
+        self.oidc.is_some()
+    }
+
+    fn node_id(&self) -> String {
+        self.probe.state.ha.view().node_id
     }
 
     /// Lease view of this node for its pair peer, signed with the pair secret.

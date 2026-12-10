@@ -75,6 +75,12 @@ pub(super) fn session_cookie(token: &SessionToken, secure: bool) -> String {
     )
 }
 
+/// `Set-Cookie` value that removes the session cookie.
+pub(super) fn clear_session_cookie(secure: bool) -> String {
+    let flag = if secure { "; Secure" } else { "" };
+    format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{flag}")
+}
+
 /// Refuse a POST body that is not JSON, so plain HTML forms cannot submit it.
 pub(super) fn require_json(req: &Request) -> Result<(), ApiError> {
     let ct = req.header("content-type").unwrap_or_default();

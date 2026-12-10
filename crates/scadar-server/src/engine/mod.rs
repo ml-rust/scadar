@@ -1,3 +1,4 @@
+mod alarm_view;
 mod alarms;
 mod audit;
 mod control;
@@ -17,6 +18,7 @@ mod step;
 #[cfg(test)]
 mod tests;
 
+pub use alarm_view::AlarmView;
 pub use audit::{AuditHead, AuditSetup};
 pub use error::EngineError;
 pub use ha::HA_ROLE;

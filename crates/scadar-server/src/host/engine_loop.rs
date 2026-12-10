@@ -27,6 +27,9 @@ const MAX_EVENTS_PER_STEP: usize = 4096;
 /// Most API inputs of each queue folded into one step; the rest wait in their channel.
 const MAX_API_PER_STEP: usize = 256;
 
+/// Steps between alarm list refreshes when no alarm changed.
+const ALARM_REFRESH_STEPS: u64 = 10;
+
 /// Reason recorded in the `server.stop` audit record.
 const STOP_REASON: &str = "host shutdown";
 
@@ -251,6 +254,7 @@ impl Loop {
             replies,
             reloads,
             alarm_state,
+            annunciations,
             ..
         } = out;
         // Grant before write: the step's sealed grant records enter the ingest queue (FIFO
@@ -265,6 +269,13 @@ impl Loop {
             driver_writes.len().saturating_add(abandoned_writes.len())
         };
         let state = &self.w.state;
+        if !annunciations.is_empty()
+            || !alarm_state.is_empty()
+            || self.steps % ALARM_REFRESH_STEPS == 1
+        {
+            let now_ms = i64::try_from(now).unwrap_or(i64::MAX);
+            state.alarms.refresh(self.w.engine.alarm_views(), now_ms);
+        }
         let view = self.w.engine.ha_view();
         state
             .replica

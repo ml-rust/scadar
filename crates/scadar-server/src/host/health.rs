@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use scadar_core::IngestStats;
 use serde::Serialize;
 
+use super::alarm_board::AlarmBoard;
 use super::ha_replica::ReplicaHub;
 use super::ha_state::{HaCell, HaHealth};
 use super::health_auth::{AuthHealth, OidcHealth};
@@ -202,6 +203,8 @@ pub(super) struct HealthState {
     pub(super) opcua_sessions: AtomicU64,
     pub(super) pair_rejected: AtomicU64,
     pub(super) replica: ReplicaHub,
+    /// Alarm list of the operator screens.
+    pub(super) alarms: AlarmBoard,
     pub(super) config: Mutex<ConfigHealth>,
     pub(super) http: Mutex<HttpHealth>,
     /// [`OidcHealth`] as `u8`; 0 when directory sign-in is off.

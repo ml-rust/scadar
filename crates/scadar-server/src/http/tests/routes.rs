@@ -46,7 +46,7 @@ fn routing_404_405_and_security_headers() -> TestResult {
         405
     );
     let text = render(&call(&backend, &get("/api/cvt", None))?)?;
-    assert!(text.contains("Content-Security-Policy: default-src 'self'\r\n"));
+    assert!(text.contains("Content-Security-Policy: default-src 'self'; script-src 'self';"));
     assert!(text.contains("X-Content-Type-Options: nosniff\r\n"));
     assert!(text.contains("Referrer-Policy: no-referrer\r\n"));
     assert!(text.contains("Cache-Control: no-store\r\n"));

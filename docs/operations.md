@@ -528,6 +528,11 @@ A session token comes from `POST /api/login`. Send it as `Authorization: Bearer 
 | GET | `/metrics` | none | Prometheus metrics. |
 | GET | `/api/ha/lease?nonce=<hex>` | none, signed with the pair secret | Peer lease for an HA pair. Nonce is 32 to 64 lowercase hex characters. The reply carries an `X-Scadar-Ha-Mac` header. Answers 404 on a node that is not in a pair or uses `ha.transport: mtls`. |
 | POST | `/api/login` | none | Body `{"user","password"}`, plus `"code"` for an account with a second factor. Returns `{"token"}` and sets the session cookie. User is 1 to 64 bytes, no control characters. See [Two-Step Sign-In](#two-step-sign-in). |
+| GET | `/` and `/ui/<file>` | none | Operator screens. See [Operator Screens](#operator-screens). |
+| GET | `/api/auth/methods` | none | Sign-in methods as `{"password":true,"oidc":bool}`. |
+| GET | `/api/session` | session | Signed-in `user`, `role`, `node`, and whether the role may acknowledge (`can_ack`) or shelve (`can_shelve`). |
+| POST | `/api/logout` | session | Ends the session and clears the cookie. Body `{}`. |
+| GET | `/api/alarms` | session with telemetry view | Alarms needing attention as `{"alarms":[...]}`: `tag`, `priority`, `state`, `since_ms`, `message`, and for a shelved or out-of-service alarm `bypass_until_ms`, `bypass_by`, `bypass_reason`. |
 | GET | `/api/cvt` | session with telemetry view | Current value of every tag as `{"samples":[...]}`. |
 | POST | `/api/control` | session; role checked per action | Operator action. |
 | GET | `/api/audit` | session with audit export | NDJSON audit records. Query `from` (sequence, default 0) and `limit` (1 to 10000, default 1000). Each export is itself audited. |
@@ -573,7 +578,20 @@ A 503 for a reply timeout means the outcome is unknown. Check the audit log befo
 
 The session cookie is `scadar_session`, with `Path=/`, `HttpOnly`, and `SameSite=Strict`. With `http.tls` set it also carries `Secure`; without it the cookie has no `Secure` flag, because the connection is clear text.
 
+The API has no CSRF token: `SameSite=Strict` keeps the cookie off cross-site requests, and every POST must carry a JSON body, which a cross-site form cannot send.
+
 Sessions end after 12 hours. After the idle timeout (default 15 minutes) a session is downgraded to viewer role.
+
+## Operator Screens
+
+Open `http://<node>:<port>/` (or `https://` with `http.tls` set) in a browser. The node serves the screens itself: no install, no internet access, no external fonts or scripts.
+
+- **Sign-in**: username and password. An account with a second factor is then asked for its six-digit code. With `auth.oidc` set, a "Sign in with directory" link appears.
+- **Alarms**: every alarm that is active, unacknowledged, shelved, out of service, or has bad quality, refreshed every 2 seconds. Unacknowledged and higher-priority alarms come first. State is written out in words as well as shown in colour.
+- **Actions**: Acknowledge needs a role with `ack_alarm`; Shelve and Unshelve need `manage_bypass`. Buttons appear only for roles that hold the permission. Shelve asks for a duration and a reason. Each action is audited like the same call to `POST /api/control`.
+- **Header**: node id, user and role, connection state (`Live` or `Reconnecting…`), and Sign out.
+
+The screens work with a keyboard alone and fit a 1280×800 control-room display or a tablet. They send a strict Content-Security-Policy, so a browser runs no inline script or style. A session idle past the idle timeout drops to viewer, and the node then refuses its actions with a message on screen.
 
 ## History Queries
 

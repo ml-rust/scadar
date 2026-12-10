@@ -24,6 +24,8 @@ pub(super) struct MockBackend {
     pub max_subscribers: usize,
     pub feeds: Mutex<Vec<SyncSender<Vec<VtqSample>>>>,
     pub last_request: Mutex<Option<OperatorRequest>>,
+    pub oidc: bool,
+    pub revoked: Mutex<Vec<String>>,
 }
 
 impl MockBackend {
@@ -34,6 +36,8 @@ impl MockBackend {
             max_subscribers: 4,
             feeds: Mutex::new(Vec::new()),
             last_request: Mutex::new(None),
+            oidc: false,
+            revoked: Mutex::new(Vec::new()),
         }
     }
 
@@ -121,6 +125,10 @@ impl ApiBackend for MockBackend {
     }
 
     fn session(&self, token: &SessionToken) -> Option<SessionInfo> {
+        let revoked = self.revoked.lock().ok()?;
+        if revoked.iter().any(|t| t == token.as_str()) {
+            return None;
+        }
         let (username, role) = match token.as_str() {
             OPERATOR_TOKEN => ("op", Role::Operator),
             AUDITOR_TOKEN => ("aud", Role::Auditor),
@@ -139,6 +147,21 @@ impl ApiBackend for MockBackend {
         limit: u32,
     ) -> Result<Vec<u8>, ApiError> {
         Ok(format!("{{\"from\":{from_seq},\"limit\":{limit}}}\n").into_bytes())
+    }
+
+    fn logout(&self, token: &SessionToken) -> Result<(), ApiError> {
+        if let Ok(mut revoked) = self.revoked.lock() {
+            revoked.push(token.as_str().to_owned());
+        }
+        Ok(())
+    }
+
+    fn oidc_enabled(&self) -> bool {
+        self.oidc
+    }
+
+    fn node_id(&self) -> String {
+        "node-a".to_owned()
     }
 
     fn ha_lease(&self, nonce: &str) -> Result<SignedLease, ApiError> {

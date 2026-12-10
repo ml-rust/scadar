@@ -1,0 +1,95 @@
+/* Operator screens: grey background, colour reserved for alarms (ISA-101 style). */
+:root {
+  --bg: #d9d9d9;
+  --panel: #f2f2f2;
+  --text: #111;
+  --muted: #3a3a3a;
+  --line: #8c8c8c;
+  --focus: #0047ab;
+  --critical: #c00000;
+  --high: #e06000;
+  --medium: #f2c200;
+  --low: #00a3d9;
+  --advisory: #a0a0a0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.skip { position: absolute; left: -999px; top: 0; background: var(--panel); padding: 0.5rem; }
+.skip:focus { left: 0.5rem; }
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.5rem 1rem;
+  background: #2b2b2b;
+  color: #fff;
+}
+.brand { font-weight: 700; letter-spacing: 0.05em; }
+.bar button { margin-left: auto; }
+.conn { padding: 0.1rem 0.6rem; border-radius: 0.25rem; font-weight: 700; }
+.conn-live { background: #1d6b2f; color: #fff; }
+.conn-down { background: var(--medium); color: #000; }
+
+main { padding: 1rem; }
+h1 { font-size: 1.4rem; margin: 0 0 0.75rem; }
+.count { font-size: 1rem; font-weight: 400; color: var(--muted); }
+
+button, input, select {
+  font: inherit;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid #555;
+  border-radius: 0.25rem;
+}
+button { background: #f7f7f7; color: #000; cursor: pointer; }
+button:hover { background: #e6e6e6; }
+button:disabled { opacity: 0.6; cursor: wait; }
+button.ack { background: #111; color: #fff; }
+
+.signin { max-width: 24rem; margin: 3rem auto; padding: 1.5rem; background: var(--panel); border: 1px solid var(--line); }
+.signin form, dialog form { display: flex; flex-direction: column; gap: 0.4rem; }
+.signin button[type="submit"] { margin-top: 0.75rem; }
+.error { color: #8b0000; font-weight: 600; min-height: 1.2em; margin: 0.25rem 0; }
+
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+thead th { background: #c4c4c4; position: sticky; top: 0; }
+td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.actions { white-space: nowrap; }
+td.actions button + button { margin-left: 0.4rem; }
+
+/* Priority: colour plus the priority word in its own cell. */
+td.prio { font-weight: 700; text-transform: uppercase; border-left: 0.6rem solid var(--advisory); }
+.prio-critical td.prio { border-left-color: var(--critical); background: var(--critical); color: #fff; }
+.prio-high td.prio { border-left-color: var(--high); background: var(--high); color: #000; }
+.prio-medium td.prio { border-left-color: var(--medium); background: var(--medium); color: #000; }
+.prio-low td.prio { border-left-color: var(--low); background: var(--low); color: #000; }
+
+/* State: the text says it; weight and marks repeat it. */
+.state-unack_active td.state, .state-unack_cleared td.state { font-weight: 700; }
+.state-unack_active td.state::before { content: "\25B2 "; }
+.state-unack_cleared td.state::before { content: "\25B3 "; }
+.state-ack_active td.state::before { content: "\25CF "; }
+.state-shelved, .state-out_of_service { color: var(--muted); font-style: italic; }
+
+dialog { border: 1px solid var(--line); padding: 1.25rem; max-width: 26rem; width: 90vw; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog .actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+
+@media (max-width: 800px) {
+  main { padding: 0.5rem; }
+  th, td { padding: 0.4rem; }
+  td.msg { min-width: 12rem; }
+}

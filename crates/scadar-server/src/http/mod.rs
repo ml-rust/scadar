@@ -1,3 +1,4 @@
+mod assets;
 mod auth;
 mod base64;
 mod client;
@@ -9,6 +10,7 @@ mod response;
 mod routes;
 mod routes_config;
 mod routes_oidc;
+mod routes_ui;
 mod server;
 mod state;
 mod stream;

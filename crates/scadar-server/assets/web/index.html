@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scadar</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/ui/app.css">
+<script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="bar" hidden>
+  <span class="brand">scadar</span>
+  <span>Node <strong id="node"></strong></span>
+  <span id="who"></span>
+  <span id="conn" class="conn" role="status" aria-live="polite"></span>
+  <button id="signout" type="button">Sign out</button>
+</header>
+<main id="main" tabindex="-1">
+  <noscript><p class="error">The operator screens need JavaScript.</p></noscript>
+  <section id="signin" class="signin" hidden aria-labelledby="signin-title">
+    <h1 id="signin-title">Sign in</h1>
+    <form id="signin-form" novalidate>
+      <label for="user">Username</label>
+      <input id="user" name="user" autocomplete="username" maxlength="64" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div id="code-row" hidden>
+        <label for="code">Six-digit code from your authenticator app</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6">
+      </div>
+      <p id="signin-error" class="error" role="alert"></p>
+      <button type="submit" id="signin-submit">Sign in</button>
+    </form>
+    <p id="oidc-row" hidden><a href="/auth/oidc/login">Sign in with directory</a></p>
+  </section>
+  <section id="alarms" hidden aria-labelledby="alarms-title">
+    <h1 id="alarms-title">Alarms <span id="alarm-count" class="count"></span></h1>
+    <p id="alarm-error" class="error" role="alert"></p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">Tag</th>
+            <th scope="col">Priority</th>
+            <th scope="col">State</th>
+            <th scope="col">Message</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="alarm-rows"></tbody>
+      </table>
+    </div>
+    <p id="alarm-empty" hidden>No alarms need attention.</p>
+  </section>
+</main>
+<dialog id="shelve-dialog" aria-labelledby="shelve-title">
+  <form id="shelve-form" novalidate>
+    <h2 id="shelve-title">Shelve <span id="shelve-tag"></span></h2>
+    <label for="shelve-minutes">Duration</label>
+    <select id="shelve-minutes">
+      <option value="15">15 minutes</option>
+      <option value="60" selected>1 hour</option>
+      <option value="240">4 hours</option>
+      <option value="480">8 hours</option>
+    </select>
+    <label for="shelve-reason">Reason</label>
+    <input id="shelve-reason" maxlength="256" required>
+    <p id="shelve-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="submit" id="shelve-submit">Shelve</button>
+      <button type="button" id="shelve-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

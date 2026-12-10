@@ -20,7 +20,10 @@ pub(super) const HSTS: (&str, &str) = ("Strict-Transport-Security", "max-age=315
 
 /// Headers sent on every response.
 const SECURITY_HEADERS: [(&str, &str); 3] = [
-    ("Content-Security-Policy", "default-src 'self'"),
+    (
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    ),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
 ];
@@ -122,12 +125,15 @@ impl Response {
     /// Serialize status line, headers, and body.
     pub(super) fn write_to<W: Write>(&self, out: &mut W) -> io::Result<()> {
         let mut head = format!(
-            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
-            self.status,
-            self.reason,
-            self.content_type,
-            self.body.len()
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\n",
+            self.status, self.reason, self.content_type
         );
+        // A `304` must not claim a length other than the full representation's, so it
+        // carries none; `Connection: close` still frames it.
+        if self.status != 304 {
+            head.push_str(&format!("Content-Length: {}\r\n", self.body.len()));
+        }
+        head.push_str("Connection: close\r\n");
         push_security_headers(&mut head);
         if self.no_store {
             head.push_str("Cache-Control: no-store\r\n");

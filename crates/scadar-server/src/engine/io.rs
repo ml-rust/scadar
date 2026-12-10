@@ -201,6 +201,13 @@ pub enum EngineInput {
         /// Username.
         actor: String,
     },
+    /// A session ended by sign-out: seals one `auth.logout` record naming the user.
+    Logout {
+        /// Username of the ended session.
+        actor: String,
+        /// Remote peer address, if known.
+        peer: Option<String>,
+    },
     /// Successful directory sign-in through an OpenID Connect provider: seals the usual
     /// login record with the provider's issuer.
     DirectoryLogin {

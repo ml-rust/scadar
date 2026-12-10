@@ -14,6 +14,15 @@ struct ConditionPayload<'a> {
     active: bool,
 }
 
+/// Audit event type sealed by [`super::EngineInput::Logout`].
+pub const AUTH_LOGOUT: &str = "auth.logout";
+
+#[derive(Serialize)]
+struct LogoutPayload<'a> {
+    actor: &'a str,
+    peer: Option<&'a str>,
+}
+
 const CLOCK_SUBJECT: &str = "clock";
 const STORAGE_SUBJECT: &str = "storage";
 
@@ -127,6 +136,19 @@ impl Engine {
             format!("authentication succeeded for {actor}"),
         );
         self.emit_security(now, event.with_detail("outcome", "success"), out)
+    }
+
+    /// Seal one `auth.logout` record naming the user whose session ended.
+    pub(super) fn on_logout(
+        &mut self,
+        now: i64,
+        actor: &str,
+        peer: Option<&str>,
+        out: &mut Outputs,
+    ) -> Result<(), EngineError> {
+        self.audit
+            .seal(out, now, AUTH_LOGOUT, &LogoutPayload { actor, peer })
+            .map(|_| ())
     }
 
     pub(super) fn on_directory_login(

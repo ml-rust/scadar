@@ -6,7 +6,8 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, PoisonError};
 use std::thread::JoinHandle;
 
-use super::api::{ApiParts, HostApi};
+use super::api::HostApi;
+use super::api_parts::ApiParts;
 use super::bridge::{ApiCall, Fanout};
 use super::build::resolve;
 use super::engine_loop::CvtSnapshot;

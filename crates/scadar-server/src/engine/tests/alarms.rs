@@ -116,3 +116,26 @@ fn condition_tracks_limits_with_deadband_over_a_pseudo_random_walk() -> TestResu
     }
     Ok(())
 }
+
+#[test]
+fn alarm_views_list_only_alarms_needing_attention() -> TestResult {
+    let mut e = engine("full")?;
+    let operator = session("op.amina")?;
+    e.step(1_000, vec![level(2.0, 1_000)]);
+    assert!(e.alarm_views().is_empty());
+    e.step(1_100, vec![level(5.0, 1_100)]);
+    let views = e.alarm_views();
+    let view = views.first().ok_or("no alarm view")?;
+    assert_eq!(views.len(), 1);
+    assert_eq!(view.state, AlarmState::UnackActive);
+    assert!(view.message.starts_with("Above high limit"));
+    let json = serde_json::to_value(view)?;
+    assert_eq!(json.get("state"), Some(&serde_json::json!("unack_active")));
+    e.step(
+        1_200,
+        vec![op(&operator, 1, OperatorAction::Ack { tag_id: LEVEL })],
+    );
+    e.step(1_300, vec![level(4.3, 1_300)]);
+    assert!(e.alarm_views().is_empty());
+    Ok(())
+}

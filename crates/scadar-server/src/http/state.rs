@@ -6,7 +6,7 @@ use scadar_store::{AggregateSpec, HistorianSample, IntervalAggregate};
 use serde::{Deserialize, Serialize};
 
 use super::error::ApiError;
-use crate::engine::OperatorAction;
+use crate::engine::{AlarmView, OperatorAction};
 
 /// Longest accepted session token.
 pub const MAX_TOKEN_LEN: usize = 128;
@@ -145,6 +145,24 @@ pub trait ApiBackend: Send + Sync {
     ) -> Result<SessionToken, ApiError> {
         let _ = (callback, peer);
         Err(ApiError::NotFound)
+    }
+    /// Revoke the session behind `token`; signing out of an unknown session is not an
+    /// error. The default, for a backend without sessions, is [`ApiError::NotFound`].
+    fn logout(&self, token: &SessionToken) -> Result<(), ApiError> {
+        let _ = token;
+        Err(ApiError::NotFound)
+    }
+    /// Alarms needing attention, for the operator screens. The default lists none.
+    fn alarms(&self) -> Vec<AlarmView> {
+        Vec::new()
+    }
+    /// True when directory sign-in (`auth.oidc`) is configured. The default is false.
+    fn oidc_enabled(&self) -> bool {
+        false
+    }
+    /// This node's id, shown on the operator screens. The default is empty.
+    fn node_id(&self) -> String {
+        String::new()
     }
     /// This node's HA lease view echoing `nonce`, signed with the pair secret.
     ///

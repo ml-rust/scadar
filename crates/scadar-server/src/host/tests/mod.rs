@@ -16,6 +16,7 @@ mod pair_replica;
 mod pipeline;
 mod reload;
 mod restart;
+mod screens;
 mod sdt_flush;
 mod slow_sync;
 mod support;

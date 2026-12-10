@@ -29,9 +29,9 @@ pub use config::{
 };
 pub use config::{MfaClaim, OIDC_CALLBACK_PATH, OidcConfig};
 pub use engine::{
-    AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, Annunciation, AuditHead,
-    AuditSetup, ConditionChange, ConfigAction, ConfigEvent, ConfigSwap, DriverWrite, Engine,
-    EngineError, EngineInput, EngineOptions, HA_ROLE, HA_STATE_ADOPTED, INCIDENT_EXPORT,
+    AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, AlarmView, Annunciation,
+    AuditHead, AuditSetup, ConditionChange, ConfigAction, ConfigEvent, ConfigSwap, DriverWrite,
+    Engine, EngineError, EngineInput, EngineOptions, HA_ROLE, HA_STATE_ADOPTED, INCIDENT_EXPORT,
     IncidentExportRecord, OperatorAction, OperatorCommand, OperatorReply, OutOfServiceState,
     Outputs, PeerView, ReloadOutcome, ReloadSummary, RemovedAlarm, SCADA_COMM_LOSS,
     SCADA_READBACK_MISMATCH, SERVER_START, SERVER_STOP, ShelveState,

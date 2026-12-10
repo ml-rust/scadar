@@ -139,6 +139,12 @@ impl SessionTable {
         Some(f(&mut session))
     }
 
+    /// Revoke the session behind `token`; true when one was live.
+    pub(super) fn remove(&self, token: &SessionToken) -> bool {
+        let id = self.id(token.as_str());
+        self.table().remove(&id).is_some()
+    }
+
     /// Sessions currently held, expired ones included until the next login prunes them.
     pub(super) fn len(&self) -> usize {
         self.table().len()

@@ -1,6 +1,8 @@
+mod alarm_board;
 mod api;
 mod api_oidc;
 mod api_operator;
+mod api_parts;
 mod audit_read;
 mod bridge;
 mod build;

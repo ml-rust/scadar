@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `operator screens`: operators with only a browser can sign in to the node, see its alarms update live with unacknowledged and high-priority alarms first, and acknowledge or shelve them as their role allows. Open the node's address in a browser; see Operator Screens in the operations guide. Rust users: `ApiBackend` gains defaulted methods the screens use.
+
 ## [0.16.0] - 2026-12-10
 
 ### Added
