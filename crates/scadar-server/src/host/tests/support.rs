@@ -49,6 +49,20 @@ impl TempDir {
         Ok(Self(dir))
     }
 
+    /// Like [`TempDir::new`], on a memory-backed file system when there is one, so SQLite's
+    /// per-commit syncs stay cheap in long virtual runs.
+    pub(super) fn fast(name: &str) -> Result<Self, Box<dyn Error>> {
+        let shm = Path::new("/dev/shm");
+        if !shm.is_dir() {
+            return Self::new(name);
+        }
+        let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+        let dir = shm.join(format!("scadar-host-{}-{name}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+
     pub(super) fn db(&self) -> PathBuf {
         self.0.join("data/historian.db")
     }

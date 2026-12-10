@@ -4,18 +4,18 @@
 //! over their public interfaces (Modbus TCP, the simulator control port, the HTTP API, and
 //! the WebSocket feed) and reports `FAT-01`..`FAT-08` with evidence per check.
 
-mod bench;
-mod checks_alarms;
-mod checks_audit;
+pub(crate) mod bench;
+pub(crate) mod checks_alarms;
+pub(crate) mod checks_audit;
 mod checks_control;
 mod checks_values;
-mod config;
-mod error;
-mod node_api;
-mod process;
+pub(crate) mod config;
+pub(crate) mod error;
+pub(crate) mod node_api;
+pub(crate) mod process;
 mod report;
-mod sim_link;
-mod suite;
+pub(crate) mod sim_link;
+pub(crate) mod suite;
 #[cfg(test)]
 mod tests;
 

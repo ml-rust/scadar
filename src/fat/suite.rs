@@ -89,7 +89,10 @@ fn failed(id: &str, evidence: String) -> FatCheckResult {
 }
 
 /// Standalone bench: one simulator and one node.
-fn standalone(opts: &FatOptions, secrets: &Secrets) -> Result<(SimProc, NodeProc), FatError> {
+pub(crate) fn standalone(
+    opts: &FatOptions,
+    secrets: &Secrets,
+) -> Result<(SimProc, NodeProc), FatError> {
     let sim = start_sim(opts, "sim", false)?;
     let sim_port = sim.link.modbus.port();
     let mut nodes = start_nodes(opts, secrets, &["fat-node-s"], |ports| {

@@ -29,7 +29,10 @@ use super::sim_link::SimLink;
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Check every record signature against the node's audit key.
-fn verify_record_signatures(records: &[WormRecord], signer: &dyn WormSigner) -> Result<(), String> {
+pub(crate) fn verify_record_signatures(
+    records: &[WormRecord],
+    signer: &dyn WormSigner,
+) -> Result<(), String> {
     let key = signer.public_key();
     for r in records {
         let msg = record_signature_message(&r.record_hash).map_err(|e| e.to_string())?;
@@ -53,7 +56,7 @@ fn export_verified(node: &NodeProc, signer: &dyn WormSigner) -> Result<Vec<WormR
 
 /// Flip the low bit of one alphanumeric byte inside the `nth` record payload of a compact
 /// bundle, keeping the JSON valid. Returns the tampered bytes and the offset.
-pub(super) fn flip_payload_byte(json: &[u8], nth: usize) -> Option<(Vec<u8>, usize)> {
+pub(crate) fn flip_payload_byte(json: &[u8], nth: usize) -> Option<(Vec<u8>, usize)> {
     const KEY: &[u8] = b"\"payload\":\"";
     let start = json
         .windows(KEY.len())
@@ -100,7 +103,7 @@ fn run_verifier(verify: &Path, root_hex: &str, bundle: &Path, log: &Path) -> Res
 
 /// FAT-03: export the audit chain over `/api/audit`, seal it into an archive bundle under a
 /// fresh trust root, verify it offline, then flip one byte and confirm verification fails.
-pub(super) fn fat_03_audit_export(
+pub(crate) fn fat_03_audit_export(
     node: &NodeProc,
     seed: [u8; 32],
     dir: &Path,
@@ -165,10 +168,10 @@ pub(super) fn fat_03_audit_export(
 }
 
 /// Holds an SQLite write lock on the node's database, so every store write fails busy.
-struct DbLock(Option<Connection>);
+pub(crate) struct DbLock(Option<Connection>);
 
 impl DbLock {
-    fn acquire(path: &Path) -> Result<Self, String> {
+    pub(crate) fn acquire(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
         conn.busy_timeout(Duration::from_secs(10))
             .and_then(|()| conn.execute_batch("BEGIN IMMEDIATE"))
@@ -176,7 +179,7 @@ impl DbLock {
         Ok(Self(Some(conn)))
     }
 
-    fn release(&mut self) -> Result<(), String> {
+    pub(crate) fn release(&mut self) -> Result<(), String> {
         match self.0.take() {
             Some(conn) => conn
                 .execute_batch("ROLLBACK")
@@ -199,7 +202,7 @@ fn storage(node: &NodeProc) -> Result<Value, String> {
 /// FAT-07: hold a write lock on the node's SQLite database from outside, so deliveries fail
 /// while process and alarm changes keep coming; records spill to disk. After the lock is
 /// released the spill drains and the stored chain is contiguous and signed.
-pub(super) fn fat_07_spill_replay(
+pub(crate) fn fat_07_spill_replay(
     sim: &SimLink,
     node: &NodeProc,
     seed: [u8; 32],
@@ -305,6 +308,6 @@ pub(super) fn fat_07_spill_replay(
 }
 
 /// Directory for FAT-03 bundles inside the run directory.
-pub(super) fn bundle_dir(run_dir: &Path) -> PathBuf {
+pub(crate) fn bundle_dir(run_dir: &Path) -> PathBuf {
     run_dir.join("fat-03")
 }

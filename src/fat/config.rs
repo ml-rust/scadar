@@ -7,41 +7,41 @@
 use std::fmt::Write as _;
 
 /// Driver reading the process registers.
-pub(super) const DRIVER_PROCESS: &str = "plc-1";
+pub(crate) const DRIVER_PROCESS: &str = "plc-1";
 /// Driver reading and writing the setpoint.
-pub(super) const DRIVER_SETPOINT: &str = "plc-2";
+pub(crate) const DRIVER_SETPOINT: &str = "plc-2";
 /// Both drivers.
-pub(super) const DRIVERS: [&str; 2] = [DRIVER_PROCESS, DRIVER_SETPOINT];
+pub(crate) const DRIVERS: [&str; 2] = [DRIVER_PROCESS, DRIVER_SETPOINT];
 
 /// Holding register of the wet well level (x100 m).
-pub(super) const HR_LEVEL: u16 = 4;
+pub(crate) const HR_LEVEL: u16 = 4;
 /// Holding register of the clarifier TSS (x10 mg/L).
-pub(super) const HR_TSS: u16 = 5;
+pub(crate) const HR_TSS: u16 = 5;
 /// Holding register of the manual blower speed setpoint (x10 %).
-pub(super) const HR_VSD_SP: u16 = 8;
+pub(crate) const HR_VSD_SP: u16 = 8;
 /// First of the four holding registers carrying the fencing term.
-pub(super) const FENCE_REGISTER: u16 = 100;
+pub(crate) const FENCE_REGISTER: u16 = 100;
 
 /// Catalog id and name of the inflow tag.
-pub(super) const TAG_INFLOW: (u32, &str) = (1, "WW.INFLOW");
+pub(crate) const TAG_INFLOW: (u32, &str) = (1, "WW.INFLOW");
 /// Catalog id and name of the alarmed wet well level.
-pub(super) const TAG_LEVEL: (u32, &str) = (2, "WW.LEVEL");
+pub(crate) const TAG_LEVEL: (u32, &str) = (2, "WW.LEVEL");
 /// Catalog id and name of the compliance-class TSS tag.
-pub(super) const TAG_TSS: (u32, &str) = (3, "WW.TSS");
+pub(crate) const TAG_TSS: (u32, &str) = (3, "WW.TSS");
 /// Catalog id and name of the SBO setpoint.
-pub(super) const TAG_VSD_SP: (u32, &str) = (4, "WW.VSD_SP");
+pub(crate) const TAG_VSD_SP: (u32, &str) = (4, "WW.VSD_SP");
 /// High alarm limit of [`TAG_LEVEL`], in metres.
-pub(super) const LEVEL_HI: f64 = 4.5;
+pub(crate) const LEVEL_HI: f64 = 4.5;
 
 /// Environment variable carrying the audit signing seed into each node.
-pub(super) const SEED_ENV: &str = "SCADAR_FAT_SIGNING_SEED";
+pub(crate) const SEED_ENV: &str = "SCADAR_FAT_SIGNING_SEED";
 /// Environment variable carrying the pair secret into each node.
-pub(super) const PAIR_ENV: &str = "SCADAR_FAT_PAIR_SECRET";
+pub(crate) const PAIR_ENV: &str = "SCADAR_FAT_PAIR_SECRET";
 
 /// Operator login created on every node.
-pub(super) const OPERATOR: &str = "fat-operator";
+pub(crate) const OPERATOR: &str = "fat-operator";
 /// Auditor login created on every node.
-pub(super) const AUDITOR: &str = "fat-auditor";
+pub(crate) const AUDITOR: &str = "fat-auditor";
 
 /// Pair lease, in milliseconds.
 const LEASE_MS: u64 = 1_500;
@@ -51,7 +51,7 @@ const SKEW_MS: u64 = 300;
 const POLL_MS: u64 = 200;
 
 /// Tag catalog shared by every node.
-pub(super) fn catalog_yaml() -> String {
+pub(crate) fn catalog_yaml() -> String {
     format!(
         "schema_version: 1
 tags:
@@ -73,31 +73,31 @@ tags:
 
 /// The other node of a pair.
 #[derive(Debug, Clone)]
-pub(super) struct PeerSpec {
+pub(crate) struct PeerSpec {
     /// Peer `node.id`.
-    pub(super) id: String,
+    pub(crate) id: String,
     /// Peer HTTP port on loopback.
-    pub(super) http_port: u16,
+    pub(crate) http_port: u16,
     /// Election priority of this node.
-    pub(super) priority: u32,
+    pub(crate) priority: u32,
 }
 
 /// One node's generated configuration.
 #[derive(Debug, Clone)]
-pub(super) struct NodeSpec {
+pub(crate) struct NodeSpec {
     /// `node.id`, also the audit key id suffix.
-    pub(super) id: String,
+    pub(crate) id: String,
     /// HTTP port on loopback.
-    pub(super) http_port: u16,
+    pub(crate) http_port: u16,
     /// Simulator Modbus port on loopback.
-    pub(super) sim_port: u16,
+    pub(crate) sim_port: u16,
     /// Pair peer; `None` for a standalone node.
-    pub(super) peer: Option<PeerSpec>,
+    pub(crate) peer: Option<PeerSpec>,
 }
 
 impl NodeSpec {
     /// Audit signer key id of this node.
-    pub(super) fn kid(&self) -> String {
+    pub(crate) fn kid(&self) -> String {
         format!("fat-audit-{}", self.id)
     }
 }
@@ -131,7 +131,7 @@ fn point(tag: (u32, &str), address: u16, scale: f64) -> String {
 
 /// `scadar.yaml` for `spec`. Paths are relative to the config directory; secrets come
 /// from [`SEED_ENV`] and [`PAIR_ENV`].
-pub(super) fn node_yaml(spec: &NodeSpec) -> String {
+pub(crate) fn node_yaml(spec: &NodeSpec) -> String {
     let fenced = spec.peer.is_some();
     let mut out = format!(
         "schema_version: 1

@@ -18,7 +18,7 @@ use super::sim_link::SimLink;
 const COMM_LOSS: &str = "SCADA_COMM_LOSS";
 
 /// Sequence the next sealed audit record of `node` will get.
-pub(super) fn next_sequence(node: &NodeProc) -> Result<u64, String> {
+pub(crate) fn next_sequence(node: &NodeProc) -> Result<u64, String> {
     node.api
         .health()?
         .get("audit_next_sequence")
@@ -27,7 +27,7 @@ pub(super) fn next_sequence(node: &NodeProc) -> Result<u64, String> {
 }
 
 /// Poll the audit export from `from` until `find` accepts the stored records.
-pub(super) fn wait_audit<T>(
+pub(crate) fn wait_audit<T>(
     node: &NodeProc,
     from: u64,
     deadline: Deadline,
@@ -40,7 +40,7 @@ pub(super) fn wait_audit<T>(
 }
 
 /// First record of `event_type` whose payload `tag` is `tag`.
-pub(super) fn tag_event<'a>(
+pub(crate) fn tag_event<'a>(
     records: &'a [WormRecord],
     event_type: &str,
     tag: &str,
@@ -85,7 +85,7 @@ fn alarm_cycle(sim: &SimLink, node: &NodeProc, deadline: Deadline) -> Result<Str
 
 /// FAT-02: a simulator setpoint raises a high alarm, an operator acknowledges it over the
 /// API, and restoring the value clears it; each step is a sealed audit record.
-pub(super) fn fat_02_alarm_cycle(
+pub(crate) fn fat_02_alarm_cycle(
     sim: &SimLink,
     node: &NodeProc,
     deadline: Deadline,
@@ -138,7 +138,7 @@ fn driver_events(records: &[WormRecord], event_type: &str) -> Option<Vec<u64>> {
 
 /// FAT-06: pausing the simulator marks every tag `BadCommFailure` and raises
 /// `SCADA_COMM_LOSS` per driver; resuming restores good quality and clears it.
-pub(super) fn fat_06_comm_loss(
+pub(crate) fn fat_06_comm_loss(
     sim: &SimLink,
     node: &NodeProc,
     deadline: Deadline,

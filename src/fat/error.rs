@@ -61,7 +61,7 @@ impl std::error::Error for FatError {
 
 impl FatError {
     /// Wrap an I/O error with what was being done.
-    pub(super) fn io(context: impl Into<String>, source: io::Error) -> Self {
+    pub(crate) fn io(context: impl Into<String>, source: io::Error) -> Self {
         Self::Io {
             context: context.into(),
             source,

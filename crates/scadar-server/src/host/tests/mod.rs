@@ -4,5 +4,7 @@ mod pair;
 mod pipeline;
 mod restart;
 mod sdt_flush;
+mod sink_batch;
+mod soak;
 mod support;
 mod users;

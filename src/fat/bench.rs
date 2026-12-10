@@ -28,20 +28,20 @@ const ADD_USER_TIMEOUT: Duration = Duration::from_secs(60);
 const SIM_INTERVAL_MS: u64 = 100;
 
 /// Throwaway secrets of one FAT run; passed to children through the environment only.
-pub(super) struct Secrets {
+pub(crate) struct Secrets {
     /// Audit signing seed, 64 hex characters.
-    pub(super) seed_hex: String,
+    pub(crate) seed_hex: String,
     /// Pair secret.
-    pub(super) pair_secret: String,
+    pub(crate) pair_secret: String,
     /// Operator password.
-    pub(super) operator_password: String,
+    pub(crate) operator_password: String,
     /// Auditor password.
-    pub(super) auditor_password: String,
+    pub(crate) auditor_password: String,
 }
 
 impl Secrets {
     /// Fresh secrets from the OS random source.
-    pub(super) fn generate() -> Result<Self, FatError> {
+    pub(crate) fn generate() -> Result<Self, FatError> {
         Ok(Self {
             seed_hex: random_hex(32)?,
             pair_secret: random_hex(24)?,
@@ -51,7 +51,7 @@ impl Secrets {
     }
 
     /// The audit signing seed as bytes.
-    pub(super) fn seed(&self) -> Result<[u8; 32], FatError> {
+    pub(crate) fn seed(&self) -> Result<[u8; 32], FatError> {
         super::report::parse_seed_hex(&self.seed_hex)
     }
 
@@ -62,39 +62,39 @@ impl Secrets {
 }
 
 /// A running simulator.
-pub(super) struct SimProc {
+pub(crate) struct SimProc {
     /// Addresses.
-    pub(super) link: SimLink,
+    pub(crate) link: SimLink,
     /// Process, held so it is killed and reaped on drop.
     _proc: ChildGuard,
 }
 
 /// A running node with its sessions.
-pub(super) struct NodeProc {
+pub(crate) struct NodeProc {
     /// Generated configuration.
-    pub(super) spec: NodeSpec,
+    pub(crate) spec: NodeSpec,
     /// Config directory; `data/` holds the database and spill.
-    pub(super) dir: PathBuf,
+    pub(crate) dir: PathBuf,
     /// HTTP API.
-    pub(super) api: NodeApi,
+    pub(crate) api: NodeApi,
     /// Process; stopped on drop.
-    pub(super) proc: ChildGuard,
+    pub(crate) proc: ChildGuard,
     /// Operator session token.
-    pub(super) operator: String,
+    pub(crate) operator: String,
     /// Auditor session token.
-    pub(super) auditor: String,
+    pub(crate) auditor: String,
 }
 
 impl NodeProc {
     /// SQLite database of this node.
-    pub(super) fn db_path(&self) -> PathBuf {
+    pub(crate) fn db_path(&self) -> PathBuf {
         self.dir.join("data").join("historian.db")
     }
 }
 
 /// Start the `wastewater` simulator, with the fence block when `fenced`. The level and TSS
 /// registers start forced to 2.00 m and 15.0 mg/L, below every limit.
-pub(super) fn start_sim(opts: &FatOptions, name: &str, fenced: bool) -> Result<SimProc, FatError> {
+pub(crate) fn start_sim(opts: &FatOptions, name: &str, fenced: bool) -> Result<SimProc, FatError> {
     let log = opts.workdir.join(format!("{name}.log"));
     let mut last = String::new();
     for _ in 0..START_ATTEMPTS {
@@ -253,7 +253,7 @@ fn await_nodes(
 ///
 /// `specs` receives fresh HTTP ports for each attempt. A node that exits before it is
 /// ready (usually a port taken since it was picked) is retried on new ports.
-pub(super) fn start_nodes(
+pub(crate) fn start_nodes(
     opts: &FatOptions,
     secrets: &Secrets,
     names: &[&str],

@@ -17,27 +17,27 @@ const LOG_TAIL: u64 = 2_048;
 
 /// A point in time that bounds every wait.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Deadline(Instant);
+pub(crate) struct Deadline(Instant);
 
 impl Deadline {
     /// `timeout` from now; an overflow is clamped to now.
-    pub(super) fn after(timeout: Duration) -> Self {
+    pub(crate) fn after(timeout: Duration) -> Self {
         let now = Instant::now();
         Self(now.checked_add(timeout).unwrap_or(now))
     }
 
     /// Time left, zero once passed.
-    pub(super) fn remaining(self) -> Duration {
+    pub(crate) fn remaining(self) -> Duration {
         self.0.saturating_duration_since(Instant::now())
     }
 
     /// True once the deadline has passed.
-    pub(super) fn passed(self) -> bool {
+    pub(crate) fn passed(self) -> bool {
         self.remaining().is_zero()
     }
 
     /// The earlier of this deadline and `timeout` from now.
-    pub(super) fn cap(self, timeout: Duration) -> Duration {
+    pub(crate) fn cap(self, timeout: Duration) -> Duration {
         self.remaining().min(timeout)
     }
 }
@@ -45,7 +45,7 @@ impl Deadline {
 /// Call `probe` every `every` until it yields a value or `deadline` passes.
 ///
 /// `Ok(None)` and `Err` both mean "not yet"; the last error is quoted on timeout.
-pub(super) fn wait_for<T>(
+pub(crate) fn wait_for<T>(
     deadline: Deadline,
     every: Duration,
     what: &str,
@@ -66,19 +66,19 @@ pub(super) fn wait_for<T>(
 }
 
 /// Wall-clock time in Unix milliseconds.
-pub(super) fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// Milliseconds elapsed since `start`.
-pub(super) fn elapsed_ms(start: Instant) -> u64 {
+pub(crate) fn elapsed_ms(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// A loopback port that was free a moment ago. The caller retries if it is taken before use.
-pub(super) fn free_port() -> Result<u16, FatError> {
+pub(crate) fn free_port() -> Result<u16, FatError> {
     let listener =
         TcpListener::bind("127.0.0.1:0").map_err(|e| FatError::io("bind an ephemeral port", e))?;
     let port = listener
@@ -94,7 +94,7 @@ pub(super) fn free_port() -> Result<u16, FatError> {
 /// # Errors
 ///
 /// [`FatError::Random`] when the OS random source fails.
-pub(super) fn random_hex(bytes: usize) -> Result<String, FatError> {
+pub(crate) fn random_hex(bytes: usize) -> Result<String, FatError> {
     let mut buf = vec![0_u8; bytes];
     getrandom::fill(&mut buf).map_err(|e| FatError::Random(e.to_string()))?;
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
@@ -110,7 +110,7 @@ fn open_log(path: &Path) -> Result<(File, File), FatError> {
 }
 
 /// Last bytes of a log file, lossily decoded, for error messages.
-pub(super) fn log_tail(path: &Path) -> String {
+pub(crate) fn log_tail(path: &Path) -> String {
     let Ok(mut file) = File::open(path) else {
         return String::new();
     };
@@ -123,7 +123,7 @@ pub(super) fn log_tail(path: &Path) -> String {
 
 /// A running child whose output goes to a log file. Dropping it stops and reaps the child.
 #[derive(Debug)]
-pub(super) struct ChildGuard {
+pub(crate) struct ChildGuard {
     name: String,
     child: Option<Child>,
     stdin: Option<ChildStdin>,
@@ -134,7 +134,7 @@ impl ChildGuard {
     /// Start `cmd` with stdout and stderr appended to `log`. With `hold_stdin`, stdin is a
     /// pipe kept open until [`ChildGuard::stop`], so a `--stop-on-stdin-eof` child stops
     /// cleanly when it closes.
-    pub(super) fn spawn(
+    pub(crate) fn spawn(
         name: &str,
         mut cmd: Command,
         log: &Path,
@@ -160,14 +160,19 @@ impl ChildGuard {
         })
     }
 
+    /// Operating system process id, `None` once the child was reaped.
+    pub(crate) fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
+    }
+
     /// Exit status once the child has exited, `None` while it runs.
-    pub(super) fn exited(&mut self) -> Option<ExitStatus> {
+    pub(crate) fn exited(&mut self) -> Option<ExitStatus> {
         let child = self.child.as_mut()?;
         child.try_wait().ok().flatten()
     }
 
     /// Log tail, for errors.
-    pub(super) fn log_tail(&self) -> String {
+    pub(crate) fn log_tail(&self) -> String {
         format!(
             "{}: {} [{}]",
             self.name,
@@ -177,7 +182,7 @@ impl ChildGuard {
     }
 
     /// Kill the child at once (a crash, as seen by its peers) and reap it.
-    pub(super) fn kill(&mut self) {
+    pub(crate) fn kill(&mut self) {
         self.stdin = None;
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
@@ -186,7 +191,7 @@ impl ChildGuard {
     }
 
     /// Close stdin, give the child `grace` to exit, then kill it; always reaps.
-    pub(super) fn stop(&mut self, grace: Duration) -> Option<ExitStatus> {
+    pub(crate) fn stop(&mut self, grace: Duration) -> Option<ExitStatus> {
         self.stdin = None;
         let mut child = self.child.take()?;
         let deadline = Deadline::after(grace);
@@ -215,7 +220,7 @@ impl Drop for ChildGuard {
 }
 
 /// Run `cmd` to completion with `input` on stdin and output in `log`; killed after `timeout`.
-pub(super) fn run_with_input(
+pub(crate) fn run_with_input(
     mut cmd: Command,
     input: &[u8],
     log: &Path,
@@ -256,11 +261,11 @@ pub(super) fn run_with_input(
 }
 
 /// Create `dir` and its parents.
-pub(super) fn ensure_dir(dir: &Path) -> Result<(), FatError> {
+pub(crate) fn ensure_dir(dir: &Path) -> Result<(), FatError> {
     fs::create_dir_all(dir).map_err(|e| FatError::io(format!("create {}", dir.display()), e))
 }
 
 /// Write `contents` to `path`.
-pub(super) fn write_file(path: &Path, contents: &[u8]) -> Result<(), FatError> {
+pub(crate) fn write_file(path: &Path, contents: &[u8]) -> Result<(), FatError> {
     fs::write(path, contents).map_err(|e| FatError::io(format!("write {}", path.display()), e))
 }

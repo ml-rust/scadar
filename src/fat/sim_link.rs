@@ -14,7 +14,7 @@ const SIM_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Outcome of a Modbus write the PLC answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum WriteOutcome {
+pub(crate) enum WriteOutcome {
     /// The PLC stored the values.
     Accepted,
     /// The PLC answered with this exception code.
@@ -23,11 +23,11 @@ pub(super) enum WriteOutcome {
 
 /// Addresses of one running simulator.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct SimLink {
+pub(crate) struct SimLink {
     /// Modbus TCP address.
-    pub(super) modbus: SocketAddr,
+    pub(crate) modbus: SocketAddr,
     /// Control-port address.
-    pub(super) control: SocketAddr,
+    pub(crate) control: SocketAddr,
 }
 
 fn connect(addr: SocketAddr) -> Result<TcpStream, String> {
@@ -42,7 +42,7 @@ fn connect(addr: SocketAddr) -> Result<TcpStream, String> {
 
 impl SimLink {
     /// Send one control command and return its reply line; an `ERR` reply is an error.
-    pub(super) fn command(&self, line: &str) -> Result<String, String> {
+    pub(crate) fn command(&self, line: &str) -> Result<String, String> {
         let mut stream = connect(self.control)?;
         stream
             .write_all(format!("{line}\n").as_bytes())
@@ -60,13 +60,13 @@ impl SimLink {
     }
 
     /// Force holding register `address` to `value`.
-    pub(super) fn step(&self, address: u16, value: u16) -> Result<(), String> {
+    pub(crate) fn step(&self, address: u16, value: u16) -> Result<(), String> {
         self.command(&format!("step hr:{address} {value}"))
             .map(|_| ())
     }
 
     /// Counters from `stats` as key/value pairs.
-    pub(super) fn stats(&self) -> Result<BTreeMap<String, String>, String> {
+    pub(crate) fn stats(&self) -> Result<BTreeMap<String, String>, String> {
         let line = self.command("stats")?;
         Ok(line
             .split_whitespace()
@@ -76,7 +76,7 @@ impl SimLink {
     }
 
     /// One numeric counter from `stats`.
-    pub(super) fn stat(&self, key: &str) -> Result<u64, String> {
+    pub(crate) fn stat(&self, key: &str) -> Result<u64, String> {
         let stats = self.stats()?;
         stats
             .get(key)
@@ -117,7 +117,7 @@ impl SimLink {
     }
 
     /// Read `quantity` holding registers from `start` (FC03).
-    pub(super) fn read_holding(&self, start: u16, quantity: u16) -> Result<Vec<u16>, String> {
+    pub(crate) fn read_holding(&self, start: u16, quantity: u16) -> Result<Vec<u16>, String> {
         match self.exchange(ModbusPdu::ReadRequest {
             function: FunctionCode::ReadHoldingRegisters,
             start_address: start,
@@ -135,7 +135,7 @@ impl SimLink {
     }
 
     /// Write holding registers from `start` (FC16).
-    pub(super) fn write_holding(&self, start: u16, values: &[u16]) -> Result<WriteOutcome, String> {
+    pub(crate) fn write_holding(&self, start: u16, values: &[u16]) -> Result<WriteOutcome, String> {
         match self.exchange(ModbusPdu::WriteMultipleRegistersRequest {
             start_address: start,
             values: values.to_vec(),
@@ -148,7 +148,7 @@ impl SimLink {
 }
 
 /// A `u64` fencing term as four registers, most significant word first.
-pub(super) fn term_words(term: u64) -> [u16; 4] {
+pub(crate) fn term_words(term: u64) -> [u16; 4] {
     let word = |shift: u32| u16::try_from((term >> shift) & 0xFFFF).unwrap_or(u16::MAX);
     [word(48), word(32), word(16), word(0)]
 }

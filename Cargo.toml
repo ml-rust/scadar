@@ -102,6 +102,10 @@ required-features = ["hmi"]
 name = "scadar-fat"
 path = "src/bin/scadar-fat.rs"
 
+[[bin]]
+name = "scadar-soak"
+path = "src/bin/scadar-soak.rs"
+
 [lints]
 workspace = true
 

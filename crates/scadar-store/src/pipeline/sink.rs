@@ -5,7 +5,7 @@ use super::ingest::IngestItem;
 use super::queue::Batch;
 use crate::error::{StoreError, StoreResult};
 use crate::route::HistorianWriter;
-use crate::traits::{AuditStore, HistorianStore};
+use crate::traits::{AuditStore, HistorianSample, HistorianStore};
 
 /// Per-batch outcome of [`IngestSink::deliver`].
 #[derive(Debug, Default)]
@@ -53,11 +53,46 @@ impl<H: HistorianStore, A: AuditStore> IngestSink<H, A> {
 
     /// Deliver `batch` in order, stopping at the first critical failure.
     ///
+    /// Each run of consecutive critical samples is written with one
+    /// [`HistorianStore::write_samples`] call (one transaction on [`crate::SqliteStore`]),
+    /// so a synchronous store pays one durable commit per run instead of one per sample.
+    /// When that combined write fails, the run is retried one sample at a time so the
+    /// settled prefix ends exactly at the first failing sample; rows written twice are
+    /// harmless because they are keyed by `(tag_id, timestamp_ms)`.
+    ///
     /// The returned report never loses the outcome of items already written: settle the
     /// first [`DeliveryReport::settled`] items with `ack_batch` and requeue the rest.
     pub fn deliver(&mut self, batch: &Batch) -> DeliveryReport {
         let mut report = DeliveryReport::default();
-        for (tier, item) in batch.iter() {
+        let items: Vec<(IngestTier, &IngestItem)> = batch.iter().collect();
+        let mut rest = items.as_slice();
+        while let Some(&(tier, item)) = rest.first() {
+            let run: Vec<HistorianSample> = rest
+                .iter()
+                .map_while(|(t, i)| match (t, i) {
+                    (IngestTier::Critical, IngestItem::Sample(s)) => Some(*s),
+                    _ => None,
+                })
+                .collect();
+            if run.len() > 1 {
+                // On a failed combined write, retry one sample at a time so the settled
+                // prefix ends exactly at the first sample that cannot be written.
+                if self.historian.write_samples(&run).is_err() {
+                    for sample in &run {
+                        if let Err(err) = self.historian.write_samples(&[*sample]) {
+                            report.failure = Some(err);
+                            return report;
+                        }
+                        report.delivered_critical = report.delivered_critical.saturating_add(1);
+                        report.settled = report.settled.saturating_add(1);
+                    }
+                } else {
+                    report.delivered_critical = report.delivered_critical.saturating_add(run.len());
+                    report.settled = report.settled.saturating_add(run.len());
+                }
+                rest = rest.get(run.len()..).unwrap_or_default();
+                continue;
+            }
             match (tier, self.deliver_one(tier, item)) {
                 (IngestTier::Critical, Ok(())) => {
                     report.delivered_critical = report.delivered_critical.saturating_add(1);
@@ -75,6 +110,7 @@ impl<H: HistorianStore, A: AuditStore> IngestSink<H, A> {
                 }
             }
             report.settled = report.settled.saturating_add(1);
+            rest = rest.get(1..).unwrap_or_default();
         }
         report
     }

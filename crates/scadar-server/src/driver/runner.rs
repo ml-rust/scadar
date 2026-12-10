@@ -76,13 +76,13 @@ impl RunnerConfig {
 
 /// Comm-state edge tracker; each loss and restore is reported once.
 #[derive(Debug, Default)]
-pub(super) struct CommTracker {
+pub(crate) struct CommTracker {
     lost: bool,
     last: BTreeMap<TagId, TagValue>,
 }
 
 impl CommTracker {
-    pub(super) fn on_poll(
+    pub(crate) fn on_poll(
         &mut self,
         driver_id: &str,
         plan: &PollPlan,

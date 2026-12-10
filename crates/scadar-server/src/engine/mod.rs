@@ -2,6 +2,8 @@ mod alarms;
 mod audit;
 mod control;
 mod error;
+#[cfg(test)]
+mod footprint;
 mod ha;
 mod io;
 mod lifecycle;

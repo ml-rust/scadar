@@ -28,9 +28,9 @@ struct LoginReply {
 
 /// HTTP endpoint of one node.
 #[derive(Debug, Clone)]
-pub(super) struct NodeApi {
+pub(crate) struct NodeApi {
     /// `HOST:PORT`.
-    pub(super) authority: String,
+    pub(crate) authority: String,
 }
 
 fn body_text(resp: &ClientResponse) -> String {
@@ -61,12 +61,18 @@ impl NodeApi {
     }
 
     /// `true` when `/readyz` answers 200.
-    pub(super) fn ready(&self) -> Result<bool, String> {
+    pub(crate) fn ready(&self) -> Result<bool, String> {
         Ok(self.call(&ClientRequest::get("/readyz"))?.status == 200)
     }
 
+    /// Body of `/metrics` in the Prometheus text format.
+    pub(crate) fn metrics(&self) -> Result<String, String> {
+        let resp = self.ok(&ClientRequest::get("/metrics"))?;
+        String::from_utf8(resp.body).map_err(|e| format!("/metrics body: {e}"))
+    }
+
     /// The `detail` object of `/healthz`.
-    pub(super) fn health(&self) -> Result<Value, String> {
+    pub(crate) fn health(&self) -> Result<Value, String> {
         let resp = self.call(&ClientRequest::get("/healthz"))?;
         let view: Value =
             serde_json::from_slice(&resp.body).map_err(|e| format!("/healthz body: {e}"))?;
@@ -76,7 +82,7 @@ impl NodeApi {
     }
 
     /// Log in and return the session token.
-    pub(super) fn login(&self, user: &str, password: &str) -> Result<String, String> {
+    pub(crate) fn login(&self, user: &str, password: &str) -> Result<String, String> {
         let body = json!({ "user": user, "password": password }).to_string();
         let resp = self
             .ok(&ClientRequest {
@@ -92,7 +98,7 @@ impl NodeApi {
     }
 
     /// Every sample of `/api/cvt`.
-    pub(super) fn cvt(&self, token: &str) -> Result<Vec<VtqSample>, String> {
+    pub(crate) fn cvt(&self, token: &str) -> Result<Vec<VtqSample>, String> {
         let resp = self.ok(&ClientRequest {
             bearer: Some(token),
             ..ClientRequest::get("/api/cvt")
@@ -103,7 +109,7 @@ impl NodeApi {
     }
 
     /// `(value, quality)` of tag `id` in the CVT.
-    pub(super) fn cvt_tag(&self, token: &str, id: u32) -> Result<Option<(f64, Quality)>, String> {
+    pub(crate) fn cvt_tag(&self, token: &str, id: u32) -> Result<Option<(f64, Quality)>, String> {
         Ok(self
             .cvt(token)?
             .into_iter()
@@ -112,7 +118,7 @@ impl NodeApi {
     }
 
     /// Post one operator action; non-200 replies are errors carrying the status.
-    pub(super) fn control(&self, token: &str, body: &Value) -> Result<Value, String> {
+    pub(crate) fn control(&self, token: &str, body: &Value) -> Result<Value, String> {
         let raw = body.to_string();
         let resp = self.ok(&ClientRequest {
             method: "POST",
@@ -124,7 +130,7 @@ impl NodeApi {
     }
 
     /// Select then operate `tag` to `value` under `command_id`.
-    pub(super) fn select_operate(
+    pub(crate) fn select_operate(
         &self,
         token: &str,
         tag: &str,
@@ -146,7 +152,7 @@ impl NodeApi {
     }
 
     /// Audit records `from..from+limit` as exported by `/api/audit`.
-    pub(super) fn audit(
+    pub(crate) fn audit(
         &self,
         token: &str,
         from: u64,
@@ -167,7 +173,7 @@ impl NodeApi {
     }
 
     /// Every stored audit record from `from` on, paging through `/api/audit`.
-    pub(super) fn audit_all(&self, token: &str, from: u64) -> Result<Vec<WormRecord>, String> {
+    pub(crate) fn audit_all(&self, token: &str, from: u64) -> Result<Vec<WormRecord>, String> {
         let mut out = Vec::new();
         let mut next = from;
         for _ in 0..MAX_AUDIT_PAGES {
@@ -183,14 +189,14 @@ impl NodeApi {
     }
 
     /// Open the `/ws` live feed with the token in the `Authorization` header.
-    pub(super) fn ws(&self, token: &str) -> Result<WsClient, String> {
+    pub(crate) fn ws(&self, token: &str) -> Result<WsClient, String> {
         WsClient::connect(&self.authority, "/ws", Some(token), HTTP_TIMEOUT)
             .map_err(|e| format!("/ws: {e}"))
     }
 }
 
 /// `(role, term)` from a health detail.
-pub(super) fn ha_role_term(detail: &Value) -> Option<(String, u64)> {
+pub(crate) fn ha_role_term(detail: &Value) -> Option<(String, u64)> {
     let ha = detail.get("ha")?;
     Some((
         ha.get("role")?.as_str()?.to_owned(),
@@ -199,12 +205,12 @@ pub(super) fn ha_role_term(detail: &Value) -> Option<(String, u64)> {
 }
 
 /// Numeric storage field from a health detail.
-pub(super) fn storage_u64(detail: &Value, key: &str) -> Option<u64> {
+pub(crate) fn storage_u64(detail: &Value, key: &str) -> Option<u64> {
     detail.get("storage")?.get(key)?.as_u64()
 }
 
 /// Active conditions (`code:subject`) from a health detail.
-pub(super) fn conditions(detail: &Value) -> Vec<String> {
+pub(crate) fn conditions(detail: &Value) -> Vec<String> {
     detail
         .get("active_conditions")
         .and_then(Value::as_array)
@@ -217,7 +223,7 @@ pub(super) fn conditions(detail: &Value) -> Vec<String> {
 }
 
 /// Field at `path` in a record's JSON payload, if present.
-pub(super) fn payload_field(record: &WormRecord, path: &[&str]) -> Option<Value> {
+pub(crate) fn payload_field(record: &WormRecord, path: &[&str]) -> Option<Value> {
     let value: Value = serde_json::from_str(&record.payload).ok()?;
     path.iter().try_fold(&value, |v, key| v.get(*key)).cloned()
 }
