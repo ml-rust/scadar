@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-10
+
 ### Added
 
 - `connectivity`: MES, historians, and Unified Namespace tools can now receive live tag values from scadar over MQTT as a Sparkplug B edge node, with birth and death certificates, rebirth on request, and bad or stale readings sent as null. Build with the `sparkplug` feature and set a `sparkplug` section with an `mqtts://` broker as shown in the operations guide.
@@ -229,7 +231,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/ml-rust/scadar/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/ml-rust/scadar/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/ml-rust/scadar/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/ml-rust/scadar/compare/v0.18.0...v0.19.0
