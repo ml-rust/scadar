@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-10
+
 ### Added
 
 - `equipment templates`: engineers can define a pump, valve, tank, or other equipment type once with its tags, alarms, and Modbus points, then declare each piece of equipment in one line with its own addresses and limits, and every expanded item gets the usual checks. List type packs under `equipment_types`, declare instances under `equipment`, and start from the core pack shown in the operations guide.
@@ -219,7 +221,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/ml-rust/scadar/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/ml-rust/scadar/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/ml-rust/scadar/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/ml-rust/scadar/compare/v0.17.0...v0.18.0
