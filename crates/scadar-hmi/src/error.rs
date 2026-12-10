@@ -66,6 +66,13 @@ pub enum HmiError {
     #[error("malformed SVG syntax: {0}")]
     MalformedSvg(String),
 
+    /// SVG document holds active content or another construct refused for browsers.
+    #[error("unsafe SVG refused: {reason}")]
+    UnsafeSvg {
+        /// What was refused and where.
+        reason: String,
+    },
+
     /// Mimic or sprite sheet requested a symbol ID not present in the `symblr` registry.
     #[error("unknown symblr symbol '{symbol_id}'")]
     UnknownSymbol {
