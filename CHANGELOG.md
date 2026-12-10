@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-10
+
 ### Added
 
 - `sign-in`: engineers and admins now sign in to the web API with a password and a six-digit code from an authenticator app, so a stolen password alone cannot change configuration or users. Before upgrading a node whose user store has engineer or admin accounts, run `scadar totp-new` for each and set `auth.users.<name>.totp`, or set `security.mfa_required_roles: []`, and remove `auth.users` entries naming missing or disabled accounts; otherwise the node refuses to start. These accounts can no longer sign in to the OPC UA server; give OPC UA clients a viewer account. Rust users: `ApiBackend::login` takes the code.
@@ -175,7 +177,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/ml-rust/scadar/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/ml-rust/scadar/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/ml-rust/scadar/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/ml-rust/scadar/compare/v0.11.0...v0.12.0
