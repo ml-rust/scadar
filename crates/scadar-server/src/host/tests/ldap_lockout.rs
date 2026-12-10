@@ -3,6 +3,7 @@
 //! held to the grace attempts.
 
 use std::thread;
+use std::time::Duration;
 
 use super::ldap::{
     ALICE_PASS, ENGINEERS, directory, ldap_config, login, node, service, session_role, token_of,
@@ -47,6 +48,30 @@ fn wrong_passwords_are_refused_and_lock_the_directory_user_out_locally() -> Test
     );
     assert!(failures.iter().any(|p| p.contains("account locked")));
     assert!(!failures.iter().any(|p| p.contains("wrong-pass")));
+    Ok(())
+}
+
+#[test]
+fn a_directory_slower_than_the_backoff_still_locks_the_user_out() -> TestResult {
+    let dir = TempDir::new("ldap-slow")?;
+    let fake = directory(&dir, Mode::Ldaps)?;
+    let (host, web) = node(&dir, ldap_config(&dir, &fake.url, fake.ca.clone())?, |_| {})?;
+    for _ in 1..ADMITTED {
+        assert_eq!(login(&web, "alice", "wrong-pass")?.status, 401);
+    }
+    // The failure that starts the 2 s backoff is answered only after it would have run out.
+    fake.script().user_bind_delay = Duration::from_millis(2_500);
+    assert_eq!(login(&web, "alice", "wrong-pass")?.status, 401);
+    fake.script().user_bind_delay = Duration::ZERO;
+    let locked = login(&web, "alice", ALICE_PASS)?;
+    assert_eq!(locked.status, 401, "{}", locked.body);
+    assert_eq!(
+        fake.script().user_binds.len(),
+        ADMITTED,
+        "locked user reached the directory"
+    );
+    let report = host.shutdown();
+    assert!(report.clean(), "{report:?}");
     Ok(())
 }
 

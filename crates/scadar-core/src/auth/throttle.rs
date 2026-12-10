@@ -49,7 +49,8 @@ struct Entry {
 ///
 /// [`reserve`](Self::reserve) charges an attempt before the directory is contacted, so
 /// parallel attempts cannot overrun the grace attempts; [`release`](Self::release) undoes
-/// it when the attempt turns out not to be a guess.
+/// it when the attempt turns out not to be a guess, and [`confirm`](Self::confirm) restarts
+/// the lockout from the moment a slow attempt is known to have failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryThrottle {
     entries: BTreeMap<String, Entry>,
@@ -135,6 +136,20 @@ impl DirectoryThrottle {
         self.check(actor, now_ms)?;
         self.note_failure(actor, config, now_ms);
         Ok(())
+    }
+
+    /// Confirm at `now_ms` that a [`reserve`](Self::reserve)d attempt of `actor` was a failed
+    /// guess: the lockout its failures earn under `config` runs from `now_ms`, never ending
+    /// earlier than already set, so a directory exchange slower than the backoff cannot let
+    /// the lockout expire before the failure is known.
+    pub fn confirm(&mut self, actor: &str, config: &AuthConfig, now_ms: i64) {
+        let Some(entry) = self.entries.get_mut(actor) else {
+            return;
+        };
+        entry.last_ms = entry.last_ms.max(now_ms);
+        if let Some(until) = backoff_until(entry.failures, config, now_ms) {
+            entry.locked_until_ms = Some(entry.locked_until_ms.map_or(until, |u| u.max(until)));
+        }
     }
 
     /// Undo one [`reserve`](Self::reserve) of `actor` whose attempt was not a guess at the

@@ -33,7 +33,8 @@ impl HostApi {
     /// The lockout is kept per typed name and per canonical actor. The typed name is
     /// charged before the directory is contacted and the canonical actor before the user's
     /// bind, each refused while locked out; a charge is released when the attempt turns
-    /// out not to be a guess at the credentials, and cleared on success.
+    /// out not to be a guess at the credentials, confirmed when it is one, so the lockout
+    /// runs from the directory's answer however slow, and cleared on success.
     pub(super) fn login_directory(
         &self,
         ldap: &LdapService,
@@ -74,10 +75,18 @@ impl HostApi {
                 self.users.directory_release(key);
             }
         };
+        let confirm = || {
+            let at = self.now();
+            for key in keys.into_iter().flatten() {
+                self.users.directory_confirm(key, at);
+            }
+        };
         let identity = match result {
             Ok(identity) => identity,
             Err(e) => {
-                if !e.counts_toward_lockout() {
+                if e.counts_toward_lockout() {
+                    confirm();
+                } else {
                     release();
                 }
                 let error = refuse(found.as_deref().unwrap_or(&typed), &e.to_string());
@@ -108,6 +117,7 @@ impl HostApi {
             }
             // Both charges stand: a wrong code is a guess.
             DirectoryFactor::Checked(SecondFactor::Rejected) => {
+                confirm();
                 return Err(refuse(actor, "one-time code rejected"));
             }
             DirectoryFactor::Checked(SecondFactor::NotRequired | SecondFactor::Passed) => {}

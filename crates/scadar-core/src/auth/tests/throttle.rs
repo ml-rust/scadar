@@ -103,3 +103,45 @@ fn reservations_charge_before_contact_and_release_undoes_them() -> Result<(), Co
     assert!(throttle.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_confirmed_failure_restarts_the_lockout_from_the_confirmation() {
+    let config = test_auth_config();
+    let mut throttle = DirectoryThrottle::new(8);
+    for _ in 0..config.remote_grace_attempts {
+        assert!(throttle.reserve("ldap:alice", &config, 0).is_ok());
+        throttle.confirm("ldap:alice", &config, 0);
+    }
+    // The failure that starts the backoff is reserved at 0 but known only at 5_000.
+    assert!(throttle.reserve("ldap:alice", &config, 0).is_ok());
+    throttle.confirm("ldap:alice", &config, 5_000);
+    let until = 5_000_i64.saturating_add(config.remote_base_backoff_ms);
+    assert!(matches!(
+        throttle.check("ldap:alice", 5_001),
+        Err(CoreError::RemoteAccountLocked { locked_until_ms, .. }) if locked_until_ms == until
+    ));
+    assert!(throttle.reserve("ldap:alice", &config, 5_001).is_err());
+    assert_eq!(
+        throttle.failures("ldap:alice"),
+        config.remote_grace_attempts.saturating_add(1)
+    );
+    // A late confirmation never shortens a lockout already set.
+    throttle.confirm("ldap:alice", &config, 1_000);
+    assert!(
+        throttle
+            .check("ldap:alice", until.saturating_sub(1))
+            .is_err()
+    );
+    assert!(throttle.check("ldap:alice", until).is_ok());
+}
+
+#[test]
+fn confirming_within_the_grace_attempts_or_an_untracked_user_locks_nothing() {
+    let config = test_auth_config();
+    let mut throttle = DirectoryThrottle::new(8);
+    throttle.confirm("ldap:ghost", &config, 1_000);
+    assert!(throttle.is_empty());
+    assert!(throttle.reserve("ldap:bob", &config, 0).is_ok());
+    throttle.confirm("ldap:bob", &config, 1_000);
+    assert!(throttle.check("ldap:bob", 1_001).is_ok());
+}

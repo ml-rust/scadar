@@ -57,6 +57,8 @@ pub(crate) struct Script {
     pub(crate) assertions: Vec<(String, Vec<u8>)>,
     /// Successful service binds.
     pub(crate) service_binds: usize,
+    /// Wait before answering each user bind, like a slow directory.
+    pub(crate) user_bind_delay: Duration,
 }
 
 /// How clients reach the directory.
@@ -286,6 +288,9 @@ fn bind(script: &Mutex<Script>, op: &[u8]) -> BoxResult<i64> {
     s.user_binds.push(dn.clone());
     // An empty password is an unauthenticated bind: real directories answer success.
     let ok = password.is_empty() || s.users.iter().any(|u| u.dn == dn && u.password == password);
+    let delay = s.user_bind_delay;
+    drop(s);
+    thread::sleep(delay);
     Ok(if ok { 0 } else { 49 })
 }
 

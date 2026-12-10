@@ -110,6 +110,20 @@ impl UserBook {
             .release(actor, &config);
     }
 
+    /// Confirm at `now_ms` that a reserved attempt of the directory key `actor` was a failed
+    /// guess: its lockout runs from `now_ms`, however long the directory took to answer.
+    pub(super) fn directory_confirm(&self, actor: &str, now_ms: i64) {
+        let config = *self
+            .store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .config();
+        self.directory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .confirm(actor, &config, now_ms);
+    }
+
     /// Forget the failures of the directory user `actor`.
     pub(super) fn directory_passed(&self, actor: &str) {
         self.directory
