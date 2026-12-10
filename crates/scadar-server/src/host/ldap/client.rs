@@ -144,9 +144,14 @@ fn remaining(deadline: Instant) -> Result<Duration, LdapError> {
 fn connect(url: &LdapUrl, deadline: Instant) -> Result<TcpStream, LdapError> {
     let addrs = resolve_within(&url.authority(), remaining(deadline)?)
         .map_err(|e| unreachable("resolve", &e))?;
+    let addrs: Vec<_> = addrs.into_iter().collect();
     let mut last = LdapError::Unreachable("resolve: no address".to_owned());
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, remaining(deadline)?) {
+    for (tried, addr) in addrs.iter().enumerate() {
+        // Share the time left among the addresses not yet tried, so one address that
+        // never answers (an IPv6 loopback nobody listens on, say) cannot use it all.
+        let left = u32::try_from(addrs.len().saturating_sub(tried)).unwrap_or(u32::MAX);
+        let wait = remaining(deadline)? / left.max(1);
+        match TcpStream::connect_timeout(addr, wait) {
             Ok(sock) => return Ok(sock),
             Err(e) => last = unreachable("connect", &e),
         }

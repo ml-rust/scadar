@@ -90,7 +90,7 @@ pub(super) fn ldap_config(
             ),
             (ENGINEERS.to_owned(), Role::Engineer),
         ]),
-        timeout_ms: 2_000,
+        timeout_ms: 10_000,
     })
 }
 

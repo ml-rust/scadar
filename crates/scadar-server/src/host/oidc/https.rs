@@ -160,10 +160,14 @@ fn connect(url: &HttpsUrl, deadline: Instant) -> Result<TcpStream, OidcError> {
         .socket_authority()
         .to_socket_addrs()
         .map_err(|e| unreachable("resolve", &e))?;
+    let addrs: Vec<_> = addrs.collect();
     let mut last = OidcError::Unreachable("resolve: no address".to_owned());
-    for addr in addrs {
-        let wait = remaining(deadline)?.min(CONNECT_TIMEOUT);
-        match TcpStream::connect_timeout(&addr, wait) {
+    for (tried, addr) in addrs.iter().enumerate() {
+        // Share the time left among the addresses not yet tried, so one address that
+        // never answers cannot use it all.
+        let left = u32::try_from(addrs.len().saturating_sub(tried)).unwrap_or(u32::MAX);
+        let wait = (remaining(deadline)? / left.max(1)).min(CONNECT_TIMEOUT);
+        match TcpStream::connect_timeout(addr, wait) {
             Ok(sock) => return Ok(sock),
             Err(e) => last = unreachable("connect", &e),
         }
