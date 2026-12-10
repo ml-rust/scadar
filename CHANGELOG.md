@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-10
+
 ### Added
 
 - `sign-in`: operators can sign in with their directory account through Keycloak, Entra ID, Okta, Authentik, or another OpenID Connect provider, their directory groups decide their role, and local accounts keep working when the provider is down, with a security event for each such sign-in. Set `auth.oidc` with `http.tls` as shown in the operations guide. Rust users: `HealthReport` gains an `auth` field, `ApiBackend` gains `oidc_begin` and `oidc_finish`, and `EngineInput` gains `DirectoryLogin` and `LoginFallback`.
@@ -181,7 +183,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `audit`: tamper-evident audit chain with Merkle roots and an offline verifier, `scadar-verify`. Verify exported archives with `scadar-verify`.
 - `HMI`: SVG binding checker and a compact binary format for live value updates. Validate mimics before deploying them.
 
-[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/ml-rust/scadar/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/ml-rust/scadar/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/ml-rust/scadar/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/ml-rust/scadar/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/ml-rust/scadar/compare/v0.12.0...v0.13.0
