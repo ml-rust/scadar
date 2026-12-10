@@ -13,6 +13,7 @@ use super::ldap::validate_ldap;
 use super::model::{AlarmSpec, EpochSource, RunMode, ServerConfig, StorageConfig};
 use super::oidc::validate_oidc;
 use super::opcua_server::validate_opcua_server;
+use super::sparkplug::validate_sparkplug;
 use super::validate_driver::validate_drivers;
 
 /// Collector for validation findings.
@@ -74,6 +75,7 @@ pub fn validate(cfg: &ServerConfig, catalog: &TagCatalogConfig) -> Vec<ConfigIss
     validate_ha(cfg, &mut out);
     validate_security(cfg, &mut out);
     validate_opcua_server(cfg, &mut out);
+    validate_sparkplug(cfg, &tags, &mut out);
     validate_oidc(cfg, &mut out);
     validate_ldap(cfg, &mut out);
     validate_hmi(cfg, &mut out);

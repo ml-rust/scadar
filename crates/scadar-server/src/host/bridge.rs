@@ -71,19 +71,28 @@ pub(super) fn send_within<T>(
     }
 }
 
+/// One registered subscriber and whether it counts against the web limit.
+#[derive(Debug)]
+struct Subscriber {
+    tx: SyncSender<Vec<VtqSample>>,
+    internal: bool,
+}
+
 /// Bounded fan-out of each step's CVT changes to WebSocket subscribers.
 ///
 /// The engine publishes with `try_send` only: a subscriber whose buffer is full is dropped,
-/// which closes its socket, and the engine never waits.
+/// which closes its socket, and the engine never waits. Internal subscribers (the OPC UA
+/// server and the Sparkplug node) are admitted outside the web limit, so web clients cannot
+/// starve them.
 #[derive(Debug)]
 pub(super) struct Fanout {
-    subscribers: Mutex<Vec<SyncSender<Vec<VtqSample>>>>,
+    subscribers: Mutex<Vec<Subscriber>>,
     max: usize,
     dropped: AtomicU64,
 }
 
 impl Fanout {
-    /// Fan-out admitting at most `max` subscribers.
+    /// Fan-out admitting at most `max` web subscribers.
     pub(super) fn new(max: usize) -> Self {
         Self {
             subscribers: Mutex::new(Vec::new()),
@@ -92,23 +101,38 @@ impl Fanout {
         }
     }
 
-    /// New subscriber, or `None` at the limit after pruning closed subscribers.
+    /// New web subscriber, or `None` at the limit after pruning closed subscribers.
     pub(super) fn subscribe(&self) -> Option<Receiver<Vec<VtqSample>>> {
+        self.admit(false)
+    }
+
+    /// New internal subscriber; it neither counts against the web limit nor is refused by
+    /// it. Internal subscribers are few and fixed by configuration.
+    #[cfg(any(feature = "opcua", feature = "sparkplug", test))]
+    pub(super) fn subscribe_internal(&self) -> Option<Receiver<Vec<VtqSample>>> {
+        self.admit(true)
+    }
+
+    fn admit(&self, internal: bool) -> Option<Receiver<Vec<VtqSample>>> {
         let mut subs = self
             .subscribers
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if subs.len() >= self.max {
+        let web = |subs: &[Subscriber]| subs.iter().filter(|s| !s.internal).count();
+        if !internal && web(&subs) >= self.max {
             // An empty batch encodes to nothing on the socket, so it only probes liveness.
-            subs.retain(|tx| {
-                !matches!(tx.try_send(Vec::new()), Err(TrySendError::Disconnected(_)))
+            subs.retain(|s| {
+                !matches!(
+                    s.tx.try_send(Vec::new()),
+                    Err(TrySendError::Disconnected(_))
+                )
             });
         }
-        if subs.len() >= self.max {
+        if !internal && web(&subs) >= self.max {
             return None;
         }
         let (tx, rx) = sync_channel(SUBSCRIBER_DEPTH);
-        subs.push(tx);
+        subs.push(Subscriber { tx, internal });
         Some(rx)
     }
 
@@ -121,7 +145,7 @@ impl Fanout {
             .subscribers
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        subs.retain(|tx| match tx.try_send(batch.to_vec()) {
+        subs.retain(|s| match s.tx.try_send(batch.to_vec()) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 self.dropped.fetch_add(1, Ordering::AcqRel);
@@ -131,16 +155,37 @@ impl Fanout {
         });
     }
 
-    /// Subscribers currently registered.
+    /// Web subscribers currently registered; internal ones are not counted.
     pub(super) fn len(&self) -> usize {
         self.subscribers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .len()
+            .iter()
+            .filter(|s| !s.internal)
+            .count()
     }
 
     /// Subscribers dropped for falling behind.
     pub(super) fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fanout;
+
+    #[test]
+    fn internal_subscribers_ignore_the_web_limit() {
+        let fanout = Fanout::new(1);
+        let web = fanout.subscribe();
+        assert!(web.is_some());
+        assert!(fanout.subscribe().is_none(), "web limit unchanged");
+        let internal = fanout.subscribe_internal();
+        assert!(internal.is_some(), "internal subscribes with web full");
+        assert_eq!(fanout.len(), 1, "internal not counted as web");
+        assert!(fanout.subscribe().is_none());
+        drop(web);
+        assert!(fanout.subscribe().is_some(), "freed web slot is reusable");
     }
 }

@@ -79,7 +79,8 @@ impl Host {
 
     /// Orderly stop; each phase waits at most `shutdown_timeout_ms`.
     ///
-    /// 0. Stop the OPC UA server, closing its sessions, then the HTTP server: its accept
+    /// 0. Stop the OPC UA server, closing its sessions, and the Sparkplug edge node, which
+    ///    publishes its death certificate, then the HTTP server: its accept
     ///    thread exits and open WebSocket sessions close with 1001 at their next poll, so
     ///    no new operator request reaches the engine. In pair mode the peer poller stops
     ///    too, so the peer sees this node unreachable.
@@ -100,6 +101,11 @@ impl Host {
         #[cfg(feature = "opcua")]
         if let Some(ua) = self.opcua.take() {
             ua.shutdown(timeout);
+        }
+        #[cfg(feature = "sparkplug")]
+        if let Some(sp) = self.sparkplug.take() {
+            // Publishes NDEATH while the engine still runs.
+            sp.shutdown(timeout);
         }
         if let Some(http) = self.http.take() {
             // The accept loop checks the flag every few milliseconds.

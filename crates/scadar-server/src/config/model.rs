@@ -15,6 +15,7 @@ use super::hmi::HmiSection;
 use super::ldap::LdapConfig;
 use super::oidc::OidcConfig;
 use super::opcua_server::OpcUaServerConfig;
+use super::sparkplug::SparkplugConfig;
 use scadar_drivers::spec::DriverSpec;
 use scadar_drivers::spec::SecretSource;
 
@@ -385,6 +386,9 @@ pub struct ServerConfig {
     /// OPC UA server; default disabled.
     #[serde(default)]
     pub opcua_server: OpcUaServerConfig,
+    /// Sparkplug B edge node publishing to an MQTT broker; absent means off.
+    #[serde(default)]
+    pub sparkplug: Option<SparkplugConfig>,
     /// Incident bundle export limits.
     #[serde(default)]
     pub incident: IncidentConfig,

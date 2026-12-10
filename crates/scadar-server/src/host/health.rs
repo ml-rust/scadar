@@ -10,6 +10,7 @@ use super::alarm_board::AlarmBoard;
 use super::ha_replica::ReplicaHub;
 use super::ha_state::{HaCell, HaHealth};
 use super::health_auth::{AuthHealth, OidcHealth};
+use super::health_sparkplug::{SparkplugCell, SparkplugHealth};
 
 /// Driver communications state as seen by the engine thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -138,6 +139,8 @@ pub struct HealthReport {
     pub ha: HaHealth,
     /// OPC UA server state.
     pub opcua_server: OpcUaServerHealth,
+    /// Sparkplug B edge node state.
+    pub sparkplug: SparkplugHealth,
     /// Running configuration and reload history.
     pub config: ConfigHealth,
     /// Web front end transport security.
@@ -201,6 +204,7 @@ pub(super) struct HealthState {
     pub(super) opcua_enabled: AtomicBool,
     pub(super) opcua_up: AtomicBool,
     pub(super) opcua_sessions: AtomicU64,
+    pub(super) sparkplug: SparkplugCell,
     pub(super) pair_rejected: AtomicU64,
     pub(super) replica: ReplicaHub,
     /// Alarm list of the operator screens.
@@ -349,6 +353,7 @@ impl HealthProbe {
                 up: s.opcua_up.load(Ordering::Acquire),
                 sessions: load(&s.opcua_sessions),
             },
+            sparkplug: s.sparkplug.health(),
             config: s
                 .config
                 .lock()

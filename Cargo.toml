@@ -19,6 +19,7 @@ ctrlc = { version = "3.4", features = ["termination"] }
 ed25519-dalek = { version = "2.2", default-features = false, features = ["alloc", "zeroize"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 ring = { version = "0.17", default-features = false, features = ["alloc"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -89,6 +90,7 @@ zeroize = { workspace = true }
 default = ["hmi"]
 hmi = ["dep:scadar-hmi", "dep:symblr"]
 opcua = ["scadar-server/opcua"]
+sparkplug = ["scadar-server/sparkplug"]
 
 [[bin]]
 name = "scadar"

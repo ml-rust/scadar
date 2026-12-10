@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, RwLock};
@@ -23,6 +22,7 @@ use super::ha_state::HaCell;
 use super::health::{HealthProbe, HealthState};
 use super::mfa::MfaGate;
 use super::options::{EngineSummary, HostOptions, StorageSummary};
+use super::paths::storage_paths;
 use super::reload::{ReloadParts, ReloadService};
 use super::reload_drivers::{SharedRunners, lock_runners};
 use super::secrets;
@@ -65,6 +65,8 @@ pub struct Host {
     pub(super) ha_stop: Arc<AtomicBool>,
     #[cfg(feature = "opcua")]
     pub(super) opcua: Option<super::opcua::OpcUaServer>,
+    #[cfg(feature = "sparkplug")]
+    pub(super) sparkplug: Option<super::sparkplug::SparkplugNode>,
 }
 
 impl fmt::Debug for Host {
@@ -87,37 +89,15 @@ impl Drop for Host {
     }
 }
 
-pub(super) fn resolve(base: Option<&Path>, path: &Path) -> PathBuf {
-    match base {
-        Some(base) if path.is_relative() => base.join(path),
-        _ => path.to_path_buf(),
-    }
-}
-
-fn ensure_parent(path: &Path) -> Result<(), HostError> {
-    match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => {
-            std::fs::create_dir_all(dir).map_err(|source| HostError::Io {
-                path: dir.display().to_string(),
-                source,
-            })
-        }
-        _ => Ok(()),
-    }
-}
-
-/// Database and spill paths after resolving against `base_dir`; parents are created.
-fn storage_paths(
-    loaded: &LoadedConfig,
-    options: &HostOptions,
-) -> Result<(PathBuf, PathBuf), HostError> {
-    let storage = &loaded.config.storage;
-    let base = options.base_dir.as_deref();
-    let db = resolve(base, &storage.db_path);
-    let spill = resolve(base, &storage.spill.path);
-    ensure_parent(&db)?;
-    ensure_parent(&spill)?;
-    Ok((db, spill))
+/// Catalog tags as id, name, and data type, for the OPC UA server and the Sparkplug node.
+#[cfg(any(feature = "opcua", feature = "sparkplug"))]
+fn catalog_tags(loaded: &LoadedConfig) -> Vec<(u32, String, scadar_core::TagDataType)> {
+    loaded
+        .catalog
+        .tags
+        .iter()
+        .map(|t| (t.id, t.name.clone(), t.data_type))
+        .collect()
 }
 
 impl Host {
@@ -234,6 +214,8 @@ impl Host {
             ha_stop: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "opcua")]
             opcua: None,
+            #[cfg(feature = "sparkplug")]
+            sparkplug: None,
         };
         let (api_tx, api_rx) = sync_channel(API_QUEUE_DEPTH);
         let (event_tx, event_rx) = sync_channel(options.event_capacity.max(1));
@@ -290,14 +272,9 @@ impl Host {
                             .opcua_bind
                             .clone()
                             .unwrap_or_else(|| ua.bind.clone()),
-                        pki_dir: resolve(options.base_dir.as_deref(), &ua.pki_dir),
+                        pki_dir: super::paths::resolve(options.base_dir.as_deref(), &ua.pki_dir),
                         node_id: cfg.node.id.clone(),
-                        tags: loaded
-                            .catalog
-                            .tags
-                            .iter()
-                            .map(|t| (t.id, t.name.clone(), t.data_type))
-                            .collect(),
+                        tags: catalog_tags(loaded),
                         cvt: Arc::clone(&host.cvt),
                         fanout: Arc::clone(&fanout),
                         state: Arc::clone(&state),
@@ -312,6 +289,21 @@ impl Host {
         } else {
             drop(api_tx);
             drop(auth_tx);
+        }
+        #[cfg(feature = "sparkplug")]
+        if let Some(sp) = &cfg.sparkplug {
+            host.sparkplug = Some(super::sparkplug::SparkplugNode::start(
+                super::sparkplug::SparkplugParts {
+                    config: sp.clone(),
+                    base_dir: options.base_dir.clone(),
+                    tags: catalog_tags(loaded),
+                    cvt: Arc::clone(&host.cvt),
+                    fanout: Arc::clone(&fanout),
+                    state: Arc::clone(&state),
+                    clock: Arc::clone(&options.clock),
+                    leader_only: cfg.ha.mode == crate::config::HaMode::Pair,
+                },
+            )?);
         }
         let storage = StorageWorker {
             sink,

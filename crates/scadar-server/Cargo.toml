@@ -14,6 +14,7 @@ exclude = ["src/host/tests/oidc_rsa_test_key.pem"]
 async-opcua = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 getrandom = { workspace = true }
+prost = { workspace = true, optional = true }
 rcgen = { workspace = true }
 ring = { workspace = true }
 rustls = { workspace = true }
@@ -48,6 +49,8 @@ opcua = [
     "scadar-drivers/opcua",
     "dep:tokio",
 ]
+# Sparkplug B edge node publishing live values to an MQTT broker; pulls prost.
+sparkplug = ["dep:prost"]
 
 [lints]
 workspace = true

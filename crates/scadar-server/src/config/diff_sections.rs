@@ -223,6 +223,7 @@ pub(super) fn other(c: &mut Collector, o: &ServerConfig, n: &ServerConfig) {
     c.section(safe, "siem", &o.siem, &n.siem);
     c.section(safe, "hmi", &o.hmi, &n.hmi);
     c.section(sensitive, "opcua_server", &o.opcua_server, &n.opcua_server);
+    c.section(sensitive, "sparkplug", &o.sparkplug, &n.sparkplug);
     let sbo = Rule::new(WritePolicy, Sensitive, NodeRestart);
     c.section(sbo, "sbo", &o.sbo, &n.sbo);
     let path = Rule::new(Other, Safe, Hot);

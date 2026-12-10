@@ -16,6 +16,7 @@ mod model;
 mod oidc;
 mod oidc_url;
 mod opcua_server;
+mod sparkplug;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -34,6 +35,8 @@ mod tests_hmi;
 mod tests_ldap;
 #[cfg(test)]
 mod tests_opcua;
+#[cfg(test)]
+mod tests_sparkplug;
 mod validate;
 mod validate_driver;
 mod validate_opcua;
@@ -70,5 +73,8 @@ pub use scadar_drivers::spec::{
     SecretError, SecretSource, WordOrder, node_id_is_valid,
 };
 pub(crate) use scadar_drivers::spec::{read_secret_file, wide_mode};
+#[cfg(feature = "sparkplug")]
+pub(crate) use sparkplug::BrokerUrl;
+pub use sparkplug::{SparkplugConfig, SparkplugTls};
 pub(crate) use validate::peer_authority;
 pub use validate::validate;

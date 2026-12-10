@@ -12,7 +12,7 @@ use scadar_store::{
 };
 use scadar_worm::ChainHead;
 
-use super::build::resolve;
+use super::paths::resolve;
 use super::secrets;
 use crate::config::LoadedConfig;
 use crate::engine::INCIDENT_EXPORT;

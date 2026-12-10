@@ -17,10 +17,10 @@ use super::error::{INVALID_CREDENTIALS, LdapError};
 use super::groups::map_role;
 use super::proto::Attribute;
 use crate::config::{GroupMatch, LdapConfig, LdapUrl, user_filter};
-use crate::host::build::resolve;
 use crate::host::error::HostError;
 use crate::host::health::HealthState;
 use crate::host::health_auth::LdapHealth;
+use crate::host::paths::resolve;
 use crate::host::tls_files::load_certs;
 
 /// Longest accepted login name in bytes.

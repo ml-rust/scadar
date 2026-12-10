@@ -230,6 +230,42 @@ pub(super) fn render(report: &HealthReport, api: &ApiCounts) -> String {
         "Open OPC UA client sessions.",
         report.opcua_server.sessions,
     );
+    let sp = &report.sparkplug;
+    single(
+        &mut out,
+        "scadar_sparkplug_connected",
+        "gauge",
+        "1 while the Sparkplug edge node session to the MQTT broker is up.",
+        u8::from(sp.connected),
+    );
+    single(
+        &mut out,
+        "scadar_sparkplug_published_total",
+        "counter",
+        "Sparkplug messages published: births, data, and deaths.",
+        sp.published,
+    );
+    single(
+        &mut out,
+        "scadar_sparkplug_births_total",
+        "counter",
+        "Sparkplug node birth certificates published, rebirths included.",
+        sp.births,
+    );
+    single(
+        &mut out,
+        "scadar_sparkplug_commands_ignored_total",
+        "counter",
+        "Sparkplug node commands ignored; tag writes over Sparkplug are not supported.",
+        sp.commands_ignored,
+    );
+    single(
+        &mut out,
+        "scadar_sparkplug_connect_failures_total",
+        "counter",
+        "Failed Sparkplug broker connection attempts and lost sessions.",
+        sp.connect_failures,
+    );
     let cfg = &report.config;
     head(
         &mut out,

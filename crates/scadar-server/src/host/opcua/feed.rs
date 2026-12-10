@@ -40,7 +40,7 @@ impl Feed {
         let mut rx: Option<Receiver<Vec<VtqSample>>> = None;
         while !self.stop.load(Ordering::Acquire) {
             if rx.is_none() {
-                rx = self.fanout.subscribe();
+                rx = self.fanout.subscribe_internal();
                 if rx.is_some() {
                     // Subscribed first, so a change landing meanwhile is pushed again.
                     let all: Vec<VtqSample> = self

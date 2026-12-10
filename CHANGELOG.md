@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `connectivity`: MES, historians, and Unified Namespace tools can now receive live tag values from scadar over MQTT as a Sparkplug B edge node, with birth and death certificates, rebirth on request, and bad or stale readings sent as null. Build with the `sparkplug` feature and set a `sparkplug` section with an `mqtts://` broker as shown in the operations guide.
+
+### Fixed
+
+- `connectivity`: the OPC UA server keeps receiving live values when WebSocket clients fill `http.max_clients`. No action needed.
+
 ## [0.21.0] - 2026-12-10
 
 ### Added

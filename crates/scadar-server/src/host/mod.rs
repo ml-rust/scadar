@@ -26,6 +26,7 @@ mod ha_tls;
 mod ha_wire;
 mod health;
 mod health_auth;
+mod health_sparkplug;
 mod history;
 mod incident;
 mod incident_offline;
@@ -36,6 +37,7 @@ mod oidc;
 #[cfg(feature = "opcua")]
 mod opcua;
 mod options;
+mod paths;
 mod reload;
 mod reload_drivers;
 mod reload_error;
@@ -47,9 +49,12 @@ mod serve;
 mod sessions;
 mod shutdown;
 mod siem;
+#[cfg(feature = "sparkplug")]
+mod sparkplug;
 mod storage;
 #[cfg(test)]
 mod tests;
+mod tls_client;
 mod tls_files;
 mod totp;
 mod totp_enrol;
@@ -69,6 +74,7 @@ pub use health::{
     OpcUaServerHealth, StorageHealth,
 };
 pub use health_auth::{AuthHealth, LdapHealth, OidcHealth};
+pub use health_sparkplug::SparkplugHealth;
 pub use incident_offline::export_incident_offline;
 pub use mfa::check_mfa_enrolment;
 pub use options::{EngineSummary, HostOptions, HostReport, PeerOverride, StorageSummary};

@@ -33,7 +33,7 @@ pub use config::{
 };
 pub use config::{
     GroupMatch, HmiSection, LDAP_USERNAME_PLACEHOLDER, LdapConfig, LoadedMimic, MAX_MIMIC_ID_LEN,
-    MfaClaim, MimicSpec, OIDC_CALLBACK_PATH, OidcConfig,
+    MfaClaim, MimicSpec, OIDC_CALLBACK_PATH, OidcConfig, SparkplugConfig, SparkplugTls,
 };
 pub use engine::{
     AUDIT_EXPORT, AlarmStateDelta, AlarmStateRecord, AlarmStateSync, AlarmView, Annunciation,
@@ -47,9 +47,10 @@ pub use host::{
     AuthHealth, CommState, ConfigHealth, CvtSnapshot, DriverHealth, EngineSummary, HaHealth,
     HealthProbe, HealthReport, Host, HostError, HostOptions, HostReport, HttpHealth, LdapHealth,
     LinkState, OidcHealth, OpcUaServerHealth, PairCertFiles, PairTlsError, PeerHealth,
-    PeerOverride, PeerState, ReplicationHealth, ShutdownHandle, StorageHealth, StorageSummary,
-    TOTP_ISSUER, TotpEnrolment, TotpSecretError, WebTlsError, add_user, check_mfa_enrolment,
-    export_incident_offline, generate_pair_certs, totp_enrolment, write_totp_secret,
+    PeerOverride, PeerState, ReplicationHealth, ShutdownHandle, SparkplugHealth, StorageHealth,
+    StorageSummary, TOTP_ISSUER, TotpEnrolment, TotpSecretError, WebTlsError, add_user,
+    check_mfa_enrolment, export_incident_offline, generate_pair_certs, totp_enrolment,
+    write_totp_secret,
 };
 pub use http::{
     ApiBackend, ApiError, ClientError, ClientRequest, ClientResponse, ControlVerb,

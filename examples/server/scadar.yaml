@@ -159,6 +159,18 @@ security:
 siem:
   sink: stderr # or udp:127.0.0.1:514
 
+# Sparkplug B edge node: publishes live tag values to an MQTT broker. Needs a build with
+# the sparkplug feature. mqtt:// is accepted only for a loopback broker.
+# sparkplug:
+#   broker: mqtts://broker.plant.example:8883
+#   group_id: plant1
+#   edge_node_id: scadar-a
+#   username: scadar
+#   password: file:/etc/scadar/mqtt.pass
+#   tls: { ca: /etc/scadar/mqtt-ca.pem }
+#   publish_ms: 1000
+#   tags: [BREAKER_01.CLOSED]   # default: every catalog tag
+
 # Operator screens. Each process graphic is an SVG file, relative to this file's
 # directory; it is sanitised and its data-tag bindings are checked against the catalog
 # at start and by check-config. Authoring rules: Graphics in docs/operations.md.

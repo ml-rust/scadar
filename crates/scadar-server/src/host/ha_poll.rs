@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
-use super::build::resolve;
 use super::error::HostError;
 use super::ha_allow::PeerFilter;
 use super::ha_link::{AuthAlarm, HmacLink, PeerLink};
@@ -22,6 +21,7 @@ use super::ha_receive::ReplicaReceiver;
 use super::ha_tls::{PairTls, TlsPaths, load};
 use super::health::HealthState;
 use super::options::PeerOverride;
+use super::paths::resolve;
 use super::shutdown::spawn;
 use crate::config::{HaMode, HaTransport, RunMode, ServerConfig, ServerError, peer_authority};
 use crate::engine::EngineInput;

@@ -129,6 +129,10 @@ pub enum HostError {
     #[error("opcua server: {0}")]
     OpcUaServer(String),
 
+    /// The Sparkplug edge node could not be set up: broker URL, password, or TLS files.
+    #[error("sparkplug: {0}")]
+    Sparkplug(String),
+
     /// Directory sign-in (`auth.oidc`) could not be set up.
     #[error("auth.oidc: {reason}")]
     Oidc {

@@ -237,7 +237,7 @@ The address space is read-only: writes are refused. Control stays in the web API
 
 Logins: clients log in with a user from the user store (`scadar add-user`). Every role may read. OPC UA has no field for a one-time code, so an account that needs one (see [Two-Step Sign-In](#two-step-sign-in)) is refused even with the right password, and each refusal is a security event. Give OPC UA clients their own `viewer` account without a second factor; the server is read-only. Each login, failed or not, is recorded in the audit chain and sent to the SIEM sink like a web API login, and failed logins count toward the same lockout. On a `none` endpoint the password is still encrypted with the server certificate.
 
-Live changes reach the server through the same feed as WebSocket clients, so the server takes one of the `http.max_clients` subscriber slots.
+Live changes reach the server through the same feed as WebSocket clients, with a subscriber slot of its own, so WebSocket clients filling `http.max_clients` cannot starve it.
 
 Trust steps:
 
@@ -246,6 +246,62 @@ Trust steps:
 3. The first secure connection from a client fails, and its certificate is stored under `pki_dir/rejected`. Check its fingerprint, then move it into `pki_dir/trusted`.
 
 Metrics: `scadar_opcua_server_up` (1 while the server accepts connections) and `scadar_opcua_server_sessions` (open sessions). `/healthz` detail shows the same under `opcua_server`.
+
+## Sparkplug B
+
+scadar can publish live tag values to an MQTT broker as an Eclipse Sparkplug B edge node, so MES, historians, and Unified Namespace tools (Ignition, HiveMQ, Canary, and others) receive them without polling. It is in builds made with the `sparkplug` feature:
+
+```sh
+cargo install scadar --features sparkplug
+```
+
+A build without the feature refuses a `sparkplug` section at config check.
+
+```yaml
+sparkplug:
+  broker: mqtts://broker.plant.example:8883
+  group_id: plant1
+  edge_node_id: scadar-a
+  username: scadar
+  password: file:/etc/scadar/mqtt.pass
+  tls: { ca: /etc/scadar/mqtt-ca.pem }
+  publish_ms: 1000
+```
+
+| Key | Notes |
+| --- | --- |
+| `broker` | `mqtts://host[:port]`, default port 8883. `mqtt://host[:port]` (port 1883) is accepted only for a loopback host such as `127.0.0.1` or `localhost`, since it sends values and the password in clear text. |
+| `group_id` | Sparkplug group id. No `+`, `#`, `/`, or control characters. |
+| `edge_node_id` | Sparkplug edge node id; unique in the group. Same rules as `group_id`. |
+| `client_id` | MQTT client id. Default `scadar-<group_id>-<edge_node_id>`. |
+| `username` | MQTT user name. |
+| `password` | Secret source (`env:VAR` or `file:PATH`, see [Secrets](#secrets)). Needs `username`. |
+| `tls.ca` | PEM CA certificates trusted for the broker. Default the operating system's roots. |
+| `tls.cert`, `tls.key` | PEM client certificate and key for brokers that require one. Set both or neither. The key file must be mode 0600 or tighter. |
+| `publish_ms` | Shortest time between two data messages, 10 to 3600000. Changes in between are batched, latest value per tag. Default 1000. |
+| `tags` | Catalog tag names to publish. Default every catalog tag. |
+
+Topics: `spBv1.0/<group_id>/NBIRTH/<edge_node_id>`, `NDATA`, `NDEATH`, and `NCMD` at the same place. Devices (`DBIRTH`, `DDATA`) are not used: every tag is a node metric.
+
+Birth and death:
+
+- scadar connects with a clean session and sets the MQTT will to an `NDEATH` (QoS 1, not retained) carrying the `bdSeq` metric.
+- It subscribes to `NCMD`, then publishes `NBIRTH` with `seq` 0, the same `bdSeq`, the `Node Control/Rebirth` metric, and every published tag with its current value.
+- Each `NDATA` carries the changed tags and the next `seq`, 1 to 255 and round to 0.
+- Each new connection uses the next `bdSeq` (0 to 255, wrapping) and sends a fresh `NBIRTH`. The MQTT keep alive is 30 s: scadar pings when it has sent or received nothing for 15 s and drops the session when the ping goes unanswered for 30 s. A lost connection is retried after 1 s, doubling up to 30 s.
+- On stop, scadar publishes `NDEATH` with the session's `bdSeq` and disconnects. If it cannot, the broker publishes the will instead.
+
+Metrics: in `NBIRTH` each tag has its tag name as metric name and its catalog tag id as alias. `NDATA` sends the alias only. Float tags are `Double`, int tags `Int64`, bool tags `Boolean`. The metric timestamp is the sample time.
+
+Quality: Sparkplug metrics carry no quality. A sample of quality `Good`, `Uncertain`, or `Substituted` is published with its value. `BadCommFailure`, `BadSensorFailure`, `ConfigError`, and `Stale` samples, and tags with no value yet, are published with `is_null: true`, so a consumer never takes a bad reading for a good one.
+
+Commands: an `NCMD` that sets `Node Control/Rebirth` to true makes scadar send a new `NBIRTH`. Tag writes over Sparkplug are not supported: every other command, and any command over 64 KiB, is ignored and counted. Control stays in the web API, which runs select-before-operate and the audit log.
+
+Active-standby pair: only the active leader publishes. A node that loses leadership publishes `NDEATH` and disconnects; the new leader connects with the same `edge_node_id` and publishes `NBIRTH`.
+
+Live changes reach the edge node through the same feed as WebSocket clients, with a subscriber slot of its own, so WebSocket clients filling `http.max_clients` cannot starve it.
+
+Metrics: `scadar_sparkplug_connected`, `scadar_sparkplug_published_total`, `scadar_sparkplug_births_total`, `scadar_sparkplug_commands_ignored_total`, and `scadar_sparkplug_connect_failures_total`. `/healthz` detail shows the same under `sparkplug`, with the current `bd_seq`.
 
 ## First User
 
@@ -517,6 +573,11 @@ Both return JSON with `live`, `ready`, and `detail`. They need no login.
 | `scadar_ha_replication_lag_ms` | gauge | Delay of the last alarm state change received from the leader, in ms. 0 when none was received. |
 | `scadar_opcua_server_up` | gauge | 1 while the OPC UA server accepts connections. |
 | `scadar_opcua_server_sessions` | gauge | Open OPC UA sessions. |
+| `scadar_sparkplug_connected` | gauge | 1 while the Sparkplug session to the MQTT broker is up. |
+| `scadar_sparkplug_published_total` | counter | Sparkplug messages published: births, data, and deaths. |
+| `scadar_sparkplug_births_total` | counter | Sparkplug birth certificates published, rebirths included. |
+| `scadar_sparkplug_commands_ignored_total` | counter | Sparkplug node commands ignored (anything but a rebirth request). |
+| `scadar_sparkplug_connect_failures_total` | counter | Failed broker connection attempts and lost sessions. |
 | `scadar_config_info{sha,catalog_sha,equipment_sha}` | gauge | Always 1; labels carry the SHA-256 of the running configuration and catalog, and the digest of its type packs (empty without type packs). |
 | `scadar_config_reloads_total` | counter | Reloads and rollbacks applied since start. |
 | `scadar_config_last_reload_timestamp_ms` | gauge | Time of the last applied reload, Unix ms. 0 before the first. |
@@ -824,7 +885,7 @@ The new file gets the same checks as `check-config`. Equipment is compared after
 | Driver `kind`, `endpoint`, `unit_id`, `fence_register`, OPC UA settings, point added or removed, point `area`, `address`, `scale`, `offset`, `word_order`, `data`, `node`, `writable` | sensitive | that driver restarts |
 | Driver added or removed | sensitive | restart needed |
 | `sbo` | sensitive | restart needed |
-| `node`, `mode`, `http`, `audit`, `ha`, `auth`, `security`, `opcua_server` | sensitive | restart needed |
+| `node`, `mode`, `http`, `audit`, `ha`, `auth`, `security`, `opcua_server`, `sparkplug` | sensitive | restart needed |
 | `storage`, `siem` | safe | restart needed |
 | `catalog` path, `equipment_types` paths | safe | applied in place |
 

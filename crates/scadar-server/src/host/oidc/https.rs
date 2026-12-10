@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustls::pki_types::{CertificateDer, ServerName};
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use zeroize::Zeroizing;
 
 use super::error::OidcError;
 use crate::config::HttpsUrl;
-use crate::host::tls_files::provider;
+use crate::host::tls_client::{ClientTlsLabels, client_config};
 use crate::http::parse_head;
 
 /// Longest wait for one TCP connect.
@@ -48,27 +48,16 @@ impl HttpsClient {
     ///
     /// A reason when no root certificate can be loaded or rustls refuses the setup.
     pub(crate) fn new(ca: Option<Vec<CertificateDer<'static>>>) -> Result<Self, String> {
-        let mut roots = RootCertStore::empty();
-        match ca {
-            Some(certs) => {
-                for cert in certs {
-                    roots.add(cert).map_err(|e| format!("ca: {e}"))?;
-                }
-            }
-            None => {
-                let native = rustls_native_certs::load_native_certs();
-                let _ = roots.add_parsable_certificates(native.certs);
-            }
-        }
-        if roots.is_empty() {
-            return Err("no trusted CA certificate: set auth.oidc.ca".to_owned());
-        }
-        let tls = ClientConfig::builder_with_provider(provider())
-            .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
-            .map_err(|e| format!("tls: {e}"))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        Ok(Self { tls: Arc::new(tls) })
+        let tls = client_config(
+            ca,
+            None,
+            &ClientTlsLabels {
+                ca: "ca",
+                cert: "tls.cert",
+                no_root: "no trusted CA certificate: set auth.oidc.ca",
+            },
+        )?;
+        Ok(Self { tls })
     }
 
     /// `GET url`.

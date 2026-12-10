@@ -124,48 +124,59 @@ impl LdapUrl {
         } else {
             return Err("must start with ldaps:// or ldap://".to_owned());
         };
-        let authority = rest.strip_suffix('/').unwrap_or(rest);
-        if authority.is_empty() || authority.contains(['/', '?', '#', '@', ' ']) {
-            return Err("must be scheme://host[:port] without a path or credentials".to_owned());
-        }
-        let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
-            let (host, tail) = bracketed
-                .split_once(']')
-                .ok_or_else(|| "unclosed [ in host".to_owned())?;
-            (host, tail.strip_prefix(':'))
-        } else {
-            match authority.rsplit_once(':') {
-                Some((host, port)) => (host, Some(port)),
-                None => (authority, None),
-            }
-        };
-        if host.is_empty() || !host.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err("host must not be empty".to_owned());
-        }
-        let port = match port {
-            Some(text) => text
-                .parse::<u16>()
-                .ok()
-                .filter(|p| *p != 0)
-                .ok_or_else(|| "port must be 1..=65535".to_owned())?,
-            None if ldaps => 636,
-            None => 389,
-        };
-        Ok(Self {
-            ldaps,
-            host: host.to_owned(),
-            port,
-        })
+        let (host, port) = host_port(rest, if ldaps { 636 } else { 389 })?;
+        Ok(Self { ldaps, host, port })
     }
 
     /// `host:port`, bracketing an IPv6 address, for resolution.
     pub(crate) fn authority(&self) -> String {
-        if self.host.contains(':') {
-            format!("[{}]:{}", self.host, self.port)
-        } else {
-            format!("{}:{}", self.host, self.port)
-        }
+        authority(&self.host, self.port)
     }
+}
+
+/// `host:port`, bracketing an IPv6 address, for resolution.
+pub(super) fn authority(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// Host and port of `rest`, the part of a URL after `scheme://`: a host or bracketed IPv6
+/// address, an optional port (else `default_port`), and at most a trailing `/`.
+///
+/// # Errors
+///
+/// A reason naming the malformed part.
+pub(super) fn host_port(rest: &str, default_port: u16) -> Result<(String, u16), String> {
+    let authority = rest.strip_suffix('/').unwrap_or(rest);
+    if authority.is_empty() || authority.contains(['/', '?', '#', '@', ' ']) {
+        return Err("must be scheme://host[:port] without a path or credentials".to_owned());
+    }
+    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let (host, tail) = bracketed
+            .split_once(']')
+            .ok_or_else(|| "unclosed [ in host".to_owned())?;
+        (host, tail.strip_prefix(':'))
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        }
+    };
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("host must not be empty".to_owned());
+    }
+    let port = match port {
+        Some(text) => text
+            .parse::<u16>()
+            .ok()
+            .filter(|p| *p != 0)
+            .ok_or_else(|| "port must be 1..=65535".to_owned())?,
+        None => default_port,
+    };
+    Ok((host.to_owned(), port))
 }
 
 fn is_attribute(text: &str) -> bool {
