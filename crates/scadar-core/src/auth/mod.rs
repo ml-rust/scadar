@@ -1,6 +1,7 @@
 mod break_glass;
 mod config;
 mod credential;
+mod factor;
 mod rbac;
 mod session;
 mod store;
@@ -22,6 +23,7 @@ pub use credential::{
     MIN_FIPS_PBKDF2_ITERATIONS, PasswordHasherPolicy, VerifyOutcome, constant_time_eq,
     derive_pbkdf2_hmac_sha256, hmac_sha256,
 };
+pub use factor::SecondFactor;
 pub use rbac::{LoginChannel, Permission, Role};
 pub use session::AuthSession;
 pub use store::{AuthOutcome, CredentialStore, UserRecord};

@@ -38,8 +38,8 @@ pub use auth::{
     KdfKind, LoginChannel, MAX_ARGON2_M_COST_KIB, MAX_ARGON2_P_COST, MAX_ARGON2_T_COST,
     MAX_PASSWORD_SALT_BYTES, MAX_PBKDF2_ITERATIONS, MIN_ARGON2_M_COST_KIB, MIN_ARGON2_P_COST,
     MIN_ARGON2_T_COST, MIN_FIPS_PBKDF2_ITERATIONS, MIN_PASSWORD_SALT_BYTES, MIN_PBKDF2_ITERATIONS,
-    PasswordHasherPolicy, Permission, Role, UserRecord, VerifyOutcome, constant_time_eq,
-    derive_pbkdf2_hmac_sha256, hmac_sha256,
+    PasswordHasherPolicy, Permission, Role, SecondFactor, UserRecord, VerifyOutcome,
+    constant_time_eq, derive_pbkdf2_hmac_sha256, hmac_sha256,
 };
 pub use config::{TAG_CATALOG_SCHEMA_VERSION, TagCatalogConfig, TagDataType, TagDefinition};
 pub use error::{CoreError, CoreResult};

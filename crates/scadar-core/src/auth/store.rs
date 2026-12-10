@@ -9,6 +9,7 @@ use super::credential::{
     CredentialRecord, DummyCredential, PasswordHasherPolicy, rehash_salt, require_salt_len,
     resolve_wire_credential,
 };
+use super::factor::SecondFactor;
 use super::rbac::{LoginChannel, Role};
 use super::session::AuthSession;
 use crate::error::{CoreError, CoreResult, require_non_empty};
@@ -235,6 +236,28 @@ impl CredentialStore {
         channel: LoginChannel,
         now_ms: i64,
     ) -> CoreResult<AuthOutcome> {
+        self.authenticate_with_factor(username, password, channel, now_ms, |_| {
+            SecondFactor::NotRequired
+        })
+    }
+
+    /// [`CredentialStore::authenticate_with_outcome`] with a second factor checked by
+    /// `factor` once the password matched.
+    ///
+    /// `factor` runs only for an enabled, unlocked account whose password matched, before
+    /// the remote failure count is reset. [`SecondFactor::Rejected`] counts toward remote
+    /// lockout like a wrong password and returns [`CoreError::SecondFactorRejected`];
+    /// [`SecondFactor::Missing`] leaves the count unchanged and returns
+    /// [`CoreError::SecondFactorRequired`]. Callers facing the network must answer a
+    /// rejected factor exactly like [`CoreError::InvalidCredentials`].
+    pub fn authenticate_with_factor(
+        &mut self,
+        username: &str,
+        password: &str,
+        channel: LoginChannel,
+        now_ms: i64,
+        factor: impl FnOnce(&UserRecord) -> SecondFactor,
+    ) -> CoreResult<AuthOutcome> {
         require_non_empty(username, "username")?;
         let policy = self.config.hasher;
 
@@ -275,24 +298,20 @@ impl CredentialStore {
         let verified = user.credential.verify(password.as_bytes(), &policy)?;
         if !verified.matched {
             if channel == LoginChannel::Remote {
-                user.consecutive_remote_failures =
-                    user.consecutive_remote_failures.saturating_add(1);
-                if user.consecutive_remote_failures > self.config.remote_grace_attempts {
-                    let shift = user
-                        .consecutive_remote_failures
-                        .saturating_sub(self.config.remote_grace_attempts)
-                        .saturating_sub(1)
-                        .min(MAX_BACKOFF_SHIFT);
-                    let factor = 1_i64 << shift;
-                    let backoff_ms = self
-                        .config
-                        .remote_base_backoff_ms
-                        .saturating_mul(factor)
-                        .min(self.config.remote_max_backoff_ms);
-                    user.remote_locked_until_ms = Some(now_ms.saturating_add(backoff_ms));
-                }
+                note_remote_failure(user, &self.config, now_ms);
             }
             return Err(CoreError::InvalidCredentials);
+        }
+
+        match factor(user) {
+            SecondFactor::NotRequired | SecondFactor::Passed => {}
+            SecondFactor::Missing => return Err(CoreError::SecondFactorRequired),
+            SecondFactor::Rejected => {
+                if channel == LoginChannel::Remote {
+                    note_remote_failure(user, &self.config, now_ms);
+                }
+                return Err(CoreError::SecondFactorRejected);
+            }
         }
 
         if channel == LoginChannel::Remote {
@@ -324,6 +343,25 @@ impl CredentialStore {
             },
             rehashed,
         })
+    }
+}
+
+/// Count one failed remote login against `user` and lock it out once the grace attempts
+/// of `config` are spent, doubling the backoff per further failure up to its maximum.
+fn note_remote_failure(user: &mut UserRecord, config: &AuthConfig, now_ms: i64) {
+    user.consecutive_remote_failures = user.consecutive_remote_failures.saturating_add(1);
+    if user.consecutive_remote_failures > config.remote_grace_attempts {
+        let shift = user
+            .consecutive_remote_failures
+            .saturating_sub(config.remote_grace_attempts)
+            .saturating_sub(1)
+            .min(MAX_BACKOFF_SHIFT);
+        let factor = 1_i64 << shift;
+        let backoff_ms = config
+            .remote_base_backoff_ms
+            .saturating_mul(factor)
+            .min(config.remote_max_backoff_ms);
+        user.remote_locked_until_ms = Some(now_ms.saturating_add(backoff_ms));
     }
 }
 

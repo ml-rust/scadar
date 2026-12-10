@@ -312,6 +312,14 @@ pub enum CoreError {
     #[error("invalid username or password")]
     InvalidCredentials,
 
+    /// The password matched but the account needs a second factor that was not presented.
+    #[error("second authentication factor required")]
+    SecondFactorRequired,
+
+    /// The password matched but the second factor presented is wrong, reused, or malformed.
+    #[error("second authentication factor rejected")]
+    SecondFactorRejected,
+
     /// Remote login is temporarily locked due to consecutive failed authentication attempts.
     #[error(
         "remote login locked for user '{username}' until {locked_until_ms} ms (retry after {retry_after_ms} ms)"
